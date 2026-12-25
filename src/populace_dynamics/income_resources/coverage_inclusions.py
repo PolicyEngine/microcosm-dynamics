@@ -29,17 +29,47 @@ applies, no paragraph of 410(a) excludes the service. 410(r)(1) says that
 the service "shall constitute" employment and doesn't say what happens if
 another paragraph excludes it, so that stays open.
 
-Three limits hold for every clause:
+What can still leave the pay out
+-------------------------------
 
-* It makes the service employment. It doesn't make the pay wages: 409(a)
-  still leaves out pay under a limit, and the exclusions of step 7 still
-  apply. So does another country's system under 433. For the uniformed
-  services and the Peace Corps, 409(d) and (e) name the only amounts that
-  count, and the values of ``federal_service_kind`` hold no other pay.
+A clause makes the service employment. It doesn't by itself make the pay
+wages, and ``pay_rules`` names the exclusions of step 7 that can still take
+the pay out:
+
+* **Agreements (418, 418a) and transfers (410(r)):** every rule of 409(a).
+  The rule for election workers' pay isn't one of them. 410(a)(7)(F) states
+  it, and 418(c)(8) lets a State's agreement set it as a term. A clause that
+  overrides 410(a) sets it aside. For a State's agreement that's right only
+  because ``section_218_coverage`` is about this very work, after the
+  agreement's own rule for election workers. The classifier can derive that
+  coverage from the rule and the year's pay. If the pay then shows only that
+  some of it reaches the agreement's amount, the classifier keeps the
+  exclusion open beside the clause. A transfer overrides nothing, so the
+  rule stays there.
+* **The Peace Corps (410(o)):** every rule of 409(a). 409(e) counts the
+  amounts that it names "subject to the provisions of subsection (a)".
+* **The uniformed services (410(l)):** none. 409(d) defines the wages of
+  such service as basic pay, or the compensation for inactive duty training,
+  "subject to the provisions of subsection (a)(1)". That is the yearly
+  maximum. No other rule of 409(a) reaches the pay, so its form and its
+  amount leave nothing out.
+
+Another country's system under 433 can still keep pay out under any clause.
+
+Two limits hold for every clause:
+
 * Work outside the United States stays unresolved here, though the clauses
   that say "notwithstanding" reach it too.
 * It says nothing about the opposite: service that no clause includes can be
   employment under 410(a) itself.
+
+Whether the worker is an employee
+---------------------------------
+
+410(a) asks for work "by an employee". None of the clauses that say
+"notwithstanding" does. An agreement can cover an elected officer
+(418(b)(3)) or a tribe's council member (418a(b)(1)), whom nobody directs,
+so the classifier applies the clauses before it asks for the status.
 
 What an agreement leaves out
 ----------------------------
@@ -64,7 +94,8 @@ contradiction.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from datetime import date
 from enum import Enum
 from pathlib import Path
@@ -75,8 +106,6 @@ from populace_dynamics.income_resources.coverage_conditions import (
     Every,
     FactIs,
     InYears,
-    Not,
-    ServedBefore,
     evaluate,
 )
 from populace_dynamics.income_resources.coverage_exclusions import (
@@ -85,14 +114,21 @@ from populace_dynamics.income_resources.coverage_exclusions import (
 )
 from populace_dynamics.income_resources.coverage_facts import (
     EXCLUSIONS,
+    UNKNOWN,
     EarningsComponent,
     Truth,
+    UnknownExclusionError,
 )
 from populace_dynamics.income_resources.coverage_rules import (
     CAPTURE_DIRECTORY,
     Citation,
 )
 
+_SECTION_409 = (
+    "lii_42_409.html",
+    "d37ce452924c0d10f48af5b2c8cbb96d6692c529dc633a927092af90db69107b",
+    "42 U.S.C. 409",
+)
 _SECTION_410 = (
     "lii_42_410.html",
     "661681512a6ff124d0af432c54a0f6f1b90b66f956534086c841dc6b8e934e32",
@@ -154,26 +190,39 @@ class Effect(Enum):
 class Inclusion:
     """One clause, the facts and years in which it applies, and its reach.
 
-    ``own`` names the exclusions whose rows in the registry already read the
-    clause, for every employer that it can reach. ``overrides`` says that
-    the clause applies "notwithstanding" 410(a). ``keeps_out`` names the
-    facts that record work which the clause's own section leaves out, and
-    ``only_unexcluded`` says that it leaves out excluded service as
-    418(c)(6)(D) does.
+    ``own`` gives the exclusions whose rows in the registry already read the
+    clause, each with the condition under which they do. ``overrides`` says
+    that the clause applies "notwithstanding" 410(a). ``pay_rules`` names the
+    exclusions of step 7 that can still take the pay out of wages.
+    ``keeps_out`` names the facts that record work which the clause's own
+    section leaves out, and ``only_unexcluded`` says that it leaves out
+    excluded service as 418(c)(6)(D) does.
     """
 
     inclusion_id: str
     clause: str
     service: str
     applies: Condition
-    own: frozenset[str]
+    own: Mapping[str, Condition] = field(hash=False)
     overrides: bool
+    pay_rules: frozenset[str]
     citations: tuple[Citation, ...]
     keeps_out: tuple[FactIs, ...] = ()
     only_unexcluded: bool = False
 
 
+_STEP_OF_PAY = 7
+#: The exclusions of step 7, and those of them that 409(a) states.
+_PAY_RULES = frozenset(
+    name for name, row in EXCLUSIONS.items() if row.step == _STEP_OF_PAY
+)
+_RULES_OF_409A = _PAY_RULES - {"election_pay"}
 _AGREEMENT = FactIs("section_218_coverage", ("covered",))
+#: True of every component.
+_ALWAYS = Every(())
+_STATE_SCHOOL = FactIs(
+    "government_level", ("state", "local", "state_or_local")
+)
 
 INCLUSIONS = (
     Inclusion(
@@ -181,10 +230,15 @@ INCLUSIONS = (
         clause="42 U.S.C. 418(a)(2)",
         service="Service that a Section 218 agreement covers",
         applies=_AGREEMENT,
-        # The students' rows read the agreement for a State's own employees
+        # The students' rows read the agreement for a State or local school
         # alone, and 418(b)(5) lets it cover some federal workers.
-        own=frozenset({"state_local", "election_pay"}),
+        own={
+            "state_local": _ALWAYS,
+            "election_pay": _ALWAYS,
+            "students": _STATE_SCHOOL,
+        },
         overrides=True,
+        pay_rules=_RULES_OF_409A,
         citations=(
             Citation(
                 *_SECTION_418,
@@ -222,10 +276,12 @@ INCLUSIONS = (
         service="A tribal council's service under an agreement",
         applies=AnyOf(
             (
+                # The value holds for all the work, and work in an earlier
+                # month of 2018 contradicts it.
                 Every(
                     (
                         FactIs("tribal_coverage_agreement", ("in_effect",)),
-                        Not(ServedBefore(FIRST_TRIBAL_AGREEMENT)),
+                        InYears(FIRST_TRIBAL_AGREEMENT.year, 2026),
                     )
                 ),
                 Every(
@@ -239,8 +295,9 @@ INCLUSIONS = (
                 ),
             )
         ),
-        own=frozenset({"tribal_council"}),
+        own={"tribal_council": _ALWAYS},
         overrides=True,
+        pay_rules=_RULES_OF_409A,
         citations=(
             Citation(
                 *_TRIBAL_ACT,
@@ -269,8 +326,9 @@ INCLUSIONS = (
                 ),
             )
         ),
-        own=frozenset({"federal"}),
+        own={"federal": _ALWAYS},
         overrides=True,
+        pay_rules=frozenset(),
         citations=(
             Citation(
                 *_SECTION_410,
@@ -285,6 +343,15 @@ INCLUSIONS = (
                 "as a member of a uniformed service on inactive duty "
                 "training.",
             ),
+            Citation(
+                *_SECTION_409,
+                "409(d)",
+                "to which the provisions of section 410(l)(1) of this title "
+                "are applicable, the term “wages” shall, subject to the "
+                "provisions of subsection (a)(1) of this section, include as "
+                "such individual’s remuneration for such service only (1) "
+                "his basic pay",
+            ),
         ),
     ),
     Inclusion(
@@ -292,8 +359,9 @@ INCLUSIONS = (
         clause="42 U.S.C. 410(o)",
         service="A Peace Corps volunteer's service",
         applies=FactIs("federal_service_kind", ("peace_corps_volunteer",)),
-        own=frozenset(),
+        own={},
         overrides=True,
+        pay_rules=_RULES_OF_409A,
         citations=(
             Citation(
                 *_SECTION_410,
@@ -303,10 +371,16 @@ INCLUSIONS = (
                 "an individual as a volunteer or volunteer leader within the "
                 "meaning of the Peace Corps Act",
             ),
+            Citation(
+                *_SECTION_409,
+                "409(e)(1)",
+                "the term “wages” shall, subject to the provisions of "
+                "subsection (a) of this section, include as such "
+                "individual’s remuneration for such service only amounts "
+                "certified as payable",
+            ),
         ),
     ),
-    # The levels are those at which the reviewed table doesn't rule out an
-    # international organization.
     Inclusion(
         inclusion_id="international_transfer",
         clause="42 U.S.C. 410(r)",
@@ -318,20 +392,12 @@ INCLUSIONS = (
                     "international_organization_service",
                     ("designated", "not_designated"),
                 ),
-                FactIs(
-                    "government_level",
-                    (
-                        "international_organization",
-                        "federal",
-                        "tribal",
-                        "foreign_government",
-                    ),
-                ),
                 InYears(1995, 2026),
             )
         ),
-        own=frozenset({"international_organization"}),
+        own={"international_organization": _ALWAYS},
         overrides=False,
+        pay_rules=_PAY_RULES,
         citations=(
             Citation(
                 *_SECTION_410,
@@ -345,19 +411,56 @@ INCLUSIONS = (
     ),
 )
 
-_STEP_OF_PAY = 7
-
 
 def excludes_service(exclusion_id: str) -> bool:
     """Whether 410(a) states the exclusion.
 
     Those of step 7 define wages, or name an amount that an agreement can
-    set, and 433 isn't part of 410(a). No clause here sets them aside.
+    set, and 433 isn't part of 410(a). No clause sets them aside as it sets
+    aside the paragraphs of 410(a); ``leaves_pay_rule`` says which of step 7
+    a clause leaves standing.
     """
     return (
-        EXCLUSIONS[exclusion_id].step != _STEP_OF_PAY
-        and exclusion_id != "foreign_agreement"
+        exclusion_id not in _PAY_RULES and exclusion_id != "foreign_agreement"
     )
+
+
+def leaves_pay_rule(inclusion: Inclusion, exclusion_id: str) -> bool:
+    """Whether an exclusion of step 7 can still take the pay out of wages.
+
+    It's about service that the clause makes employment. An exclusion of
+    another step is an error: ``effect`` answers for those.
+    """
+    if exclusion_id not in _PAY_RULES:
+        raise UnknownExclusionError(f"not a rule on pay: {exclusion_id!r}")
+    return exclusion_id in inclusion.pay_rules
+
+
+def rows_read(
+    inclusion: Inclusion, exclusion_id: str, component: EarningsComponent
+) -> bool:
+    """Whether the exclusion's own rows already read the clause here."""
+    reads = inclusion.own.get(exclusion_id)
+    return reads is not None and evaluate(reads, component) is Truth.TRUE
+
+
+def student_question(component: EarningsComponent) -> bool:
+    """Whether 418(c)(6)(D)'s words about a student can matter.
+
+    They can unless the worker is recorded as not enrolled.
+    """
+    return evaluate(_A_STUDENT, component) is not Truth.FALSE
+
+
+def effect_facts(component: EarningsComponent) -> frozenset[str]:
+    """The unrecorded facts that would settle an effect that's open.
+
+    There are none if only the statute's words leave it open.
+    """
+    read = _FARM_LABOR.facts | _A_STUDENT.facts
+    if evaluate(_WORK_AS_A_STUDENT, component) is Truth.UNKNOWN:
+        read |= _WORK_AS_A_STUDENT.facts
+    return frozenset(n for n in read if component.fact(n) is UNKNOWN)
 
 
 def effect(

@@ -26,6 +26,7 @@ from populace_dynamics.income_resources.coverage_facts import (
     ComponentError,
     CoverageContractError,
     CoverageStatus,
+    CreditAndTax,
     EarningsComponent,
     FactKind,
     FactValueError,
@@ -69,7 +70,7 @@ def component(**changes):
         "income_year": 2000,
         "remuneration_type": "wage",
         "amount_cents": 5_000_00,
-        "single_employer": True,
+        "all_counted_pay_of_one_employer": True,
         "job_months": UNKNOWN,
         "facts": {},
     }
@@ -150,6 +151,28 @@ class TestFactList:
         with pytest.raises(FactValueError):
             component(facts={name: value})
 
+    def test_a_statutory_fact_carries_the_whole_test(self):
+        """Each term that 410(a)(2) and (10)(B) and 26 U.S.C. 3508 ask for."""
+        nexus = FACTS["employer_school_nexus"].values["own_school_auxiliary"]
+        for term in (
+            "509(a)(3)",
+            "exclusively for the benefit of that school",
+            "to perform its functions or to carry out its purposes",
+            "supervised or controlled by the school or in connection with",
+        ):
+            assert term in nexus
+        club = FACTS["college_club_service"].values["local_club_or_chapter"]
+        assert "students of the college or persons directly connected" in club
+        for name, own_term in (
+            ("direct_seller_contract", "consumer products"),
+            ("newspaper_distributor_contract", "newspapers or shopping news"),
+            ("real_estate_agent_contract", "licensed real estate agent"),
+        ):
+            meaning = FACTS[name].meaning
+            assert own_term in meaning
+            assert "Substantially all the pay" in meaning
+            assert "written contract" in meaning
+
     def test_a_number_has_no_short_list_of_values(self):
         with pytest.raises(FactValueError):
             FACTS["age"].domain()
@@ -197,7 +220,7 @@ class TestComponent:
 
     def test_unknown_is_never_an_error(self):
         made = component(
-            single_employer=UNKNOWN,
+            all_counted_pay_of_one_employer=UNKNOWN,
             job_months=UNKNOWN,
             facts={name: UNKNOWN for name in FACTS},
         )
@@ -247,8 +270,8 @@ class TestComponent:
             {"amount_cents": True},
             {"amount_cents": MAXIMUM_CENTS + 1},
             {"amount_cents": -1},
-            {"single_employer": None},
-            {"single_employer": 1},
+            {"all_counted_pay_of_one_employer": None},
+            {"all_counted_pay_of_one_employer": 1},
             {"job_months": ()},
             {"job_months": (0,)},
             {"job_months": (13,)},
@@ -348,6 +371,7 @@ class TestResults:
             "numerators": StatusNumerators.certain(CoverageStatus.UNRESOLVED),
             "reasons": (Reason(code=ReasonCode.FACT_MISSING, facts=("age",)),),
             "covered_in_any_case_cents": 0,
+            "credit_and_tax": CreditAndTax.NOT_ESTABLISHED,
         }
         return ComponentClassification(**{**fields, **changes})
 
@@ -385,6 +409,33 @@ class TestResults:
         ):
             with pytest.raises(ResultError):
                 self.result(**changes)
+
+    def test_a_result_must_say_what_is_known_of_credit_and_tax(self):
+        parameter = inspect.signature(ComponentClassification).parameters[
+            "credit_and_tax"
+        ]
+        assert parameter.default is inspect.Parameter.empty
+        covered = StatusNumerators.certain(CoverageStatus.COVERED_WAGE)
+        out = StatusNumerators.certain(CoverageStatus.NONCOVERED)
+        said = (Reason(code=ReasonCode.CREDIT_AND_TAX_PART),)
+        plain = (Reason(code=ReasonCode.NO_EXCLUSION_APPLIES),)
+        for mark in CreditAndTax:
+            parts = mark is not CreditAndTax.NOT_ESTABLISHED
+            changes = {"credit_and_tax": mark, "numerators": covered}
+            made = self.result(**changes, reasons=said if parts else plain)
+            assert made.credit_and_tax is mark
+            with pytest.raises(ResultError):
+                self.result(**changes, reasons=plain if parts else said)
+        with pytest.raises(ResultError):
+            self.result(credit_and_tax="not_established")
+        taxed = CreditAndTax.TAXED_NOT_CREDITED
+        assert self.result(credit_and_tax=taxed, numerators=out, reasons=said)
+        with pytest.raises(ResultError):
+            self.result(
+                credit_and_tax=CreditAndTax.CREDITED_NOT_TAXED,
+                numerators=out,
+                reasons=said,
+            )
 
     def test_reasons_point_only_to_listed_things(self):
         with pytest.raises(ResultError):
@@ -509,6 +560,55 @@ class TestPriors:
             PriorTable([prior()])
         local = prior(prior_id="local", cell={"government_level": "local"})
         assert len(PriorTable((prior(), local)).priors) == 2
+
+
+class TestWordsThatCarryARule:
+    """Whoever records a fact reads only its meaning."""
+
+    @pytest.mark.parametrize(
+        ("name", "value", "words"),
+        [
+            # 26 U.S.C. 3121(k)(4)(C)(ii) and (iii).
+            (
+                "nonprofit_coverage_waiver",
+                "deemed_certificate_inapplicable",
+                (
+                    "ended before 1 October 1976, and the pay came after it",
+                    "or the worker was hired after the filing quarter",
+                    "paid the taxes in that period for nobody hired after it",
+                ),
+            ),
+            # 5 U.S.C. 5351(2).
+            (
+                "federal_service_kind",
+                "hospital_student",
+                (
+                    "student nurse, dietitian, physical therapist or "
+                    "occupational therapist",
+                    "hospital, clinic, or medical or dental laboratory",
+                    "whom the head of the agency designated",
+                    "intern or resident isn't one",
+                ),
+            ),
+            # Public Law 97-116 sections 2(a) and 21(b)(1).
+            (
+                "visa_status",
+                "f1",
+                ("To 31 May 1982 it held vocational students too",),
+            ),
+            ("visa_status", "m1", ("begins on 1 June 1982",)),
+            # 42 U.S.C. 418(b)(5).
+            (
+                "government_level",
+                "federal",
+                ("National Guard technician", "record state"),
+            ),
+        ],
+    )
+    def test_the_meaning_states_it(self, name, value, words):
+        meaning = FACTS[name].values[value]
+        for each in words:
+            assert each in meaning
 
 
 class TestExclusions:

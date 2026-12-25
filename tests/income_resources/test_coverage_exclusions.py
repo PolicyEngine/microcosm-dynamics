@@ -4,6 +4,7 @@ Every worker here is INVENTED. The tests read the committed rule registry
 and its captures, and open no survey record.
 """
 
+import inspect
 import itertools
 import math
 import random
@@ -78,14 +79,16 @@ def worker(year, amount_cents=20_000_00, **facts):
         income_year=year,
         remuneration_type="wage",
         amount_cents=amount_cents,
-        single_employer=True,
+        all_counted_pay_of_one_employer=True,
         job_months=UNKNOWN,
         facts=facts,
     )
 
 
 def finding(exclusion_id, year, **facts):
-    return exclusion_finding(exclusion_id, worker(year, **facts), REGISTRY)
+    return exclusion_finding(
+        exclusion_id, worker(year, **facts), REGISTRY, EXCLUSION_TABLE
+    )
 
 
 def values(name):
@@ -129,7 +132,7 @@ def recorded_for(entry):
 
 
 def test_every_citation_holds():
-    check_exclusion_table()
+    check_exclusion_table(EXCLUSION_TABLE.values())
 
 
 def test_every_cited_capture_is_one_that_the_registry_cites():
@@ -504,7 +507,7 @@ EXAMPLES = [
         for place, want in (
             ({"place_of_work": "united_states"}, "established"),
             ({"place_of_work": "outside_united_states"}, "unknown"),
-            ({"place_of_work": "northern_mariana_islands"}, "unknown"),
+            ({"place_of_work": "northern_mariana_islands"}, "established"),
             ({}, "unknown"),
         )
     ),
@@ -533,6 +536,21 @@ EXAMPLES = [
         1996,
         {"work_setting": "private_home_domestic", "pay_form": "noncash"},
         "established",
+    ),
+    # To 1994 the farm limit governs a farm home. It counts no pay in kind,
+    # and the caller compares cash with it.
+    *(
+        (
+            "farm_pay",
+            year,
+            {"work_setting": "farm_home_domestic", "pay_form": form},
+            want,
+        )
+        for year, form, want in (
+            (1993, "noncash", "established"),
+            (1994, "noncash", "established"),
+            (1994, "cash", "unknown"),
+        )
     ),
     # A governor's residence is a family's home that the State owns.
     ("domestic_pay", 1996, {"government_level": "state"}, "unlikely"),
@@ -605,9 +623,37 @@ EXAMPLES = [
     ),
     (
         "fishing_crews",
-        1980,
-        {"fishing_catch_share_arrangement": "meets_former_test"},
-        "unknown",
+        2010,
+        {
+            "age": 40,
+            "fishing_catch_share_arrangement": "meets_former_test_only",
+        },
+        "ruled_out",
+    ),
+    *(
+        (
+            "fishing_crews",
+            1980,
+            {
+                "fishing_catch_share_arrangement": "meets_former_test",
+                "payor_treated_as_fica": True,
+                **relative,
+            },
+            want,
+        )
+        for relative, want in (
+            ({"family_relationship": "none"}, "established"),
+            ({"family_relationship": "child", "age": 30}, "established"),
+            (
+                {
+                    "family_relationship": "child",
+                    "age": 19,
+                    "incorporation": "not_corporation",
+                },
+                "unknown",
+            ),
+            ({}, "unknown"),
+        )
     ),
     (
         "foreign_government",
@@ -625,13 +671,45 @@ EXAMPLES = [
 ]
 
 
+def test_a_home_abroad_says_nothing_about_work_in_guam():
+    """The Philippines are abroad, and a home there is one of its terms."""
+    alien = {"citizenship": "not_us_citizen"}
+    for home, want in (
+        ("OH", "unlikely"),
+        ("PR", "unlikely"),
+        ("abroad", "unknown"),
+        ("GU", "unknown"),
+        ("MP", "unknown"),
+    ):
+        result = finding(
+            "philippine_workers_in_guam",
+            2024,
+            **alien,
+            state_of_residence=home,
+        )
+        assert result.standing.value == want
+
+
+def test_the_entries_without_a_known_case_say_so():
+    """Every other unlikely entry names a worker whom both words fit."""
+    unsure = {
+        entry.entry_id
+        for entry in UNLIKELY
+        if entry.counterexample.startswith("None is known.")
+    }
+    assert unsure == {
+        "communist_organizations_government_employer",
+        "casual_pay_government_employer",
+    }
+
+
 @pytest.mark.parametrize(("exclusion_id", "year", "facts", "want"), EXAMPLES)
 def test_examples(exclusion_id, year, facts, want):
     assert finding(exclusion_id, year, **facts).standing.value == want
 
 
 def test_a_worker_with_no_recorded_fact_has_almost_everything_open():
-    findings = exclusion_findings(worker(2000), REGISTRY)
+    findings = exclusion_findings(worker(2000), REGISTRY, EXCLUSION_TABLE)
     assert tuple(findings) == tuple(EXCLUSIONS)
     settled = {
         exclusion_id: result.standing
@@ -653,7 +731,9 @@ def test_the_finding_names_what_decided_it():
 
 def test_an_unlisted_exclusion_is_an_error():
     with pytest.raises(UnknownExclusionError):
-        exclusion_finding("astronauts", worker(2000), REGISTRY)
+        exclusion_finding(
+            "astronauts", worker(2000), REGISTRY, EXCLUSION_TABLE
+        )
 
 
 def test_a_year_without_a_row_leaves_the_exclusion_open():
@@ -665,7 +745,9 @@ def test_a_year_without_a_row_leaves_the_exclusion_open():
             if rule.rule_id != "tribal_council_service_2018_0920"
         ),
     )
-    result = exclusion_finding("tribal_council", worker(2020), cut)
+    result = exclusion_finding(
+        "tribal_council", worker(2020), cut, EXCLUSION_TABLE
+    )
     assert result.rows_missing
     assert result.standing is Standing.UNKNOWN
 
@@ -700,9 +782,11 @@ def test_a_day_without_a_row_leaves_the_exclusion_open():
         (1992, (8,), False),
     ):
         made = replace(worker(year, **facts), job_months=months)
-        whole = exclusion_finding("state_local", made, REGISTRY)
+        whole = exclusion_finding(
+            "state_local", made, REGISTRY, EXCLUSION_TABLE
+        )
         assert whole.standing is Standing.ESTABLISHED
-        result = exclusion_finding("state_local", made, holed)
+        result = exclusion_finding("state_local", made, holed, EXCLUSION_TABLE)
         assert result.rows_missing is missing
         assert result.standing is (
             Standing.UNKNOWN if missing else Standing.ESTABLISHED
@@ -726,7 +810,10 @@ def test_months_settle_a_change_only_from_one_side():
     for size in range(1, 13):
         for months in itertools.combinations(range(1, 13), size):
             result = exclusion_finding(
-                "state_local", replace(made, job_months=months), REGISTRY
+                "state_local",
+                replace(made, job_months=months),
+                REGISTRY,
+                EXCLUSION_TABLE,
             )
             if max(months) < 7:
                 assert result.standing is Standing.ESTABLISHED
@@ -767,7 +854,9 @@ def test_a_ruled_out_entry_denies_every_way_to_establish(entry):
         for combination in combinations(choices):
             facts = {**base, **dict(zip(names, combination, strict=True))}
             component = worker(year, **facts)
-            result = exclusion_finding(entry.exclusion_id, component, REGISTRY)
+            result = exclusion_finding(
+                entry.exclusion_id, component, REGISTRY, EXCLUSION_TABLE
+            )
             if entry.denied_facts(component):
                 contradictions += 1
                 assert result.standing is Standing.UNKNOWN
@@ -805,14 +894,24 @@ def test_a_caller_can_settle_only_what_is_left_open(answer, want):
         return frozenset({answer})
 
     tips = worker(1995, tip_income=True, pay_form="cash")
-    result = exclusion_finding("tips_pay", tips, REGISTRY, settle=settle)
+    result = exclusion_finding(
+        "tips_pay", tips, REGISTRY, EXCLUSION_TABLE, settle=settle
+    )
     assert result.standing is want
     assert asked == [("tips_pay", "tips_service_1968", None)]
     asked.clear()
     noncash = worker(1995, tip_income=True, pay_form="noncash")
-    result = exclusion_finding("tips_pay", noncash, REGISTRY, settle=settle)
+    result = exclusion_finding(
+        "tips_pay", noncash, REGISTRY, EXCLUSION_TABLE, settle=settle
+    )
     assert result.standing is Standing.ESTABLISHED
     assert not asked
+
+
+def test_no_table_is_assumed():
+    for function in (exclusion_finding, exclusion_findings):
+        table = inspect.signature(function).parameters["table"]
+        assert table.default is inspect.Parameter.empty
 
 
 def test_the_table_is_an_argument():
@@ -872,7 +971,9 @@ def test_a_settled_standing_survives_every_later_fact(case):
 def test_unlikely_needs_an_open_question_an_entry_and_no_sign(case):
     exclusion_id, year, _, known = case
     component = worker(year, **known)
-    result = exclusion_finding(exclusion_id, component, REGISTRY)
+    result = exclusion_finding(
+        exclusion_id, component, REGISTRY, EXCLUSION_TABLE
+    )
     if result.standing is Standing.UNLIKELY:
         assert result.entries
         for entry in result.entries:
@@ -895,7 +996,9 @@ def test_an_unlikely_entry_never_settles_its_exclusion(entry):
     reached = set()
     for year in YEARS:
         component = worker(year, **base)
-        result = exclusion_finding(entry.exclusion_id, component, REGISTRY)
+        result = exclusion_finding(
+            entry.exclusion_id, component, REGISTRY, EXCLUSION_TABLE
+        )
         rows, _, _ = coverage_exclusions._rows_standing(
             EXCLUSIONS[entry.exclusion_id], component, REGISTRY
         )
@@ -959,7 +1062,9 @@ def test_both_rules_give_the_same_answer_today(threshold):
     seen = set()
     for facts in workers:
         for year in (1975, 2010):
-            findings = exclusion_findings(worker(year, **facts), REGISTRY)
+            findings = exclusion_findings(
+                worker(year, **facts), REGISTRY, EXCLUSION_TABLE
+            )
             for result in findings.values():
                 strict = keeps_open(result, REGISTRY, STRICT)
                 assert keeps_open(result, REGISTRY, negligible) is strict
@@ -974,7 +1079,9 @@ def test_both_rules_give_the_same_answer_today(threshold):
 def test_a_cited_bound_below_the_threshold_can_set_an_unlikely_one_aside():
     registry = bounded("communist_organizations", "0.001")
     component = worker(1975, industry="retail_trade")
-    result = exclusion_finding("communist_organizations", component, registry)
+    result = exclusion_finding(
+        "communist_organizations", component, registry, EXCLUSION_TABLE
+    )
     assert result.standing is Standing.UNLIKELY
     assert may_set_aside(result, registry, NEGLIGIBLE)
     assert not keeps_open(result, registry, NEGLIGIBLE)
@@ -987,7 +1094,7 @@ def test_a_cited_bound_below_the_threshold_can_set_an_unlikely_one_aside():
 def test_an_unknown_exclusion_is_never_set_aside():
     registry = bounded("communist_organizations", "0.001")
     result = exclusion_finding(
-        "communist_organizations", worker(1975), registry
+        "communist_organizations", worker(1975), registry, EXCLUSION_TABLE
     )
     assert result.standing is Standing.UNKNOWN
     assert keeps_open(result, registry, NEGLIGIBLE)

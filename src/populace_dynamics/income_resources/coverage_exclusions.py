@@ -13,20 +13,24 @@ An entry gives one of two standings:
   true. The entry names the strongest counterexample tried and says why the
   text excludes it. It also names the values of the exclusion's own facts
   that it denies.
-* ``unlikely``: both could be true, but it would be rare. The entry names a
-  case in which both are. It rests on what the words describe, not on a
-  measured share, and it settles nothing: it only lets a caller's rule for
-  rare exclusions look for a cited bound.
+* ``unlikely``: nothing in the captures shows that the two can't both be
+  true, and the words describe work that the fact seldom goes with. Most
+  entries name a case in which both are true. Two say that no case is known:
+  there the captures don't settle whether the two can meet, and the entry
+  says what they leave open. The standing rests on what the words describe,
+  not on a measured share, and it settles nothing: it only lets a caller's
+  rule for rare exclusions look for a cited bound.
 
 A fact that shows neither has no entry, and the exclusion stays ``unknown``.
 
 **Railroad work has no ``ruled_out`` entry.** 42 U.S.C. 410(a)(9) borrows
 the definitions of employee and employee representative from 26 U.S.C. 3231.
-The captures that the railroad row cites, the Code's section 410 and POMS
-RS 01901.580, refer to that section or to the Railroad Retirement Act and
-don't hold its text. Not even ``railroad_covered_employer`` recorded as
-False rules the exclusion out here, since the paragraph also reaches an
-employee representative and no capture says who employs one.
+Under (d) an employee is "in the service of" a railroad employer that may
+"supervise and direct" the work, whoever pays for it. Under (c) an employee
+representative is an officer or official representative of a labor
+organization that is no such employer, or that person's regular assistant.
+So not even ``railroad_covered_employer`` recorded as False rules the
+exclusion out.
 
 What ``established`` means
 --------------------------
@@ -79,6 +83,7 @@ from pathlib import Path
 from types import MappingProxyType
 
 from populace_dynamics.income_resources.coverage_conditions import (
+    OUTSIDE_UNITED_STATES,
     AnyOf,
     Condition,
     Every,
@@ -137,7 +142,8 @@ class ExclusionEntry:
     ``when`` is the condition on the facts. ``counterexample`` is, for
     ``ruled_out``, the strongest one tried, and ``why_excluded`` says why
     the text excludes it. For ``unlikely`` it's a case in which the fact and
-    the exclusion both hold. ``denies`` gives the values of the exclusion's
+    the exclusion both hold, or a statement that none is known and why the
+    captures don't rule one out. ``denies`` gives the values of the exclusion's
     own facts that a ``ruled_out`` entry says can't hold.
     """
 
@@ -230,6 +236,9 @@ _DIGESTS = {
     "poms_rs_01901740.html": (
         "fd5012990be30b1d20ba19957d79733c3a3f62119f0c3234d8df951d94bd37d1"
     ),
+    "uscode_2024_26_3231_a_d.txt": (
+        "19fda8cf823e43c576bdaba0b1f661f6b949679a8b07178811237d96b0fd0d4c"
+    ),
 }
 
 
@@ -275,6 +284,27 @@ _RAILROAD = _s410(
     "Service performed by an individual as an employee or employee "
     "representative as defined in section 3231 of the Internal Revenue Code "
     "of 1986",
+)
+_RAILROAD_EMPLOYER = _cite(
+    "uscode_2024_26_3231_a_d.txt",
+    "26 U.S.C. 3231",
+    "3231(a)",
+    "any company which is directly or indirectly owned or controlled by one or "
+    "more such carriers",
+)
+_RAILROAD_EMPLOYEE = _cite(
+    "uscode_2024_26_3231_a_d.txt",
+    "26 U.S.C. 3231",
+    "3231(d)(1)",
+    "he is subject to the continuing authority of the employer to supervise "
+    "and direct the manner of rendition of his service",
+)
+_RAILROAD_REPRESENTATIVE = _cite(
+    "uscode_2024_26_3231_a_d.txt",
+    "26 U.S.C. 3231",
+    "3231(c)",
+    "any officer or official representative of a railway labor organization "
+    'other than a labor organization included in the term "employer"',
 )
 _FOREIGN_GOVERNMENT = _s410(
     "410(a)(11)", "Service performed in the employ of a foreign government"
@@ -580,14 +610,16 @@ _EMPLOYER_ENTRIES = (
             "armed_forces",
         ),
         _RAILROAD,
+        _RAILROAD_EMPLOYER,
         reason=(
             "The paragraph concerns railroad employees, and these industries "
-            "aren't railroads. No capture holds the definition in 26 U.S.C. "
-            "3231, so the text can't be shown to exclude them."
+            "aren't railroads. 3231(a) also counts a company that a railroad "
+            "owns or controls and that does work in connection with "
+            "transportation by rail, so they can meet."
         ),
         both_true=(
-            "Work for a business in another industry that the definition "
-            "counts as a railroad employer, if it counts any."
+            "A worker at a grain elevator or a cold store that a railroad "
+            "owns and that handles goods carried by rail."
         ),
     ),
     _rare(
@@ -595,13 +627,16 @@ _EMPLOYER_ENTRIES = (
         "railroad",
         FactIs("railroad_covered_employer", (False,)),
         _RAILROAD,
+        _RAILROAD_EMPLOYEE,
+        _RAILROAD_REPRESENTATIVE,
         reason=(
             "An employer outside 26 U.S.C. 3231 rarely has workers whom the "
             "section defines as railroad employees or their representatives."
         ),
         both_true=(
-            "An employee representative, whom 410(a)(9) names beside the "
-            "employee. No capture says who employs one."
+            "A trackman on a contractor's payroll whose work the railroad "
+            "directs, or an official of a railway labor organization that "
+            "is no employer under 3231(a)."
         ),
     ),
     _out(
@@ -1392,13 +1427,14 @@ _PLACE_AND_VISA_ENTRIES = (
             tuple(
                 code
                 for code in fact_spec("state_of_residence").values
-                if code not in ("GU", "MP")
+                if code not in ("GU", "MP", "abroad")
             ),
         ),
         _GUAM,
         reason=(
             "A temporary worker in Guam who lives in the Philippines seldom "
-            "has a home in a State."
+            "has a home in a State or another territory. A home abroad says "
+            "nothing, since it can be in the Philippines."
         ),
         both_true=(
             "A worker who left Guam and settled in a State later in the year."
@@ -1681,7 +1717,9 @@ _SIGNS: Mapping[str, tuple[Condition, ...]] = MappingProxyType(
             ),
             _industry("religious_organizations"),
         ),
-        "college_clubs": (FactIs("college_club_service", ("student_club",)),),
+        "college_clubs": (
+            FactIs("college_club_service", ("local_club_or_chapter",)),
+        ),
         "students": (
             FactIs(
                 "employer_school_nexus", ("own_school", "own_school_auxiliary")
@@ -1717,7 +1755,11 @@ _SIGNS: Mapping[str, tuple[Condition, ...]] = MappingProxyType(
         "fishing_crews": (
             FactIs(
                 "fishing_catch_share_arrangement",
-                ("meets_former_test", "meets_current_test_only"),
+                (
+                    "meets_former_test",
+                    "meets_former_test_only",
+                    "meets_current_test_only",
+                ),
             ),
             _occupation("fisher"),
         ),
@@ -1841,12 +1883,6 @@ _READINGS: Mapping[tuple[str, str, str | None, str], Reading] = (
                     (
                         "ministers_and_orders",
                         _CLERGY,
-                        "cnmi_noncitizen_resident_ministry",
-                        "open",
-                    ),
-                    (
-                        "ministers_and_orders",
-                        _CLERGY,
                         "exemption_status_unknown",
                         "open",
                     ),
@@ -1873,6 +1909,12 @@ _READINGS: Mapping[tuple[str, str, str | None, str], Reading] = (
                         "fishing_crews",
                         "fishing_crew_share_service",
                         "catch_share_payor_treated_as_fica",
+                        "covered",
+                    ),
+                    (
+                        "fishing_crews",
+                        "fishing_crew_share_service",
+                        "catch_share_former_test",
                         "covered",
                     ),
                     (
@@ -1925,15 +1967,15 @@ _READINGS: Mapping[tuple[str, str, str | None, str], Reading] = (
                         "deferred",
                     ),
                     (
-                        "nonprofit_before_1984",
-                        _NONPROFIT,
-                        "cooperative_521_small_remuneration",
-                        "open",
+                        "fishing_crews",
+                        "fishing_crew_share_service",
+                        "child_of_parent_from_1986_04_07",
+                        "deferred",
                     ),
                     (
                         "nonprofit_before_1984",
                         _NONPROFIT,
-                        "section_401a_trust_small_remuneration",
+                        "cooperative_521_small_remuneration",
                         "open",
                     ),
                     (
@@ -1976,12 +2018,14 @@ _READINGS: Mapping[tuple[str, str, str | None, str], Reading] = (
             },
             **{
                 # The work is outside employment for another reason, which
-                # says nothing about the limit on a nonprofit's pay.
+                # says nothing about the limit on a nonprofit's pay. The
+                # caller compares the pay with it.
                 ("nonprofit_pay", _NONPROFIT, case_id, consequence): (
                     Reading.OPEN
                 )
                 for case_id, consequence in (
                     ("deemed_waiver_k4c_period", "noncovered"),
+                    ("deemed_waiver_unreached_employee", "noncovered"),
                     ("waiver_nonconcurring_existing_employee", "noncovered"),
                     ("no_effective_waiver", "noncovered"),
                 )
@@ -2001,6 +2045,13 @@ _READINGS: Mapping[tuple[str, str, str | None, str], Reading] = (
                     ("electing_church_service_outside_employment", "covered"),
                 )
             },
+            # This case states the limit on a nonprofit's pay.
+            (
+                "nonprofit_before_1984",
+                _NONPROFIT,
+                "section_401a_trust_small_remuneration",
+                "noncovered",
+            ): Reading.SKIPPED,
             **{
                 # The family states a pay limit and an age rule. Each
                 # exclusion reads its own cases.
@@ -2015,18 +2066,13 @@ _READINGS: Mapping[tuple[str, str, str | None, str], Reading] = (
                     ),
                     (
                         "domestic_under_18",
-                        "domestic_farm_service_before_1995",
-                        "open",
-                    ),
-                    (
-                        "domestic_under_18",
                         "noncash_remuneration",
                         "noncovered",
                     ),
                     (
                         "domestic_under_18",
                         "benefit_credit_transition_1994",
-                        "covered",
+                        "covered_above_threshold",
                     ),
                     (
                         "domestic_pay",
@@ -2035,16 +2081,6 @@ _READINGS: Mapping[tuple[str, str, str | None, str], Reading] = (
                     ),
                 )
             },
-            # 409(a)(6)(B), for pay after 1993, puts domestic pay under
-            # $1,000 a year outside wages. POMS RS 01402.216 A says that a
-            # worker paid $50 or more in 1994 "will still receive the
-            # credit". The captures conflict, so the pay stays open.
-            (
-                "domestic_pay",
-                _DOMESTIC,
-                "benefit_credit_transition_1994",
-                "covered",
-            ): Reading.OPEN,
             **{
                 # The rows for a nonresident alien's self-employment state
                 # the test that 433(c)(1)(B)(i) applies to employment too.
@@ -2057,7 +2093,7 @@ _READINGS: Mapping[tuple[str, str, str | None, str], Reading] = (
                 ): Reading.SKIPPED
                 for case_id, consequence in (
                     ("territorial_resident", "covered"),
-                    ("cnmi_noncitizen_resident", "open"),
+                    ("cnmi_noncitizen_resident", "covered"),
                     ("nonresident_alien_individual", "noncovered"),
                     ("section_433_agreement", "covered"),
                 )
@@ -2090,11 +2126,13 @@ _NOT_SETTLED_BY_ROWS: Mapping[str, Condition] = MappingProxyType(
                 FactIs("visa_status", ("h2",)),
             )
         ),
-        # 410(l)(1)(A) leaves active duty "while on leave without pay" out,
-        # and (4)(A) service creditable for a railroad annuity. Before 1988
-        # paragraph (1) didn't name inactive duty training. No capture says
-        # what 410(a) makes of any of these, so the rows' remainder doesn't
-        # show that they're covered.
+        # The rows' remainder doesn't show that this work is covered. For
+        # active duty "while on leave without pay" 410(l)(1)(A) says that it
+        # isn't employment, and 409(d) leaves other pay for active duty out
+        # of wages. The same value holds service creditable for a railroad
+        # annuity, to which (4)(A) says that (1) doesn't apply. Nor did (1)
+        # name inactive duty training before 1988. No capture says what
+        # 410(a) makes of those two.
         "federal": Every(
             (
                 FactIs("government_level", ("federal",)),
@@ -2140,22 +2178,8 @@ _NOT_ESTABLISHED_BY_ROWS: Mapping[str, Condition] = MappingProxyType(
         ),
         # 410(a)(19) reaches service "for the period he is temporarily
         # present in the United States". Whether it reaches work done
-        # outside the United States isn't settled, and 410(i) doesn't name
-        # the Northern Mariana Islands.
-        "student_exchange_visas": FactIs(
-            "place_of_work",
-            ("outside_united_states",),
-            ("northern_mariana_islands",),
-        ),
-        # The captures disagree on whether the farm limit or the domestic
-        # one governs 1994 pay for domestic work in a farm home. The
-        # domestic rows hold the question.
-        "farm_pay": Every(
-            (
-                FactIs("work_setting", ("farm_home_domestic",)),
-                InYears(1994, 1994),
-            )
-        ),
+        # outside the United States isn't settled.
+        "student_exchange_visas": OUTSIDE_UNITED_STATES,
     }
 )
 
@@ -2294,7 +2318,7 @@ def family_readings(
     outcomes: list[ReachableOutcome] = []
     for rule, span in row_segments(rows, component):
         truths = own_case_truths(exclusion.exclusion_id, rule, component, span)
-        for outcome in reachable_outcomes(rule, truths):
+        for outcome in reachable_outcomes(rule, truths, component):
             read = reading(exclusion.exclusion_id, rule, outcome.case_id)
             if read is Reading.OPEN and settle is not None:
                 readings |= settle(exclusion.exclusion_id, rule, outcome)
@@ -2341,12 +2365,13 @@ def exclusion_finding(
     exclusion_id: str,
     component: EarningsComponent,
     registry: CoverageRegistry,
-    table: Mapping[str, ExclusionEntry] = EXCLUSION_TABLE,
+    table: Mapping[str, ExclusionEntry],
     settle: Settle | None = None,
 ) -> ExclusionFinding:
     """One exclusion's standing for a component, with what decided it.
 
-    ``table`` is the reviewed table to apply. Without ``settle``, a pay
+    ``table`` is the only table applied; the reviewed one is
+    ``EXCLUSION_TABLE``. Without ``settle``, a pay
     limit in a published threshold stays open.
     """
     exclusion = _exclusion(exclusion_id)
@@ -2398,12 +2423,16 @@ def _has_sign(exclusion_id: str, component: EarningsComponent) -> bool:
 
 
 def exclusion_findings(
-    component: EarningsComponent, registry: CoverageRegistry
+    component: EarningsComponent,
+    registry: CoverageRegistry,
+    table: Mapping[str, ExclusionEntry],
 ) -> Mapping[str, ExclusionFinding]:
     """Every exclusion's finding, in the order of ``EXCLUSIONS``."""
     return MappingProxyType(
         {
-            exclusion_id: exclusion_finding(exclusion_id, component, registry)
+            exclusion_id: exclusion_finding(
+                exclusion_id, component, registry, table
+            )
             for exclusion_id in EXCLUSIONS
         }
     )
@@ -2499,7 +2528,7 @@ def keeps_open(
 
 
 def check_exclusion_table(
-    entries: Iterable[ExclusionEntry] = tuple(EXCLUSION_TABLE.values()),
+    entries: Iterable[ExclusionEntry],
     *,
     capture_root: Path = CAPTURE_DIRECTORY,
 ) -> None:

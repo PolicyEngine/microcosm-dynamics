@@ -40,13 +40,17 @@ Points for the classifier
   ``income_year``, and a case for work paid in a later year is never true.
   A condition on the date of the work is read over a span of days, and is
   unknown if the span crosses the date. ``row_segments`` cuts the months of
-  a job at each such date.
+  a job at each such date. One change has a date of its own: a noncash
+  transfer for farm work that is economically cash counts from 7 August
+  1995 by the day of the transfer, not of the work.
 * **Amounts.** Where a case compares one employer's pay for the year with
   an amount, the component's amount settles it only if
-  ``single_employer`` is True. Limits that a threshold record states
-  aren't read here. Cash for domestic work is compared as a range, because
-  409(c) lets each payment be computed to the nearest dollar and nobody
-  records the payments (``nearest_dollar_range``).
+  ``all_counted_pay_of_one_employer`` is True, and never for tips, which
+  customers pay. Limits that a threshold record states aren't read here.
+  ``counted_range`` says which pay counts, here and for those limits alike.
+* **Employees.** The registry's "employee" is read as ``EMPLOYEE``: the
+  status under 410(j), unless 410(q) treats the worker as not an employee.
+  ``NOT_AN_EMPLOYEE_UNDER_3508`` holds that second test.
 * **Outcomes.** ``reachable_outcomes`` lists what a row can still give when
   some of its cases are unknown.
 """
@@ -59,6 +63,7 @@ from calendar import isleap
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta
+from enum import Enum
 from types import MappingProxyType
 
 from populace_dynamics.income_resources.coverage_facts import (
@@ -203,96 +208,155 @@ class InYears(Condition):
         return Truth.of(self.first <= component.income_year <= self.last)
 
 
-def nearest_dollar_range(cents: int, days: int) -> tuple[int, int]:
-    """The least and the most that a total can be under 409(c).
-
-    The payments behind ``cents`` aren't recorded. The range holds the total
-    itself, since the statute leaves the conditions to regulations, and the
-    total of every set of payments computed to the nearest dollar, at most
-    one payment on each of ``days`` days. A payment gains at most 50 cents,
-    and none becomes more than twice what it was. It loses at most 49 cents.
-    """
-    least = max(0, cents - 49 * days)
-    most = min(2 * cents, cents + 50 * days)
-    # A computed total is a whole number of dollars.
-    return min(cents, -(-least // 100) * 100), max(cents, most // 100 * 100)
-
-
 def days_in_year(income_year: int) -> int:
     """How many days the calendar year has."""
     return 366 if isleap(income_year) else 365
+
+
+class CountedPay(str, Enum):
+    """Which of an employer's pay a comparison counts."""
+
+    #: All of it, in any medium.
+    ALL = "all"
+    #: Cash alone.
+    CASH = "cash"
+    #: Cash, and farm transfers that are economically cash payments.
+    CASH_OR_EQUIVALENT = "cash_or_equivalent"
+    #: Cash paid on top of a share of the catch. No fact gives its amount.
+    EXTRA_CASH = "extra_cash"
+
+
+def _transfer_counts(component: EarningsComponent) -> Truth:
+    """Whether a farm transfer that is economically cash counts as cash.
+
+    POMS RS 01402.020 A: it does from 7 August 1995, and before that such
+    transfers "were excluded from wages". Pay falls in the income year, so
+    only a transfer in 1995 needs its own date.
+    """
+    if component.income_year != 1995:
+        return Truth.of(component.income_year > 1995)
+    made = component.fact("cash_equivalent_transfer_date")
+    if made is UNKNOWN or made == "no_such_transfer":
+        return Truth.UNKNOWN
+    return Truth.of(made == "from_1995_08_07")
+
+
+def paid_by_the_employer(component: EarningsComponent) -> Truth:
+    """Whether the employer paid the amount.
+
+    409(a) speaks of remuneration that an employer pays and of tips that an
+    employee receives, and 409(f) counts tips as remuneration without
+    calling them the employer's payment. Customers pay them.
+    """
+    tips = component.fact("tip_income")
+    return Truth.UNKNOWN if tips is UNKNOWN else Truth.of(not tips)
+
+
+def pays_for_other_work_too(
+    work: Condition, component: EarningsComponent
+) -> bool:
+    """Whether some of the amount can pay for another kind of work.
+
+    A recorded fact holds for all the work, so a recorded kind brings all of
+    the pay. In a job recorded as mixed, a kind that isn't recorded can be
+    one of the two. An unrecorded mix is read as one kind of work.
+    """
+    return (
+        component.fact("mixed_work_in_job") not in (UNKNOWN, "one_kind")
+        and evaluate(work, component) is not Truth.TRUE
+    )
+
+
+def counted_range(
+    counted: CountedPay,
+    component: EarningsComponent,
+    work: Condition | None = None,
+) -> tuple[int, int]:
+    """The least and the most of the amount that a comparison can count.
+
+    A farm transfer that is economically cash counts for the farm rules
+    alone. Whether another rule on cash pay would count it isn't settled.
+
+    ``work`` is the kind of work whose pay is compared, or None if the pay
+    for any work is. Nothing records how much of a mixed job's pay is for
+    each kind, so the least is then zero.
+    """
+    least, most = _counted_for_any_work(counted, component)
+    if work is not None and pays_for_other_work_too(work, component):
+        least = 0
+    return least, most
+
+
+def _counted_for_any_work(
+    counted: CountedPay, component: EarningsComponent
+) -> tuple[int, int]:
+    amount = component.amount_cents
+    if counted is CountedPay.ALL:
+        return amount, amount
+    form = component.fact("pay_form")
+    if form == "noncash":
+        return 0, 0
+    if counted is CountedPay.EXTRA_CASH or form is UNKNOWN:
+        return 0, amount
+    if form == "cash":
+        return amount, amount
+    if counted is not CountedPay.CASH_OR_EQUIVALENT:
+        return 0, amount
+    counts = _transfer_counts(component)
+    return (
+        amount if counts is Truth.TRUE else 0,
+        0 if counts is Truth.FALSE else amount,
+    )
 
 
 @dataclass(frozen=True)
 class YearPayFromEmployer(Condition):
     """One employer's pay for the year is at least ``low``, below ``high``.
 
-    Both are cents. ``cash_only`` counts cash alone. ``to_the_dollar`` lets
-    each payment be computed to the nearest dollar, as 409(c) does for
-    domestic work.
+    Both are cents, ``counted`` says which pay counts, and ``work`` for
+    which kind of work, or None for any. It's false of tips, which the
+    employer doesn't pay. ``mixed_work_in_job`` isn't among its facts: while
+    it's unknown, the job is read as one kind of work.
     """
 
     low: int
     high: int
-    cash_only: bool
-    to_the_dollar: bool = False
+    counted: CountedPay
+    work: Condition | None = None
 
     def _own_facts(self) -> tuple[str, ...]:
-        return ("pay_form",) if self.cash_only else ()
+        if self.counted is CountedPay.ALL:
+            return ("tip_income",)
+        if self.counted is CountedPay.CASH_OR_EQUIVALENT:
+            return ("tip_income", "pay_form", "cash_equivalent_transfer_date")
+        return ("tip_income", "pay_form")
 
     def evaluate(
         self, component: EarningsComponent, span: ServiceSpan
     ) -> Truth:
+        employers = paid_by_the_employer(component)
+        if employers is Truth.FALSE:
+            return Truth.FALSE
         if (
-            component.single_employer is not True
+            component.all_counted_pay_of_one_employer is not True
             or component.remuneration_type is not RemunerationType.WAGE
         ):
             return Truth.UNKNOWN
-        least = most = component.amount_cents
-        if self.cash_only:
-            form = component.fact("pay_form")
-            if form != "cash":
-                least = 0
-            if form == "noncash":
-                most = 0
-        if self.to_the_dollar:
-            days = days_in_year(component.income_year)
-            least = nearest_dollar_range(least, days)[0]
-            most = nearest_dollar_range(most, days)[1]
+        least, most = counted_range(self.counted, component, self.work)
         if self.low <= least and most < self.high:
-            return Truth.TRUE
+            return employers
         if most < self.low or least >= self.high:
             return Truth.FALSE
         return Truth.UNKNOWN
 
 
 @dataclass(frozen=True)
-class QuarterPayBelow(Condition):
-    """One employer's pay for a calendar quarter is below this many cents.
+class PayAboveFarmPayroll(Condition):
+    """The pay is more than the employer spent on farm labor in the year.
 
-    Pay for the year below the amount is below it in every quarter. Larger
-    pay for the year doesn't show what each quarter's pay was.
+    Only an amount that one employer paid is compared, so it's unknown
+    unless ``all_counted_pay_of_one_employer`` is True.
     """
-
-    cents: int
-
-    def evaluate(
-        self, component: EarningsComponent, span: ServiceSpan
-    ) -> Truth:
-        if (
-            component.single_employer is True
-            and component.remuneration_type is RemunerationType.WAGE
-            and component.amount_cents < self.cents
-        ):
-            return Truth.TRUE
-        return Truth.UNKNOWN
-
-
-@dataclass(frozen=True)
-class FarmPayrollBelow(Condition):
-    """The employer's farm labor spending for the year is below this."""
-
-    cents: int
 
     def _own_facts(self) -> tuple[str, ...]:
         return ("farm_employer_payroll_cents",)
@@ -301,9 +365,29 @@ class FarmPayrollBelow(Condition):
         self, component: EarningsComponent, span: ServiceSpan
     ) -> Truth:
         payroll = component.fact("farm_employer_payroll_cents")
-        if payroll is UNKNOWN:
+        if (
+            payroll is UNKNOWN
+            or component.all_counted_pay_of_one_employer is not True
+            or component.remuneration_type is not RemunerationType.WAGE
+        ):
             return Truth.UNKNOWN
-        return Truth.of(payroll < self.cents)
+        return Truth.of(component.amount_cents > payroll)
+
+
+@dataclass(frozen=True)
+class MoreFarmDaysThanTheYear(Condition):
+    """The days of farm work are more than the calendar year has."""
+
+    def _own_facts(self) -> tuple[str, ...]:
+        return ("days_of_agricultural_work",)
+
+    def evaluate(
+        self, component: EarningsComponent, span: ServiceSpan
+    ) -> Truth:
+        days = component.fact("days_of_agricultural_work")
+        if days is UNKNOWN:
+            return Truth.UNKNOWN
+        return Truth.of(days > days_in_year(component.income_year))
 
 
 @dataclass(frozen=True)
@@ -426,21 +510,32 @@ _NONMEMBER = _is(
 _CITIZEN = _is("citizenship", "us_citizen")
 _NOT_CITIZEN = _is("citizenship", "not_us_citizen")
 _ALIEN = _is("nonresident_alien_status", "nonresident_alien")
-_TERRITORY = _is(
+_FOUR_TERRITORIES = _is(
     "country_of_residence",
     "puerto_rico",
     "virgin_islands",
     "guam",
     "american_samoa",
 )
-_MARIANAS = _is("country_of_residence", "northern_mariana_islands")
-# 410(i) names Puerto Rico, the Virgin Islands, Guam and American Samoa and
-# doesn't name the Northern Mariana Islands.
-_IN_US = FactIs(
-    "place_of_work", ("united_states", "guam"), ("northern_mariana_islands",)
+# Section 606(b) of the Covenant with the Northern Mariana Islands, as Public
+# Law 98-213 section 9 amended it, applies the social security laws there "as
+# they apply to Guam" from 1 January of the year after the trusteeship ended.
+# It ended on 3 November 1986 (Proclamation 5564).
+_WITH_THE_MARIANAS = InYears(1987, 2026)
+_MARIANAS = _all(
+    _is("country_of_residence", "northern_mariana_islands"),
+    _WITH_THE_MARIANAS,
 )
-_OUTSIDE_US = FactIs(
-    "place_of_work", ("outside_united_states",), ("northern_mariana_islands",)
+_TERRITORY = _any(_FOUR_TERRITORIES, _MARIANAS)
+_WORK_IN_THE_MARIANAS = _is("place_of_work", "northern_mariana_islands")
+#: 410(i), with the Northern Mariana Islands from 1987.
+IN_UNITED_STATES = _any(
+    _is("place_of_work", "united_states", "guam"),
+    _all(_WORK_IN_THE_MARIANAS, _WITH_THE_MARIANAS),
+)
+OUTSIDE_UNITED_STATES = _any(
+    _is("place_of_work", "outside_united_states"),
+    _all(_WORK_IN_THE_MARIANAS, Not(_WITH_THE_MARIANAS)),
 )
 _FOREIGN_LAWS_ONLY = _all(
     _is("social_security_agreement_coverage", "foreign_laws_only"),
@@ -462,7 +557,33 @@ _PARENT = _is("family_relationship", "parent")
 _BUSINESS = _is("work_setting", "employer_business")
 _NOT_BUSINESS = Not(_BUSINESS)
 _CORPORATION = _is("incorporation", "corporation")
-_EMPLOYEE = _is("employee_status", "employee")
+#: 410(q) applies 26 U.S.C. 3508 "notwithstanding any other provision", to
+#: services from 1983. Its route for delivering newspapers, (b)(2)(A)(iii),
+#: starts with 1996 and stands beside the general one for direct sellers.
+#: Whether newspapers and magazines were consumer products under the general
+#: one before 1996 isn't settled, so such work stays unknown.
+NOT_AN_EMPLOYEE_UNDER_3508 = _any(
+    _all(_yes("real_estate_agent_contract"), InYears(1983, 2026)),
+    _all(
+        _yes("direct_seller_contract"),
+        _any(
+            InYears(1996, 2026),
+            _all(
+                InYears(1983, 1995),
+                FactIs(
+                    "newspaper_service_arrangement",
+                    ("none",),
+                    ("delivery", "fixed_price_vendor"),
+                ),
+            ),
+        ),
+    ),
+    _all(_yes("newspaper_distributor_contract"), InYears(1996, 2026)),
+)
+_EMPLOYEE_410J = _is("employee_status", "employee")
+#: The registry's "employee". No agreement and no clause of 410(l) or (o) is
+#: read here: those make service employment whatever the status is.
+EMPLOYEE = _all(_EMPLOYEE_410J, Not(NOT_AN_EMPLOYEE_UNDER_3508))
 
 # --- Families -----------------------------------------------------------
 
@@ -695,66 +816,86 @@ def _waiver(kind: str, *more: Condition) -> Every:
     )
 
 
-def _concurrence(value: str) -> Every:
-    return _waiver(
-        "actual_certificate", _is("nonprofit_employee_concurrence", value)
-    )
+def _reached(kind: str, value: str = "reached") -> Every:
+    return _waiver(kind, _is("nonprofit_employee_concurrence", value))
 
 
 def _request(kind: str) -> FactIs:
     return _is("nonprofit_coverage_request", kind)
 
 
+#: The two values about pay that 3121(k)(4)(C) takes, or may take, out of a
+#: deemed certificate.
+_TAKEN_OUT = (
+    "deemed_certificate_inapplicable",
+    "deemed_later_hires_partly_paid",
+)
+
 _WAIVERS: _Cases = {
-    "effective_waiver_concurring_employee": _concurrence("reached"),
-    "deemed_waiver_all_employees": _waiver("deemed_certificate"),
+    "effective_waiver_concurring_employee": _reached("actual_certificate"),
+    "deemed_waiver_reached_employee": _reached("deemed_certificate"),
+    "deemed_waiver_unreached_employee": _reached(
+        "deemed_certificate", "not_reached"
+    ),
     "section_105b_departed_employee_request": _waiver(
         "actual_certificate", _request("section_105b")
     ),
-    "waiver_retroactive_period_hire_unlisted": _concurrence(
-        "unlisted_hire_before_filing"
-    ),
-    "waiver_nonconcurring_existing_employee": _concurrence(
-        "unlisted_existing_employee"
+    "waiver_nonconcurring_existing_employee": _reached(
+        "actual_certificate", "not_reached"
     ),
     # Work before a deemed certificate's period falls before its effective
-    # date, so no certificate is in effect for it. The unpaid period ends
-    # before July 1977: recorded for later work, it contradicts itself and
-    # settles nothing.
+    # date, so no certificate is in effect for it. The two values about
+    # 3121(k)(4)(C) end with June 1977: recorded for later work, they
+    # contradict themselves and settle nothing.
     "no_effective_waiver": _all(
         _is("employer_exempt_status", "section_501c3"),
         FactIs(
             "nonprofit_coverage_waiver",
             ("none", "deemed_prior_refunded_period"),
-            ("deemed_unpaid_period",),
+            _TAKEN_OUT,
         ),
     ),
 }
 
 
+#: A member of an electing order whose pay 409(g) counts as at least $100 for
+#: each month. That meets an exempt employer's limit in every period with work.
+#: No such member's work is recorded as no ministry, so the last part only
+#: keeps the two facts about orders from mattering for other workers.
+PAY_COUNTED_UNDER_409G = _all(
+    _is("religious_order_service", "vowed_active"),
+    _is("order_coverage_election", "in_effect"),
+    Not(_is("ministerial_service", "none")),
+)
+
+
 def _small_yearly_pay(status: str) -> Every:
     return _all(
         _is("employer_exempt_status", status),
-        YearPayFromEmployer(0, 100_00, cash_only=False),
+        YearPayFromEmployer(0, 100_00, CountedPay.ALL),
+        Not(PAY_COUNTED_UNDER_409G),
     )
 
 
 _NONPROFIT_ROWS: dict[str, _Cases] = {
     "nonprofit_1968_1977": {
         **_WAIVERS,
-        "deemed_waiver_section_312c_request": _waiver(
-            "deemed_unpaid_period", _request("section_312c")
+        # A request is good on both readings of the open case below it: one
+        # needs it, and on the other the certificate applies anyway.
+        "deemed_waiver_section_312c_request": _all(
+            _is("employer_exempt_status", "section_501c3"),
+            _is("nonprofit_coverage_waiver", *_TAKEN_OUT),
+            _request("section_312c"),
         ),
-        "deemed_waiver_k4c_period": _waiver("deemed_unpaid_period"),
+        "deemed_waiver_k4c_period": _waiver("deemed_certificate_inapplicable"),
+        "deemed_waiver_later_hires_partly_paid": _waiver(
+            "deemed_later_hires_partly_paid"
+        ),
         "deemed_waiver_k5_request": _waiver(
             "deemed_prior_refunded_period", _request("section_3")
         ),
         "exempt_organization_small_remuneration": _is(
-            "employer_exempt_status", "other_501a"
-        ),
-        "cooperative_521_small_remuneration": _all(
-            _is("employer_exempt_status", "section_521_cooperative"),
-            QuarterPayBelow(50_00),
+            "employer_exempt_status", "other_501a", "section_521_cooperative"
         ),
     },
     "nonprofit_1978_1983": {
@@ -808,7 +949,9 @@ _VOWED = _is("religious_order_service", "vowed_active", "vowed_not_active")
 # 410(a)(A)(ii) covers work on an American vessel or aircraft "irrespective
 # of the citizenship or residence" of either party, and POMS RS 01901.620 B.4
 # asks for citizenship or residence of members "working outside the U.S.".
-_ABROAD = _all(_OUTSIDE_US, Not(_is("craft_service", "american_craft")))
+_ABROAD = _all(
+    OUTSIDE_UNITED_STATES, Not(_is("craft_service", "american_craft"))
+)
 _EXEMPT_MINISTER = _is("minister_exemption_1402e", "in_effect")
 _NOT_EXEMPT_MINISTER = _is("minister_exemption_1402e", "none")
 
@@ -832,14 +975,6 @@ _CLERGY_ALWAYS: _Cases = {
 _CLERGY_FROM_1973: _Cases = {
     **_CLERGY_ALWAYS,
     "foreign_agreement_sole_coverage": _all(_MINISTRY, _FOREIGN_LAWS_ONLY),
-    "cnmi_noncitizen_resident_ministry": _all(
-        _MINISTRY,
-        _ALIEN,
-        _NOT_CITIZEN,
-        _MARIANAS,
-        _NOT_EXEMPT_MINISTER,
-        _NO_US_AGREEMENT,
-    ),
     # The certificate reaches taxable years that end after 1978 and before
     # 1985.
     "pub_l_103_296_section_306_certificate": _all(
@@ -958,7 +1093,7 @@ _SCHOOL_ROWS: dict[str, _Cases] = {
         ),
         "alumni_club_or_chapter": _is("college_club_service", "alumni_club"),
         "enrolled_student_in_local_club": _all(
-            _is("college_club_service", "student_club"), _ATTENDING
+            _is("college_club_service", "local_club_or_chapter"), _ATTENDING
         ),
     },
 }
@@ -984,29 +1119,62 @@ _FAMILY_ROWS: dict[str, _Cases] = {
         "spouse_nonbusiness_or_domestic": _all(_SPOUSE, _NOT_BUSINESS),
         "parent_for_child_nonbusiness_or_domestic": _PARENT_PRIVATE,
         "parent_in_child_trade_or_business": _all(
-            _PARENT, _BUSINESS, _EMPLOYEE
+            _PARENT, _BUSINESS, EMPLOYEE
         ),
         "spouse_in_trade_or_business": _all(_SPOUSE, _BUSINESS),
     },
 }
 
 _FARM_HOME = _is("work_setting", "farm_home_domestic")
-_DOMESTIC_WORK = _is(
+_FARM_LABOR = _is(
+    "agricultural_service", "seasonal_hand_harvest", "other_agricultural_labor"
+)
+#: The work that each limit on one kind of work counts the pay for.
+DOMESTIC_WORK = _is(
     "work_setting", "private_home_domestic", "farm_home_domestic"
 )
+CASUAL_WORK = _is("work_setting", "other_nonbusiness")
+FARM_WORK = _any(
+    _FARM_LABOR,
+    _is("work_setting", "farm_nonbusiness"),
+    _all(_FARM_HOME, InYears(1968, 1994)),
+)
+HOME_WORKERS_WORK = _yes("statutory_homeworker")
 _CASUAL_CASES: _Cases = {
-    "domestic_service_in_private_home": _DOMESTIC_WORK,
+    "domestic_service_in_private_home": DOMESTIC_WORK,
     # Domestic work in a farm home is left to the domestic family, whose
     # own cases send it to the farm family before 1995.
     "farm_operated_for_profit": _is("work_setting", "farm_nonbusiness"),
     "business_or_corporate_service": _any(_BUSINESS, _CORPORATION),
     "noncash_remuneration": _NONCASH,
 }
-_CASH_EQUIVALENT_CHANGE = date(1995, 8, 7)
+# The registry's words date the change by the work. The rows are dated by
+# payment, and POMS RS 01402.020 A dates it by the transfer, which can follow
+# the work. So the transfer's own date is read.
+_COUNTS_AS_CASH = _all(
+    _CASH_EQUIVALENT,
+    _any(
+        InYears(1996, 2026),
+        _all(
+            InYears(1995, 1995),
+            _is("cash_equivalent_transfer_date", "from_1995_08_07"),
+        ),
+    ),
+)
+_BEFORE_IT_COUNTED = _all(
+    _CASH_EQUIVALENT,
+    _any(
+        InYears(1968, 1994),
+        _all(
+            InYears(1995, 1995),
+            _is("cash_equivalent_transfer_date", "before_1995_08_07"),
+        ),
+    ),
+)
 
 
 def _domestic_year_pay(low: int, high: int) -> YearPayFromEmployer:
-    return YearPayFromEmployer(low, high, cash_only=True, to_the_dollar=True)
+    return YearPayFromEmployer(low, high, CountedPay.CASH, DOMESTIC_WORK)
 
 
 _PAY_ROWS: dict[str, _Cases] = {
@@ -1015,21 +1183,9 @@ _PAY_ROWS: dict[str, _Cases] = {
         "noncash_remuneration": _NONCASH,
     },
     "domestic_service_1994": {
-        "domestic_farm_service_before_1995": _all(
-            _FARM_HOME,
-            _any(
-                _all(
-                    _domestic_year_pay(50_00, 150_00),
-                    FarmPayrollBelow(2_500_00),
-                ),
-                _all(
-                    _domestic_year_pay(0, 50_00),
-                    Not(FarmPayrollBelow(2_500_00)),
-                ),
-            ),
-        ),
+        "domestic_farm_service_before_1995": _FARM_HOME,
         "noncash_remuneration": _NONCASH,
-        "benefit_credit_transition_1994": _domestic_year_pay(50_00, 1_000_00),
+        "benefit_credit_transition_1994": _domestic_year_pay(0, 1_000_00),
     },
     "domestic_service_1995": {
         "noncash_remuneration": _NONCASH,
@@ -1051,16 +1207,14 @@ _PAY_ROWS: dict[str, _Cases] = {
     },
     "agricultural_service_1968": {"noncash_remuneration": _FARM_NONCASH},
     "agricultural_service_1988": {
-        "cash_equivalent_transfer_before_1995_08_07": _all(
-            _CASH_EQUIVALENT, ServedBefore(_CASH_EQUIVALENT_CHANGE)
-        ),
+        "cash_equivalent_transfer_before_1995_08_07": _BEFORE_IT_COUNTED,
         "seasonal_hand_harvest_under_150": _all(
             _is("agricultural_service", "seasonal_hand_harvest"),
-            YearPayFromEmployer(0, 150_00, cash_only=True),
+            YearPayFromEmployer(
+                0, 150_00, CountedPay.CASH_OR_EQUIVALENT, FARM_WORK
+            ),
         ),
-        "cash_equivalent_transfer_from_1995_08_07": _all(
-            _CASH_EQUIVALENT, _from(_CASH_EQUIVALENT_CHANGE)
-        ),
+        "cash_equivalent_transfer_from_1995_08_07": _COUNTS_AS_CASH,
         "genuine_noncash_with_dominion": _FARM_NONCASH,
     },
     "statutory_homeworker_service_1968": {
@@ -1077,28 +1231,65 @@ _PAY_ROWS: dict[str, _Cases] = {
 _ANY_CATCH_SHARE = _is(
     "fishing_catch_share_arrangement",
     "meets_former_test",
+    "meets_former_test_only",
     "meets_current_test_only",
 )
-_CHILD_UNDER_18 = _all(_CHILD, Younger(18))
+_CURRENT_SHARE = _is(
+    "fishing_catch_share_arrangement",
+    "meets_former_test",
+    "meets_current_test_only",
+)
+#: 410(a)(3)(A) from 1988: a child under 18 "in the employ of his father or
+#: mother". A corporation is neither.
+_CHILD_UNDER_18 = _all(_CHILD, Not(_CORPORATION), Younger(18))
+#: 410(a)(3)(A) to 1988: a child of the employer, who isn't a corporation,
+#: under 21, and under 18 in 1988.
+_CHILD_OF_AN_OWNER = _all(
+    _CHILD,
+    Not(_CORPORATION),
+    _any(
+        _all(Younger(21), InYears(1968, 1987)),
+        _all(Younger(18), InYears(1988, 1988)),
+    ),
+)
+_CHILDREN_LEFT_OUT = date(1986, 4, 7)
+_AMENDED_IN_1976 = date(1976, 10, 4)
 _FICA = _yes("payor_treated_as_fica")
+#: A share that the former test reaches. The act of 1996 put its own test in
+#: the place of the former one for pay from 1985, unless the payor treated the
+#: pay as subject to FICA tax. A share that meets both tests is reached either
+#: way, so it doesn't need the treatment.
+_FORMER_SHARE = _any(
+    _is("fishing_catch_share_arrangement", "meets_former_test"),
+    _all(
+        _is("fishing_catch_share_arrangement", "meets_former_test_only"),
+        _any(InYears(1968, 1984), _FICA),
+    ),
+)
+#: A share that 410(a)(20) describes, by the test for its year and payor.
+_DESCRIBED_SHARE = _any(
+    _FORMER_SHARE,
+    _all(_CURRENT_SHARE, Not(_FICA), InYears(1985, 1994)),
+)
 _VENDOR = _is("newspaper_service_arrangement", "fixed_price_vendor")
 _DELIVERY = _is("newspaper_service_arrangement", "delivery")
 _MINOR = Younger(18)
 _ADULT = Not(Younger(18))
+# These two cases hold the open question of the general route before 1996, so
+# they read the status under 410(j) alone.
 _DIRECT_SELLER_OPEN = _all(
     _MINOR,
     _yes("direct_seller_contract"),
-    _EMPLOYEE,
+    _EMPLOYEE_410J,
     _from(date(1983, 1, 1)),
 )
 _NEWSPAPER_CASES: _Cases = {
-    "under_18_delivery": _all(_MINOR, _EMPLOYEE, _DELIVERY),
-    "fixed_price_vendor_adult": _all(_ADULT, _EMPLOYEE, _VENDOR),
-    "fixed_price_vendor_minor": _all(_MINOR, _EMPLOYEE, _VENDOR),
+    "under_18_delivery": _all(_MINOR, EMPLOYEE, _DELIVERY),
+    # For an adult 410(q) changes nothing: either way the pay isn't wages and
+    # is covered as self-employment.
+    "fixed_price_vendor_adult": _all(_ADULT, _EMPLOYEE_410J, _VENDOR),
+    "fixed_price_vendor_minor": _all(_MINOR, EMPLOYEE, _VENDOR),
 }
-_FARM_LABOR = _is(
-    "agricultural_service", "seasonal_hand_harvest", "other_agricultural_labor"
-)
 # A title V contract is recorded even if the worker was also admitted
 # temporarily for farm work, so it doesn't show that the worker wasn't.
 _TEMPORARY_FARM = FactIs(
@@ -1111,17 +1302,46 @@ _TRADE_ROWS: dict[str, _Cases] = {
             "agricultural_share_arrangement"
         ),
     },
-    "fishing_crew_share_service_1968": {},
+    "fishing_crew_share_service_1968": {
+        "child_of_parent_from_1986_04_07": _all(
+            _CHILD_OF_AN_OWNER, _from(_CHILDREN_LEFT_OUT)
+        ),
+        "share_treated_as_fica_received_before_1976": _all(
+            _FICA, InYears(1968, 1975)
+        ),
+        # The share depends on the catch, so nobody received it before the
+        # work was done.
+        "share_treated_as_fica_received_in_1976_before_10_04": _all(
+            _FICA,
+            InYears(1976, 1976),
+            ServedBefore(_AMENDED_IN_1976),
+            NotExpressed(
+                "No fact records the day in 1976 on which the share was "
+                "received."
+            ),
+        ),
+        "child_of_parent_before_1986_04_07": _all(
+            _CHILD_OF_AN_OWNER,
+            ServedBefore(_CHILDREN_LEFT_OUT),
+            _DESCRIBED_SHARE,
+        ),
+        "catch_share_1996_clarification": _all(
+            _CURRENT_SHARE, Not(_FICA), InYears(1985, 1988)
+        ),
+        "catch_share_former_test": _FORMER_SHARE,
+    },
     "fishing_crew_share_service_1989": {
         "child_under_18_for_parent": _CHILD_UNDER_18,
-        "catch_share_1996_clarification": _all(_ANY_CATCH_SHARE, Not(_FICA)),
-        "catch_share_payor_treated_as_fica": _all(
-            _is("fishing_catch_share_arrangement", "meets_former_test"), _FICA
-        ),
+        "catch_share_1996_clarification": _all(_CURRENT_SHARE, Not(_FICA)),
+        # The case before it holds every share that meets the current test and
+        # that the payor didn't treat as FICA pay. A share that meets both
+        # tests and gets past that case was so treated. With the treatment
+        # unknown, one of the two cases holds either way.
+        "catch_share_payor_treated_as_fica": _FORMER_SHARE,
     },
     "fishing_crew_share_service_1995": {
         "child_under_18_for_parent": _CHILD_UNDER_18,
-        "qualifying_catch_share_arrangement": _ANY_CATCH_SHARE,
+        "qualifying_catch_share_arrangement": _CURRENT_SHARE,
     },
     "newspaper_service_1968": {
         **_NEWSPAPER_CASES,
@@ -1191,7 +1411,9 @@ def _visa(*classes: str) -> Every:
 
 
 _INTERNATIONAL_CASES: _Cases = {
-    "us_citizen_in_united_states": _all(_CITIZEN, _DESIGNATED, _IN_US),
+    "us_citizen_in_united_states": _all(
+        _CITIZEN, _DESIGNATED, IN_UNITED_STATES
+    ),
     "designated_international_organization": _DESIGNATED,
 }
 _RAILROAD_WORK: _Cases = {
@@ -1201,7 +1423,7 @@ _RAILROAD_WORK: _Cases = {
 _FOREIGN_AND_OTHER_ROWS: dict[str, _Cases] = {
     "foreign_government_service_1968": {
         "us_citizen_in_united_states": _all(
-            _CITIZEN, _EXCEPTED_FOREIGN, _IN_US
+            _CITIZEN, _EXCEPTED_FOREIGN, IN_UNITED_STATES
         ),
         "direct_foreign_government": _is(
             "foreign_government_service", "direct"
@@ -1281,23 +1503,24 @@ _FEE_BASIS = _yes("public_office_fee_basis")
 _OFFICE = _yes("public_office_functions")
 _ELECTED_OUT = _yes("public_office_1968_exemption_election")
 _SECT = _yes("sect_exemption_1402g")
+#: 1402(g)(5) has no date of its own, so it binds from its enactment.
+_SECT_LIMIT_ENACTED = date(1986, 10, 22)
 _SE_ALIEN_CASES: _Cases = {
     "foreign_agreement_sole_coverage": _FOREIGN_LAWS_ONLY,
-    "territorial_resident": _all(_NOT_CITIZEN, _TERRITORY),
-    "cnmi_noncitizen_resident": _all(_NOT_CITIZEN, _MARIANAS, _ALIEN),
+    "territorial_resident": _all(_NOT_CITIZEN, _FOUR_TERRITORIES),
     "nonresident_alien_individual": _ALIEN,
 }
 
 _SELF_EMPLOYMENT_ROWS: dict[str, _Cases] = {
     "se_ordinary_employee_1968_2026": {
-        "not_employee_service": _is("employee_status", "not_employee"),
+        "not_employee_service": Not(EMPLOYEE),
         "adult_fixed_price_vendor": _all(_ADULT, _VENDOR),
         "sharefarmer": _yes("agricultural_share_arrangement"),
         "us_citizen_foreign_government": _all(
-            _CITIZEN, _EXCEPTED_FOREIGN, _IN_US
+            _CITIZEN, _EXCEPTED_FOREIGN, IN_UNITED_STATES
         ),
         "us_citizen_international_organization": _all(
-            _CITIZEN, _DESIGNATED, _IN_US
+            _CITIZEN, _DESIGNATED, IN_UNITED_STATES
         ),
         "ministry_or_order_duties": _is(
             "ministerial_service", "minister", "order_duties"
@@ -1317,11 +1540,20 @@ _SELF_EMPLOYMENT_ROWS: dict[str, _Cases] = {
         ),
         "effective_1402g_exemption": _SECT,
     },
-    "se_religious_sect_1986_1989": {},
+    "se_religious_sect_1986_1989": {
+        "sect_member_church_employee_income_before_1986_10_22": _all(
+            _ELECTING_CHURCH, _SECT, ServedBefore(_SECT_LIMIT_ENACTED)
+        ),
+        "sect_member_church_employee_income_from_1986_10_22": _all(
+            _ELECTING_CHURCH, _SECT, _from(_SECT_LIMIT_ENACTED)
+        ),
+        "effective_1402g_exemption": _SECT,
+    },
     "se_religious_sect_1990_2026": {"effective_1402g_exemption": _SECT},
     "se_nonresident_alien_1968_1983": _SE_ALIEN_CASES,
     "se_nonresident_alien_1983_2026": {
         **_SE_ALIEN_CASES,
+        "cnmi_noncitizen_resident": _all(_NOT_CITIZEN, _MARIANAS),
         "section_433_agreement": _all(
             _ALIEN,
             _is(
@@ -1374,13 +1606,9 @@ CONDITIONS: Mapping[str, Mapping[str, Condition]] = MappingProxyType(
 #: rows name nobody. Each says when the family says anything at all.
 _ENTRY: Mapping[str, Condition] = MappingProxyType(
     {
-        "agricultural_service": _any(
-            _FARM_LABOR,
-            _is("work_setting", "farm_nonbusiness"),
-            _all(_FARM_HOME, InYears(1968, 1994)),
-        ),
+        "agricultural_service": FARM_WORK,
         "agricultural_share_service": _yes("agricultural_share_arrangement"),
-        "domestic_service": _DOMESTIC_WORK,
+        "domestic_service": DOMESTIC_WORK,
         "fishing_crew_share_service": _ANY_CATCH_SHARE,
         "self_employment_church_sect_exemption": _SECT,
         "state_local_territorial_service": _is(
@@ -1390,9 +1618,18 @@ _ENTRY: Mapping[str, Condition] = MappingProxyType(
             "american_samoa",
             "northern_mariana_islands",
         ),
-        "statutory_homeworker_service": _yes("statutory_homeworker"),
+        "statutory_homeworker_service": HOME_WORKERS_WORK,
         "tips_service": _yes("tip_income"),
     }
+)
+
+_CHARITY = _is("employer_exempt_status", "section_501c3")
+
+#: Rows whose residual reaches none of these workers, whatever isn't recorded.
+#: A 501(c)(3) organization's certificate is of one of the kinds that the
+#: cases name, or there is none, and it reaches the worker or doesn't.
+_NO_RESIDUAL: Mapping[str, Condition] = MappingProxyType(
+    {"nonprofit_1968_1977": _CHARITY, "nonprofit_1978_1983": _CHARITY}
 )
 
 #: The families whose every case has a condition here.
@@ -1503,10 +1740,10 @@ _REVIEWED_WORDS: Mapping[str, str] = MappingProxyType(
             "6a2d0813ff55ed8f690b5ef6bf617a7237f4cc481d50a24ad7ea8b21a05cf004"
         ),
         "clergy_1973_1981": (
-            "0fe464cf08e628123a1a5d289aafa7ec741411535bf01dbc344d2dd035cad4e2"
+            "0105514fe83602056ee390c9797851b6bc2dcce130d5c1be7fd7d01d8c408b29"
         ),
         "clergy_1982_2026": (
-            "39e2d384b9c27d4a72488a9af85f1bee031255f6c231fb92df5a2279f6ffde72"
+            "4868a6eaabbe788a06fafcf51d43971f4d0e2b0081eeca6307c1a440fc50be84"
         ),
         "college_club_domestic_service_1968": (
             "539ddceb7c81d15a0c12355e8c0e0b50dc65c88c4bd45594e4c34efad5ec77d6"
@@ -1521,7 +1758,7 @@ _REVIEWED_WORDS: Mapping[str, str] = MappingProxyType(
             "1cdc630429283b6515a2b69821d98787b584590848a204124e6120fae23f5053"
         ),
         "domestic_service_1994": (
-            "be8ec7ea99c8e0b8f05cbaa632a5ad80bb6ca48d40ff4458a8414b8496cc8474"
+            "c4ccd7436b4b7f22be14442efff1d735312b027d2efb71564c9ee2229a9b8b17"
         ),
         "domestic_service_1995": (
             "109450b3f72650d15c47915ff4b62038794b6c4a6fe845675388d1dd052be7bf"
@@ -1554,19 +1791,19 @@ _REVIEWED_WORDS: Mapping[str, str] = MappingProxyType(
             "424fa370dc49502af25483879990042bb6ea3f7b1044ac4cf4cdd0862a12d78e"
         ),
         "federal_1968_1972": (
-            "a29216ccdabc669ce9cb4111ae2c9f80af826bf96b5b075605514855c776d5da"
+            "0acf681865b5fd4a1ddd360b2b84afedc382e7c4d2eef121f567916ea5af0f49"
         ),
         "federal_1973_1983": (
-            "c01852c58f43962a8937b5c0a3555ed7fef6820ea9314f630be2ad181b059093"
+            "3393f8635c00f8c24322db33cc84308e03e1018be18af3fd37ffc54dc4d69ba3"
         ),
         "federal_1984_1986": (
-            "7e7dd1e7d5b223245e535fe810a6b06a6bb0631bf8d982d2b1f8d236584fdab9"
+            "cb2c6aa7dcb53fc9f765157dba42ffa69721192330ef3b4bd3ee426b03fa11d1"
         ),
         "federal_1987_2026": (
-            "6bcdbd94418892c163d287eeb8a4abfb88253b9b20bfdcccd62833b724c6d6f4"
+            "1b0d2dd9c7fb22ac5541039cea37a830548879e4c52606d1ced5c41675ab58f3"
         ),
         "fishing_crew_share_service_1968": (
-            "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+            "2ad11c48b08a465a4993b2e492b6a3732ac180b0f4d121edb102a9cff05024d0"
         ),
         "fishing_crew_share_service_1989": (
             "78796a54fda9cc6df213dd8ffa4df6e21c1943ab85fd246b62729128979ccc2a"
@@ -1602,10 +1839,10 @@ _REVIEWED_WORDS: Mapping[str, str] = MappingProxyType(
             "fd7e158e2125a47cf0de775d908fe68cf87d6b3c3b7722d8a67aa2624863d143"
         ),
         "nonprofit_1968_1977": (
-            "65ce999745c8eb0647e765ba3688d1ccb0796d68a1c1c0388791fd4ca4443448"
+            "e99632c61e5c78c3d3d1aed8172d4e10ce0a5c8ff1b47421afa9e7105bc775ba"
         ),
         "nonprofit_1978_1983": (
-            "1bb453e659ba0e878754e83c061f54e8e0cd7cb298e24a13d95f8cb92ad6e8ad"
+            "8fb4a47fdef37017c72769dce03c7a52e1f55ab0ba72970113a312b18a40cced"
         ),
         "nonprofit_1984_2026": (
             "c3a8299b8afcddb23225df5df687adfc3505e64c7b21a5508005d24a4f6c3688"
@@ -1614,19 +1851,19 @@ _REVIEWED_WORDS: Mapping[str, str] = MappingProxyType(
             "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
         ),
         "nonresident_alien_cultural_exchange_service_1994_1001": (
-            "78c3a64d15844f985bf30b5476c63891f71b905b3667e798fa186575436c2bf6"
+            "2508b7d9494fd2aea5ae9146beb96567eddeed468000b226dc23bcad0abee31f"
         ),
         "nonresident_alien_service_1968": (
-            "1d4c68eed9e33c84db6c186f0f84422eef3d5e435e8ea4fd462137345d888e7f"
+            "fd40f23f858b7eff2a574e0e3b755e08136ed3d3bf9cff419a698a5bd9c11604"
         ),
         "nonresident_alien_vocational_service_1968": (
             "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
         ),
         "nonresident_alien_vocational_service_1987": (
-            "c0adfdf99f15fa51d01662b3e0d17c6211918bc02b3362febfd320c4d0164066"
+            "8e16dfad88c6a5bc08380d28827348a43e1d507b7f15941990c862ff1a9804b9"
         ),
         "nonresident_alien_vocational_service_1988_1110": (
-            "e3c97576bf4add402e319f3fed3774a2740812363cb4ef0269c6437f5b7f3c38"
+            "2bffdc00a3d3816e8481fef22beac7782ad5f37bb0cf5be19fc22b866982caff"
         ),
         "railroad_1968_2026": (
             "37f0680399230eb3e2b0e8e2c9931753b3ad8ac5ff537d42854d872ac6b9cb4e"
@@ -1641,10 +1878,10 @@ _REVIEWED_WORDS: Mapping[str, str] = MappingProxyType(
             "57dcee8d77142bfb8893edab12bb952c7fc1412d214093b807dccb3fc330392d"
         ),
         "se_nonresident_alien_1968_1983": (
-            "d4b06d7a9732246b7a0424b73c37dcced02019bb54d3dd95ea284cab44122e3c"
+            "b23a2b0ac3d4b0735899d1df5453f6c704f027d26d4036e0ebda1078c3fa06cf"
         ),
         "se_nonresident_alien_1983_2026": (
-            "71c7a1de709417be1af5841002353cba637a029f2b4dd06b327c37d667f2312f"
+            "0846de12dcaa46218db22978d8ebaf2e58fb3a66c57806beab8204bfde900b27"
         ),
         "se_ordinary_employee_1968_2026": (
             "3dcf324760da906f178d346310fb2d0a4eff689a2767a6c2f1969376be17b9b5"
@@ -1662,7 +1899,7 @@ _REVIEWED_WORDS: Mapping[str, str] = MappingProxyType(
             "0a0a66239e7060b2380e2a04e165fa7f1028a29ea4ef164861b5560e55c79331"
         ),
         "se_religious_sect_1986_1989": (
-            "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+            "40c99db3c6356598c6d26742e162769fd7d310ad907037c86be251def800d8b7"
         ),
         "se_religious_sect_1990_2026": (
             "7f26cacd600a3548a89a3848975c00e0dae43a434a369eff6484d4153a9121df"
@@ -1843,13 +2080,18 @@ class ReachableOutcome:
 
 
 def reachable_outcomes(
-    rule: CoverageRule, truths: Mapping[str, Truth]
+    rule: CoverageRule,
+    truths: Mapping[str, Truth],
+    component: EarningsComponent | None = None,
 ) -> tuple[ReachableOutcome, ...]:
     """What a row can give: the first match wins, so stop at a true case.
 
     One outcome means that the row is settled. The residual is reachable
     only if no case is true. Two outcomes can share a consequence, and then
     it doesn't matter which one decides.
+
+    Unknown cases can still cover every worker between them. Given the
+    component, the residual is left out if ``_NO_RESIDUAL`` says that they do.
     """
     if truths.keys() != {case["case_id"] for case in rule.cases}:
         raise ConditionMappingError(f"{rule.rule_id}: give every case's value")
@@ -1874,6 +2116,13 @@ def reachable_outcomes(
         )
         if truth is Truth.TRUE:
             return tuple(found)
+    if (
+        found
+        and component is not None
+        and rule.rule_id in _NO_RESIDUAL
+        and evaluate(_NO_RESIDUAL[rule.rule_id], component) is Truth.TRUE
+    ):
+        return tuple(found)
     residual = rule.residual_default
     found.append(
         ReachableOutcome(

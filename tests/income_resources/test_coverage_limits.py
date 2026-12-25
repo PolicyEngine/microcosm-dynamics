@@ -11,13 +11,15 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from populace_dynamics.income_resources.coverage_conditions import (
-    nearest_dollar_range,
+    DOMESTIC_WORK,
 )
 from populace_dynamics.income_resources.coverage_facts import (
+    FACTS,
     MAXIMUM_CENTS,
     UNKNOWN,
     ComponentClassification,
     CoverageStatus,
+    CreditAndTax,
     EarningsComponent,
     IncomeYearError,
     Reason,
@@ -34,8 +36,11 @@ from populace_dynamics.income_resources.coverage_limits import (
     PayLimit,
     PayLimitError,
     compare_annual_pay,
+    counts_the_pay,
+    met_under_409g,
     pay_limit,
     pay_limit_finding,
+    periods_with_pay,
     recorded_fact_meets,
 )
 from populace_dynamics.income_resources.coverage_rules import (
@@ -74,7 +79,7 @@ def _component(**changes):
         "income_year": 1975,
         "remuneration_type": "wage",
         "amount_cents": 100_00,
-        "single_employer": True,
+        "all_counted_pay_of_one_employer": True,
         "job_months": UNKNOWN,
         "facts": {"pay_form": "cash"},
         **changes,
@@ -138,7 +143,7 @@ def test_the_split_enumerators_agree():
 
 
 @pytest.mark.parametrize("comparison", LimitComparison)
-@pytest.mark.parametrize("cents", [1, 2, 3])
+@pytest.mark.parametrize("cents", [2, 3])
 def test_every_quarterly_split_agrees_with_the_finding(comparison, cents):
     """No split of the year's pay over quarters contradicts the answer."""
     limit = _limit(LimitPeriod.QUARTER, comparison, cents)
@@ -149,7 +154,7 @@ def test_every_quarterly_split_agrees_with_the_finding(comparison, cents):
 
 
 @pytest.mark.parametrize("comparison", LimitComparison)
-@pytest.mark.parametrize("cents", [1, 2])
+@pytest.mark.parametrize("cents", [2])
 def test_every_monthly_split_agrees_with_the_finding(comparison, cents):
     """The same holds for months, whose order doesn't matter."""
     limit = _limit(LimitPeriod.MONTH, comparison, cents)
@@ -194,41 +199,99 @@ def test_an_open_answer_is_truly_open(period, n, cents, comparison):
     assert seen
 
 
+@pytest.mark.parametrize("comparison", MINIMA)
 @pytest.mark.parametrize(
     ("period", "n", "cents"),
-    [(LimitPeriod.QUARTER, 4, 3), (LimitPeriod.MONTH, 12, 2)],
+    [
+        (LimitPeriod.QUARTER, 4, 2),
+        (LimitPeriod.QUARTER, 4, 3),
+        (LimitPeriod.QUARTER, 4, 4),
+        (LimitPeriod.MONTH, 12, 2),
+        (LimitPeriod.MONTH, 12, 3),
+    ],
 )
-def test_the_sure_amount_is_a_strict_bound_for_at_least(period, n, cents):
-    """More than the reported amount reaches a limit of L or more. The
-    least that can is one cent higher for each period that falls short."""
-    limit = _limit(period, LimitComparison.AT_LEAST, cents)
-    for pay in range(n * cents, n * cents + 5):
-        sure = compare_annual_pay(limit, pay).covered_in_any_case_cents
-        assert sure == pay - (n - 1) * cents
+def test_the_sure_amount_is_the_least_over_every_split(
+    period, n, cents, comparison
+):
+    """Not a cent less than the split with the least pay in periods that
+    reach the limit, and not a cent more."""
+    limit = _limit(period, comparison, cents)
+    positive = 0
+    for pay in range(n * cents + 4):
+        finding = compare_annual_pay(limit, pay)
         least = min(
             _reaching(split, limit) for split in _unordered_splits(pay, n)
         )
-        assert least > sure
-        assert least == sure + (n - 1)
+        assert finding.covered_in_any_case_cents == least
+        positive += least > 0
+    assert positive
+
+
+@pytest.mark.parametrize("comparison", LimitComparison)
+@pytest.mark.parametrize("cents", [2, 3])
+@pytest.mark.parametrize("n", [1, 2, 3, 4])
+def test_pay_for_the_work_of_some_quarters(comparison, cents, n):
+    """With n quarters of work, the answer holds for every split over n, it's
+    open only if two splits differ, and the sure amount is the least."""
+    limit = _limit(LimitPeriod.QUARTER, comparison, cents)
+    for pay in range(n * cents + 4):
+        finding = compare_annual_pay(limit, pay, n)
+        splits = list(_unordered_splits(pay, n))
+        for split in splits:
+            _check_against_split(finding, split)
+        reaching = {_reaching(split, limit) for split in splits}
+        if finding.answer is not LimitAnswer.NOT_SETTLED:
+            assert finding.covered_in_any_case_cents == 0
+        elif comparison in MINIMA:
+            assert n > 1
+            assert finding.covered_in_any_case_cents == min(reaching)
+            assert min(reaching) < max(reaching) == pay
+
+
+@pytest.mark.parametrize("periods", [0, 5, 2.0, True])
+def test_a_year_has_no_other_number_of_quarters(periods):
+    limit = _limit(LimitPeriod.QUARTER, LimitComparison.AT_LEAST, 50_00)
+    with pytest.raises(PayLimitError):
+        compare_annual_pay(limit, 60_00, periods)
+
+
+def test_only_an_exempt_employers_quarter_goes_by_the_work():
+    """Former 410(a)(10)(A), 64 Stat. 497, asks for "Service performed in any
+    calendar quarter". The other limits count pay when it's paid, for
+    elections in words: "the remuneration paid in a calendar quarter"."""
+    for threshold_id in PAY_LIMIT_IDS:
+        limit = _first(threshold_id)
+        by_the_work = threshold_id == "nonprofit_remuneration_quarter"
+        assert limit.by_the_work is by_the_work
+        made = _component(income_year=limit.income_year, job_months=(2, 3))
+        assert periods_with_pay(limit, made) == (
+            1 if by_the_work else limit.periods
+        )
 
 
 @pytest.mark.parametrize(
-    ("period", "n", "cents"),
-    [(LimitPeriod.QUARTER, 4, 3), (LimitPeriod.MONTH, 12, 2)],
+    ("months", "quarters"),
+    [
+        ((1,), 1),
+        ((1, 2, 3), 1),
+        ((3, 4), 2),
+        ((1, 12), 2),
+        ((4, 7, 10), 3),
+        ((1, 4, 7, 10), 4),
+        (tuple(range(1, 13)), 4),
+        (UNKNOWN, 4),
+    ],
 )
-def test_the_sure_amount_is_attained_for_greater_than(period, n, cents):
-    """Pay of exactly L in all periods but one falls short of "more than
-    L", so the bound is attained, and pay of n times L guarantees nothing."""
-    limit = _limit(period, LimitComparison.GREATER_THAN, cents)
-    even = compare_annual_pay(limit, n * cents)
-    assert even.covered_in_any_case_cents == 0
-    assert _reaching((cents,) * n, limit) == 0
-    for pay in range(n * cents + 1, n * cents + 5):
-        sure = compare_annual_pay(limit, pay).covered_in_any_case_cents
-        assert sure == pay - (n - 1) * cents
-        assert sure == min(
-            _reaching(split, limit) for split in _unordered_splits(pay, n)
-        )
+def test_the_quarters_of_the_work(months, quarters):
+    limit = pay_limit(REGISTRY, "nonprofit_remuneration_quarter", 1970)
+    made = _component(income_year=1970, job_months=months)
+    assert periods_with_pay(limit, made) == quarters
+
+
+def test_only_a_quarter_can_go_by_the_work():
+    limit = _limit(LimitPeriod.MONTH, LimitComparison.AT_LEAST, 20_00)
+    with pytest.raises(PayLimitError):
+        replace(limit, by_the_work=True)
 
 
 @pytest.mark.parametrize(
@@ -267,24 +330,36 @@ def test_an_annual_limit_is_always_settled(comparison, below, at, above):
         assert finding.covered_in_any_case_cents == 0
 
 
-def test_the_fifty_dollar_quarter():
-    """$199.99 guarantees nothing; $200 puts more than $50 in coverage."""
-    limit = pay_limit(REGISTRY, "casual_cash_quarterly", 1975)
-    below = compare_annual_pay(limit, 199_99)
-    assert below.answer is LimitAnswer.NOT_SETTLED
-    assert below.covered_in_any_case_cents == 0
-    four_times = compare_annual_pay(limit, 200_00)
-    assert four_times.answer is LimitAnswer.NOT_SETTLED
-    assert four_times.code is ReasonCode.QUARTERLY_PAY_UNKNOWN
-    assert four_times.covered_in_any_case_cents == 50_00
+@pytest.mark.parametrize(
+    "threshold_id", ["casual_cash_quarterly", "domestic_cash_quarterly"]
+)
+def test_the_fifty_dollar_quarter(threshold_id):
+    """$199.96 can be four quarters of $49.99. A cent more can't.
+
+    Domestic pay is recorded after any rounding, so it's no exception.
+    """
+    limit = pay_limit(REGISTRY, threshold_id, 1975)
+    for pay, sure in (
+        (50_00, 0),
+        (199_96, 0),
+        (199_97, 50_00),
+        (199_99, 50_02),
+        (200_00, 50_03),
+        (1_000_00, 850_03),
+    ):
+        found = compare_annual_pay(limit, pay)
+        assert found.answer is LimitAnswer.NOT_SETTLED
+        assert found.code is ReasonCode.QUARTERLY_PAY_UNKNOWN
+        assert found.covered_in_any_case_cents == sure
+    assert compare_annual_pay(limit, 49_99).answer is LimitAnswer.NO_PERIOD
     assert compare_annual_pay(limit, 0).answer is LimitAnswer.NO_PERIOD
 
 
 def test_the_tips_of_a_year_under_a_monthly_limit():
     """409(a)(10)(B): a month's tips count from $20.
 
-    No tips count below $20 a year, any split allowed. None are sure below
-    $240, and from there all but eleven months' $20 are.
+    No tips count below $20 a year, any split allowed. None are sure to
+    $239.88, and from there all but eleven months' $19.99 are.
     """
     limit = pay_limit(REGISTRY, "cash_tips_monthly", 1975)
     assert (limit.limit_cents, limit.periods) == (20_00, 12)
@@ -294,15 +369,16 @@ def test_the_tips_of_a_year_under_a_monthly_limit():
         return compare_annual_pay(limit, cents).covered_in_any_case_cents
 
     assert compare_annual_pay(limit, 19_99).answer is LimitAnswer.NO_PERIOD
-    for cents in (20_00, 239_88, 239_99):
+    for cents in (20_00, 239_88):
         found = compare_annual_pay(limit, cents)
         assert found.answer is LimitAnswer.NOT_SETTLED
         assert sure(cents) == 0
     # A cent short in every month: $239.88 of tips and none of it wages.
     assert _reaching((19_99,) * 12, limit) == 0
     assert sum((19_99,) * 12) == 239_88
-    for cents in (240_00, 240_01, 500_00):
-        assert sure(cents) == cents - 11 * 20_00
+    assert sure(239_89) == 20_00
+    for cents in (239_89, 240_00, 500_00):
+        assert sure(cents) == cents - 11 * 19_99
 
 
 def test_every_split_of_tips_over_months():
@@ -319,28 +395,14 @@ def test_every_split_of_tips_over_months():
         )
         found = compare_annual_pay(limit, tips)
         assert (most == 0) is (found.answer is LimitAnswer.NO_PERIOD)
-        sure = found.covered_in_any_case_cents
-        if tips < 12 * cents:
-            assert sure == 0
-            # Below that, only the last cents can't all fall short.
-            assert (least == 0) is (tips <= 12 * (cents - 1))
-        else:
-            assert sure == tips - 11 * cents
-            assert sure < least
-
-
-def test_the_twenty_dollar_month():
-    limit = pay_limit(REGISTRY, "cash_tips_monthly", 1975)
-    assert compare_annual_pay(limit, 19_99).answer is LimitAnswer.NO_PERIOD
-    assert compare_annual_pay(limit, 239_99).covered_in_any_case_cents == 0
-    year = compare_annual_pay(limit, 240_00)
-    assert year.answer is LimitAnswer.NOT_SETTLED
-    assert year.covered_in_any_case_cents == 20_00
+        assert found.covered_in_any_case_cents == least
+        assert (least == 0) is (tips <= 12 * (cents - 1))
 
 
 @given(
     st.sampled_from(
         ["casual_cash_quarterly", "homeworker_cash_quarterly"]
+        + ["domestic_cash_quarterly"]
         + ["nonprofit_remuneration_quarter", "cash_tips_monthly"]
     ),
     st.data(),
@@ -361,7 +423,7 @@ def test_real_limits_agree_with_drawn_splits(threshold_id, data):
 @given(
     st.sampled_from(LimitPeriod),
     st.sampled_from(LimitComparison),
-    st.integers(1, MAXIMUM_CENTS),
+    st.integers(2, MAXIMUM_CENTS),
     st.integers(0, MAXIMUM_CENTS),
 )
 def test_a_sure_amount_is_less_than_the_pay(period, comparison, cents, pay):
@@ -375,122 +437,28 @@ def test_a_sure_amount_is_less_than_the_pay(period, comparison, cents, pay):
         assert comparison in MINIMA
 
 
-# --- Payments computed to the nearest dollar ----------------------------
-
-DOLLAR = 100
-
-
-def _computed(payment):
-    """409(c): under half a dollar is dropped, the rest counts as $1."""
-    return (payment + DOLLAR // 2) // DOLLAR * DOLLAR
-
-
-def test_the_range_holds_every_way_of_computing_the_payments():
-    """Every split of a small total into at most three payments."""
-    for total in range(0, 330, 7):
-        least, most = nearest_dollar_range(total, 3)
-        assert least <= total <= most
-        for payments in _unordered_splits(total, 3):
-            assert least <= sum(map(_computed, payments)) <= most
+# --- The recorded amount of domestic pay --------------------------------
 
 
 @pytest.mark.parametrize(
-    ("total", "days", "expected"),
-    [
-        (0, 365, (0, 0)),
-        (49, 365, (0, 49)),
-        (50, 365, (0, 1_00)),
-        (24_99, 92, (0, 49_00)),
-        (25_00, 92, (0, 50_00)),
-        (200_00, 92, (155_00, 246_00)),
-        (3_360_00, 365, (3_182_00, 3_542_00)),
-    ],
-)
-def test_the_range_of_a_total(total, days, expected):
-    assert nearest_dollar_range(total, days) == expected
-
-
-@pytest.mark.parametrize(
-    ("year", "cents", "answer", "code"),
+    ("year", "cents", "answer"),
     [
         # The limit is $50 a quarter.
-        (1980, 24_99, "no_period", "pay_limit_not_met"),
-        (1980, 25_00, "not_settled", "pay_rounding_unknown"),
-        (1980, 49_99, "not_settled", "pay_rounding_unknown"),
-        (1980, 50_00, "not_settled", "quarterly_pay_unknown"),
+        (1980, 24_99, "no_period"),
+        (1980, 49_99, "no_period"),
+        (1980, 50_00, "not_settled"),
         # It's $1,200 a year.
-        (2000, 1_016_99, "no_period", "pay_limit_not_met"),
-        (2000, 1_017_00, "not_settled", "pay_rounding_unknown"),
-        (2000, 1_199_99, "not_settled", "pay_rounding_unknown"),
-        (2000, 1_200_00, "not_settled", "pay_rounding_unknown"),
-        (2000, 1_378_34, "not_settled", "pay_rounding_unknown"),
-        (2000, 1_378_35, "every_period", "pay_limit_met"),
+        (2000, 1_016_99, "no_period"),
+        (2000, 1_199_99, "no_period"),
+        (2000, 1_200_00, "every_period"),
+        (2000, 1_378_35, "every_period"),
     ],
 )
-def test_domestic_pay_near_its_limit(year, cents, answer, code):
-    """Pay that computing the payments could move across stays open."""
+def test_domestic_pay_is_compared_as_recorded(year, cents, answer):
+    """The recorded pay already holds any rounding under 409(c)."""
     name = f"domestic_cash_{'quarterly' if year < 1994 else 'annual'}"
     found = compare_annual_pay(pay_limit(REGISTRY, name, year), cents)
-    assert (found.answer.value, found.code.value) == (answer, code)
-    assert found.covered_in_any_case_cents == 0
-
-
-def test_a_casual_worker_s_pay_is_never_rounded():
-    """409(c) names the domestic limit alone."""
-    limit = pay_limit(REGISTRY, "casual_cash_annual", 2000)
-    assert limit.rounded_days is None
-    for cents, answer in ((99_99, "no_period"), (100_00, "every_period")):
-        assert compare_annual_pay(limit, cents).answer.value == answer
-
-
-def _daily_payments(days):
-    return st.lists(
-        st.one_of(
-            st.sampled_from([50, 49, 1_49, 1_50, 5_49, 12_50]),
-            st.integers(1, 60_00),
-        ),
-        max_size=days,
-    )
-
-
-@given(st.lists(_daily_payments(9), min_size=4, max_size=4))
-def test_quarterly_domestic_pay_agrees_with_its_payments(quarters):
-    """Whether or not the employer computes each payment to the dollar."""
-    limit = pay_limit(REGISTRY, "domestic_cash_quarterly", 1980)
-    paid = [sum(payments) for payments in quarters]
-    found = compare_annual_pay(limit, sum(paid))
-    for count in (int, _computed):
-        counted = [sum(map(count, payments)) for payments in quarters]
-        held = [limit.comparison.holds(n, limit.limit_cents) for n in counted]
-        assert found.answer is not LimitAnswer.EVERY_PERIOD or all(held)
-        assert found.answer is not LimitAnswer.NO_PERIOD or not any(held)
-        reached = sum(p for p, h in zip(paid, held, strict=True) if h)
-        assert found.covered_in_any_case_cents <= reached
-
-
-@given(st.lists(st.integers(1, 60_00), max_size=60))
-def test_annual_domestic_pay_agrees_with_its_payments(payments):
-    limit = pay_limit(REGISTRY, "domestic_cash_annual", 2000)
-    found = compare_annual_pay(limit, sum(payments))
-    for count in (int, _computed):
-        held = limit.comparison.holds(
-            sum(map(count, payments)), limit.limit_cents
-        )
-        if found.answer is not LimitAnswer.NOT_SETTLED:
-            assert held is (found.answer is LimitAnswer.EVERY_PERIOD)
-
-
-def test_the_sure_part_of_quarterly_domestic_pay():
-    """Computing can take up to 49 cents off each day's payment, so a short
-    quarter can hold up to $45.08 more than the $50 limit."""
-    limit = pay_limit(REGISTRY, "domestic_cash_quarterly", 1980)
-
-    def sure(cents):
-        return compare_annual_pay(limit, cents).covered_in_any_case_cents
-
-    assert sure(4 * 95_08 - 1) == 0
-    assert sure(4 * 95_08) == 95_08
-    assert sure(1_000_00) == 1_000_00 - 3 * 95_08
+    assert found.answer.value == answer
 
 
 def test_a_result_can_hold_the_finding():
@@ -506,8 +474,9 @@ def test_a_result_can_hold_the_finding():
         numerators=StatusNumerators.certain(CoverageStatus.UNRESOLVED),
         reasons=(Reason(code=finding.code, exclusion_id="casual_pay"),),
         covered_in_any_case_cents=finding.covered_in_any_case_cents,
+        credit_and_tax=CreditAndTax.NOT_ESTABLISHED,
     )
-    assert result.covered_in_any_case_cents == 350_00
+    assert result.covered_in_any_case_cents == 500_00 - 3 * 49_99
 
 
 # --- Limits from the registry -------------------------------------------
@@ -537,13 +506,126 @@ def test_which_limits_are_minima():
     assert set(comparisons.values()) == {"at_least"}
 
 
-def test_the_pay_a_limit_counts_follows_the_record():
-    """A limit counts all pay only if its record doesn't say cash."""
+def test_the_pay_that_each_limit_counts():
+    """Each as the statute's paragraph and the record's concept say."""
+    counted = {}
     for threshold_id in PAY_LIMIT_IDS:
         year = int(min(RECORDS[threshold_id]["published_values"]))
-        counted = pay_limit(REGISTRY, threshold_id, year).counted
+        limit = pay_limit(REGISTRY, threshold_id, year)
+        counted.setdefault(limit.counted, set()).add(threshold_id)
         concept = RECORDS[threshold_id]["eligible_concept"].lower()
-        assert (counted is CountedPay.ALL) == ("cash" not in concept)
+        assert (limit.counted is CountedPay.ALL) == ("cash" not in concept)
+    assert counted == {
+        CountedPay.CASH: {
+            "cash_tips_monthly",
+            "casual_cash_annual",
+            "casual_cash_quarterly",
+            "domestic_cash_annual",
+            "domestic_cash_quarterly",
+            "homeworker_cash_annual",
+            "homeworker_cash_quarterly",
+        },
+        CountedPay.CASH_OR_EQUIVALENT: {"agricultural_employee_cash"},
+        CountedPay.EXTRA_CASH: {"fishing_additional_cash_per_trip"},
+        CountedPay.ALL: {
+            "church_employee_minimum_historical",
+            "election_remuneration_annual",
+            "election_remuneration_quarterly",
+            "nonprofit_remuneration_quarter",
+            "nonprofit_remuneration_year",
+        },
+    }
+
+
+def _first(threshold_id):
+    """The limit in the first year that has an amount."""
+    year = int(min(RECORDS[threshold_id]["published_values"]))
+    return pay_limit(REGISTRY, threshold_id, year)
+
+
+def test_which_limits_name_the_employer_and_a_kind_of_work():
+    """409(a)(6)-(8) and (14) say who pays. Former 410(a)(10)(A) and the
+    rule on election pay don't."""
+    one_kind = {
+        "agricultural_employee_cash",
+        "casual_cash_annual",
+        "casual_cash_quarterly",
+        "domestic_cash_annual",
+        "domestic_cash_quarterly",
+        "homeworker_cash_annual",
+        "homeworker_cash_quarterly",
+    }
+    limits = {name: _first(name) for name in PAY_LIMIT_IDS}
+    assert {
+        name for name, limit in limits.items() if limit.by_the_employer
+    } == one_kind | {"nonprofit_remuneration_year"}
+    assert {
+        name for name, limit in limits.items() if limit.work is not None
+    } == one_kind | {
+        "election_remuneration_annual",
+        "election_remuneration_quarterly",
+    }
+
+
+@pytest.mark.parametrize("threshold_id", PAY_LIMIT_IDS)
+def test_a_limit_on_the_employers_pay_says_nothing_about_tips(threshold_id):
+    limit = _first(threshold_id)
+    for tips, by_the_employer in (
+        (False, Truth.TRUE),
+        (True, Truth.FALSE),
+        (UNKNOWN, Truth.UNKNOWN),
+    ):
+        made = _component(facts={"pay_form": "cash", "tip_income": tips})
+        assert counts_the_pay(limit, made) is (
+            by_the_employer if limit.by_the_employer else Truth.TRUE
+        )
+
+
+@pytest.mark.parametrize("threshold_id", PAY_LIMIT_IDS)
+def test_409g_meets_an_exempt_employers_limit_and_no_other(threshold_id):
+    """It counts at least $100 for each month of the member's work."""
+    limit = _first(threshold_id)
+    exempt = threshold_id.startswith("nonprofit_remuneration_")
+    member = {
+        "ministerial_service": "order_duties",
+        "religious_order_service": "vowed_active",
+        "order_coverage_election": "in_effect",
+    }
+    for changes, met in (
+        ({}, Truth.TRUE),
+        ({"religious_order_service": UNKNOWN}, Truth.UNKNOWN),
+        ({"order_coverage_election": UNKNOWN}, Truth.UNKNOWN),
+        ({"order_coverage_election": "none"}, Truth.FALSE),
+    ):
+        made = _component(facts={**member, **changes})
+        assert met_under_409g(limit, made) is (met if exempt else Truth.FALSE)
+
+
+@pytest.mark.parametrize(
+    ("year", "made", "answer"),
+    [
+        (1994, UNKNOWN, "no_period"),
+        (1995, "before_1995_08_07", "no_period"),
+        (1995, "from_1995_08_07", "every_period"),
+        (1995, UNKNOWN, "not_settled"),
+        (1996, UNKNOWN, "every_period"),
+        (2010, "from_1995_08_07", "every_period"),
+    ],
+)
+def test_a_farm_transfer_counts_from_its_own_date(year, made, answer):
+    """The months of the work don't matter, only the day of the transfer."""
+    limit = pay_limit(REGISTRY, "agricultural_employee_cash", year)
+    for months in ((2,), (7,), (11,), UNKNOWN):
+        component = _component(
+            income_year=year,
+            amount_cents=150_00,
+            job_months=months,
+            facts={
+                "pay_form": "cash_equivalent_transfer",
+                "cash_equivalent_transfer_date": made,
+            },
+        )
+        assert pay_limit_finding(limit, component).answer.value == answer
 
 
 def test_other_records_are_refused():
@@ -588,6 +670,7 @@ def test_unusable_limits_and_amounts_are_refused():
     good = _limit(LimitPeriod.QUARTER, LimitComparison.AT_LEAST, 50_00)
     for change in (
         {"limit_cents": 0},
+        {"limit_cents": 1},
         {"limit_cents": 50.0},
         {"limit_cents": True},
         {"period": "employer_employee_quarter"},
@@ -605,9 +688,9 @@ def test_unusable_limits_and_amounts_are_refused():
 def test_a_daily_limit_uses_the_year_s_days(year, days):
     limit = _limit(LimitPeriod.DAY, LimitComparison.AT_LEAST, 5, year=year)
     assert limit.periods == days
-    short = compare_annual_pay(limit, 5 * days - 1)
+    short = compare_annual_pay(limit, 4 * days)
     assert short.covered_in_any_case_cents == 0
-    assert compare_annual_pay(limit, 5 * days).covered_in_any_case_cents == 5
+    assert compare_annual_pay(limit, 4 * days + 1).covered_in_any_case_cents
 
 
 # --- Components ---------------------------------------------------------
@@ -624,11 +707,13 @@ def test_no_limit_is_settled_without_one_employer(
     finding = pay_limit_finding(
         pay_limit(REGISTRY, threshold_id, year),
         _component(
-            income_year=year, amount_cents=amount, single_employer=single
+            income_year=year,
+            amount_cents=amount,
+            all_counted_pay_of_one_employer=single,
         ),
     )
     assert finding.answer is LimitAnswer.NOT_SETTLED
-    assert finding.code is ReasonCode.EMPLOYER_COUNT_UNKNOWN
+    assert finding.code is ReasonCode.EMPLOYER_PAY_INCOMPLETE
     assert finding.covered_in_any_case_cents == 0
 
 
@@ -652,7 +737,8 @@ def _cash_possible(limit, form, amount):
         form == "cash_equivalent_transfer"
         and limit.counted is CountedPay.CASH_OR_EQUIVALENT
     ):
-        return [amount]
+        # Such transfers don't count before 1995, and the component is 1975's.
+        return [0]
     return list(range(amount + 1))
 
 
@@ -685,6 +771,37 @@ def test_a_limit_on_cash_allows_for_every_amount_of_cash(
         assert finding.covered_in_any_case_cents <= min(
             each.covered_in_any_case_cents for each in possible
         )
+
+
+@pytest.mark.parametrize("period", [LimitPeriod.YEAR, LimitPeriod.QUARTER])
+@pytest.mark.parametrize("comparison", LimitComparison)
+@pytest.mark.parametrize("split", FACTS["mixed_work_in_job"].domain())
+@pytest.mark.parametrize("setting", ["private_home_domestic", UNKNOWN])
+def test_a_limit_on_one_kind_of_work_in_a_mixed_job(
+    period, comparison, split, setting
+):
+    """If the kind isn't recorded for all the work of a mixed job, any part
+    of the amount can pay for it."""
+    limit = replace(_limit(period, comparison, 3), work=DOMESTIC_WORK)
+    any_part = split != "one_kind" and setting is UNKNOWN
+    for amount in range(16):
+        finding = pay_limit_finding(
+            limit,
+            _component(
+                amount_cents=amount,
+                facts={"mixed_work_in_job": split, "work_setting": setting},
+            ),
+        )
+        possible = [
+            compare_annual_pay(limit, pay)
+            for pay in (range(amount + 1) if any_part else [amount])
+        ]
+        if len({each.answer for each in possible}) == 1:
+            assert finding == possible[-1]
+        else:
+            assert finding.answer is LimitAnswer.NOT_SETTLED
+            assert finding.code is ReasonCode.MIXED_WORK
+            assert finding.covered_in_any_case_cents == 0
 
 
 def test_an_unrecorded_form_of_pay_is_a_missing_fact():

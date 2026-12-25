@@ -24,7 +24,10 @@ own facts and the law. In order:
 
 1. An established exclusion decides. No prior is applied.
 2. If every exclusion is ruled out, nothing is open and no prior is needed.
-3. An exclusion that the law leaves open keeps the component unresolved.
+3. An exclusion with a question that no prior can answer keeps the
+   component unresolved: an open question of law, a missing rule, a disputed
+   date, or pay that isn't recorded by period or by employer. The caller
+   says so even if a fact is missing too.
 4. The one prior whose cell the component records is looked up. With none,
    the component stays unresolved.
 5. The prior is applied only if it includes every exclusion that's still
@@ -170,8 +173,10 @@ class ExclusionStanding(str, Enum):
     UNLIKELY = "unlikely"
     #: A fact that decides it isn't recorded.
     UNKNOWN = "unknown"
-    #: The rule registry leaves it open or has no rule. A prior measures a
-    #: share of workers and can't answer a question of law.
+    #: It has a question that no prior can answer, or would have one for some
+    #: value of an unrecorded fact: the registry leaves the law open or has
+    #: no rule, the rules of the year disagree, or the pay of a period or of
+    #: an employer isn't recorded. A prior measures a share of workers.
     LAW_OPEN = "law_open"
 
 

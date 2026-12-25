@@ -2347,6 +2347,34 @@
         "authority": "42 U.S.C. 409 (LII capture 2026-10-24)",
         "location": "409(a)(7)(B)",
         "quote": "(B) Cash remuneration paid by an employer in any calendar year to an employee for agricultural labor unless\u2014 (i) the cash remuneration paid in such year by the employer to the employee for such labor is $150 or more, or (ii) the employer\u2019s expenditures for agricultural labor in such year equal or exceed $2,500,"
+      },
+      {
+        "capture": "govinfo_statute108_pl103_387_section_2a.txt",
+        "sha256": "5eb457ab2ccb55b0cf7dd0463204b7e614161d9bc0fbb0e8202675c527d4e594",
+        "authority": "Public Law 103-387, 108 Stat. 4071-4073",
+        "location": "section 2(a)(4)",
+        "quote": "paid during 1994 to an employee for domestic service in a private home of the employer are less than $1,000"
+      },
+      {
+        "capture": "govinfo_statute108_pl103_387_section_2a.txt",
+        "sha256": "5eb457ab2ccb55b0cf7dd0463204b7e614161d9bc0fbb0e8202675c527d4e594",
+        "authority": "Public Law 103-387, 108 Stat. 4071-4073",
+        "location": "section 2(a)(4)(A)",
+        "quote": "to such wages (determined without regard to such amendments)"
+      },
+      {
+        "capture": "govinfo_statute108_pl103_387_section_2a.txt",
+        "sha256": "5eb457ab2ccb55b0cf7dd0463204b7e614161d9bc0fbb0e8202675c527d4e594",
+        "authority": "Public Law 103-387, 108 Stat. 4071-4073",
+        "location": "section 2(a)(4)(B)",
+        "quote": "credit under section 209 of the Social Security Act with respect to any"
+      },
+      {
+        "capture": "govinfo_statute108_pl103_387_section_2a.txt",
+        "sha256": "5eb457ab2ccb55b0cf7dd0463204b7e614161d9bc0fbb0e8202675c527d4e594",
+        "authority": "Public Law 103-387, 108 Stat. 4071-4073",
+        "location": "section 2(a)(3)(A)",
+        "quote": "the amendments made by this subsection shall apply to remuneration paid after December 31,1993."
       }
     ],
     "trigger_facts": [
@@ -2358,17 +2386,18 @@
     ],
     "consequence": "covered_above_threshold",
     "identification_class": "awaiting_ce2",
-    "description": "Annual $1,000 employer-employee domestic cash threshold replaces $50 per quarter. For 1994 only, employee earnings credit is retained for cash of $50 or more but less than $1,000 under the transitional provision, although FICA is not due. The benefit-credit channel and taxable channel must retain this distinction. Whether farm domestic pay in 1994 takes the domestic or the agricultural rules is an open question.",
+    "description": "In 1994 the limit on cash pay for domestic work became $1,000 a year from one employer, in place of $50 a quarter. Public Law 103-387 section 2(a)(4) still credits pay under $1,000 for that year \"notwithstanding the amendments\", as far as the law without them counted it: the cash of each calendar quarter in which the employer paid $50 or more. No tax is due on that pay. For domestic work in the home on a farm operated for profit, the law without the amendments was the limit on farm pay, so agricultural_service decides it at every amount. \"Covered\" is the credit; whoever adds up taxable pay must leave this pay out.",
     "parameters": {
       "threshold_id": "domestic_cash_annual",
       "tax_threshold": 1000,
       "benefit_credit_transition": {
-        "minimum_cash": 50,
+        "credited": "cash of each calendar quarter in which the employer paid $50 or more",
         "maximum_exclusive": 1000,
+        "tax_due": false,
         "quarter_of_coverage_threshold": 620,
         "quarter_of_coverage_if_620_to_999": 1
       },
-      "domestic_farm_service": "Unsettled for pay in 1994: the 409 notes apply Pub. L. 103-387's rewrite of 409(a)(6)(B), which includes domestic service described in 410(f)(5), to remuneration paid after Dec. 31, 1993, while POMS RS 01402.216 A and RS 01901.200 D.1 keep domestic employees on farms operated for profit agricultural until January 1, 1995. Case domestic_farm_service_before_1995 refuses (FARM_DOMESTIC_1994_DATE_UNSETTLED).",
+      "domestic_farm_service": "In 1994 the limit on farm pay decides the credit: section 2(a)(4) goes by the law without the amendments, which left domestic service described in 410(f)(5) to 409(a)(7)(B). Case domestic_farm_service_before_1995 sends it there.",
       "later_edition_reliance": {
         "status": "explicitly_labeled",
         "scope": "Current Code republication and later POMS/IRS editions supply the quoted text. Pre-1994 history rests on the cited amendment/effective-date notes and dated POMS historical statements; no contemporaneous pre-1994 Code edition is pinned for this row. Later administrative guidance is not independently established for every earlier year."
@@ -2382,11 +2411,27 @@
               "domestic_service"
             ]
           }
+        },
+        "threshold_id_by_case": {
+          "cases": {
+            "benefit_credit_transition_1994": [
+              "amount"
+            ]
+          }
         }
       },
       "unread_trigger_facts": {
-        "month_or_exposure": "The calendar year domestic_cash_annual aggregates over (the transition case states its own 1994 window).",
+        "month_or_exposure": "The calendar year that domestic_cash_annual adds up, or the calendar quarter that domestic_cash_quarterly adds up for case benefit_credit_transition_1994.",
         "reporting_unit": "The employer-employee-year unit of domestic_cash_annual; the transition case states \"from one employer\" in its own text."
+      },
+      "threshold_id_by_case": {
+        "benefit_credit_transition_1994": {
+          "threshold_id": "domestic_cash_quarterly",
+          "income_years": [
+            1994,
+            1994
+          ]
+        }
       }
     },
     "worked_examples": [],
@@ -2403,21 +2448,12 @@
         "case_id": "domestic_farm_service_before_1995",
         "precedence": 1,
         "when": {
-          "domestic_service": "domestic service on a farm operated for profit",
-          "amount": "cash remuneration from one employer in 1994 either of at least $50 but less than $150, from an employer whose 1994 expenditures for agricultural labor were less than $2,500, or of less than $50, from an employer whose 1994 expenditures for agricultural labor were $2,500 or more"
+          "domestic_service": "domestic service on a farm operated for profit"
         },
-        "consequence": "open",
-        "description": "Ranked first, where the agricultural deferral stood. The 409 notes and POMS date the end of agricultural treatment of farm domestic pay a year apart. On the notes' reading this row decides the pay: noncash pay is excluded, cash pay of $50 to $999 takes benefit_credit_transition_1994 (covered) and less fails the $1,000 test. On POMS's reading agricultural_service_1988 decides it: noncash pay is excluded, and cash pay is wages once the employer pays the employee $150 or more in the year or its expenditures for agricultural labor reach $2,500 (409(a)(7)(B)). The readings differ only for $50 to $149 from an employer spending less than $2,500 (covered, then excluded) and for less than $50 from one spending $2,500 or more (excluded, then covered), so the case reads those two cells (review r6 M-2; review r7 M-8(c): it had refused $150 to $999, which both readings cover).",
-        "open_reason": "FARM_DOMESTIC_1994_DATE_UNSETTLED: Pub. L. 103-387 rewrote 409(a)(6)(B) to reach cash pay \"for domestic service in a private home of the employer (including domestic service described in section 410(f)(5) of this title)\" (42 U.S.C. 409, 1994 edition), and the 409 notes make the amendment \"applicable to remuneration paid after Dec. 31, 1993\". POMS RS 01402.216 A and RS 01901.200 D.1 say instead that \"Beginning January 1, 1995, domestic employees on farms operated for profit are no longer treated as agricultural employees\", RS 01901.200 citing \"the enactment of P.L. 103-387 effective January 1, 1995\". No CE1 capture holds section 2(a)(3) of the Act, so the rule for farm domestic pay in 1994 is unsettled and the case refuses.",
-        "open_alternatives": [
-          {
-            "name": "statutory_note_reading",
-            "description": "The 409 notes date the whole 1994 rewrite of 409(a)(6)(B), farm domestic parenthetical included, to remuneration paid after December 31, 1993: farm domestic pay in 1994 is domestic service in a private home of the employer, and this row's other cases and residual decide it as they decide other domestic pay in 1994."
-          },
-          {
-            "name": "poms_reading",
-            "description": "POMS RS 01402.216 A and RS 01901.200 D.1 keep domestic employees on farms operated for profit agricultural employees until January 1, 1995, as former 409(a)(6)(B) did (\"does not include service described in section 410(f)(5)\"): 1994 pay defers to agricultural_service, as domestic_service_1968 sends earlier pay."
-          }
+        "consequence": "deferred",
+        "description": "Section 2(a)(4) credits the wages that the law counted \"without regard to such amendments\". Former 409(a)(6)(B) left this work out (\"does not include service described in section 410(f)(5)\"), so 409(a)(7)(B) counted it: $150 in the year from the employer, or $2,500 of farm payroll. Pay of $1,000 or more passes the $150 test, so one rule serves every amount. POMS RS 01402.216 A and RS 01901.200 D.1 give the same credit, as they keep these workers agricultural employees until 1 January 1995. The tax follows the new limit: none is due on pay under $1,000.",
+        "defers_to": [
+          "agricultural_service"
         ]
       },
       {
@@ -2433,10 +2469,10 @@
         "case_id": "benefit_credit_transition_1994",
         "precedence": 3,
         "when": {
-          "amount": "cash remuneration from one employer in 1994 of at least $50 but less than $1,000"
+          "amount": "cash remuneration from one employer in 1994 of less than $1,000"
         },
-        "consequence": "covered",
-        "description": "For 1994 only the worker still receives earnings credit (one quarter of coverage when total earnings are $620 to $999), but no FICA tax is due (POMS RS 01402.216 A). Keep the benefit-credit and tax channels separate."
+        "consequence": "covered_above_threshold",
+        "description": "Section 2(a)(4): if the year's pay is under $1,000, the employee \"shall be entitled to credit under section 209\" for the wages that the law without the amendments counted, and that law counted cash pay by the calendar quarter, from $50 (threshold domestic_cash_quarterly). No tax is due. POMS RS 01402.216 A states the credit for \"$50 or more but less than $1,000\" and names no period; RS 01901.200 A.2 gives $50 a quarter for 1955 through 1993. The act decides."
       }
     ],
     "open_alternatives": [],
@@ -5127,6 +5163,34 @@
         "sha256": "f808068af55a669085dd0ec4f9159271fe7e54b219a9b804645460e9cb18ca8f",
         "authority": "20 CFR 404.1031, April 1, 2024 edition",
         "location": "404.1031(a)(1),(a)(4),(b); retained older no-additional-cash wording"
+      },
+      {
+        "capture": "govinfo_statute100_pl99_272_section_13303c.txt",
+        "sha256": "7e723e69c26697c49750336f2a11d02abe076b8290d28ca992a026ecfc1010f6",
+        "authority": "Public Law 99-272, 100 Stat. 327",
+        "location": "section 13303(c)(2)",
+        "quote": "than service described in paragraph (3)(A))\" after \"service\"."
+      },
+      {
+        "capture": "ce1c_usc2023_42_410.html",
+        "sha256": "8b91b3143d3831d60b07df482c542ff44750f907444fa38a3d32b40eda40cea2",
+        "authority": "42 U.S.C. 410, United States Code 2023 edition",
+        "location": "1986 amendment note, subsec. (a)(20)",
+        "quote": "as amended by Pub. L. 100\u2013647, \u00a78016(a)(4)(B), (C), substituted \"Service (other than service described in paragraph (3)(A)) performed\" for \"Service performed\" in introductory provisions"
+      },
+      {
+        "capture": "uscode_2024_26_3111_note_pl100_647_section_8016b.txt",
+        "sha256": "dca829ffd2908335726de64792ef72a9a5baee6e91ee30197a4bff1d7ca8edd1",
+        "authority": "Public Law 100-647 section 8016(b)(2), 26 U.S.C. 3111 note",
+        "location": "effective date of the correction",
+        "quote": "shall be effective as though it had been included or reflected in the relevant provisions of that Public Law at the time of its enactment."
+      },
+      {
+        "capture": "ce1c_usc2024_26_3121.html",
+        "sha256": "17bef9602497afdf4c0792de0d89c81f417fee1a71e292f4e7dbc76d380903ab",
+        "authority": "26 U.S.C. 3121 notes, United States Code 2024 edition",
+        "location": "Public Law 94-455 section 1207(f)(4)(B)",
+        "quote": "before the date of the enactment of this act [Oct. 4, 1976]"
       }
     ],
     "trigger_facts": [
@@ -5140,11 +5204,12 @@
       "historical_fica_treatment",
       "family_service",
       "age",
-      "services_performed_date"
+      "services_performed_date",
+      "remuneration_paid_date"
     ],
-    "consequence": null,
+    "consequence": "covered",
     "identification_class": "awaiting_ce2",
-    "description": "Historical catch-share fishing services require further verification of the family-service exception transition. Recorded primary findings establish retroactive fishing employment/SE provisions and historical payor-treatment conditions, but this interval remains unavailable rather than backcasting the current regime.",
+    "description": "A share of the catch that meets 410(a)(20) is out of wage employment and in self-employment under 411(c)(2)(F), for services after 1954 (Pub. L. 94-455 section 1207(f)(4)(A), as amended by Pub. L. 95-600 section 701(z)). Two dates decide the rest. A share received before 4 October 1976 that the owner or operator treated as subject to FICA tax stays under the ordinary rules (section 1207(f)(4)(B)). From 7 April 1986 the paragraph leaves out a child whom a parent employs (Pub. L. 99-272 section 13303(c)(2), which Pub. L. 100-647 section 8016 corrected as of the day of its enactment); before that day two readings remain for such a child. For pay from 1985 that the payor did not treat as FICA pay, the crew and cash tests are those of the 1996 act.",
     "parameters": {
       "catch_share_conditions": [
         "share_of_catch_or_sale_proceeds",
@@ -5153,14 +5218,6 @@
       ],
       "wage_employment_excluded_when_arrangement_qualifies": true,
       "self_employment_treatment": "other_net_earnings_from_self_employment_under_411c2F",
-      "historical_findings": {
-        "original_1976_act": "Public Law 94-455 section 1207(e), later retroactivity changed by Public Law 95-600 section 701(z)",
-        "wage_exclusion_service_after": "1954-12-31",
-        "self_employment_inclusion_taxable_year_ending_after": "1954-12-31",
-        "pre_1976_payment_condition": "Exception for qualifying catch-share payments received before October 4, 1976 that the owner/operator treated as FICA-taxed",
-        "family_exception_added": "Public Law 99-272 section 13303(c)(2), corrected by Public Law 100-647 section 8016(a)(4)",
-        "unverified_dependency": "Exact applicability of the 1986 family-service exception and its 1988 correction; do not substitute enactment years for an unverified historical transition."
-      },
       "code_edition_evidence": [
         {
           "title": 42,
@@ -5342,21 +5399,69 @@
           }
         }
       },
-      "family_service_priority": "Historical effective date remains unverified; neither open alternative is selected.",
       "effective_basis": "payment_date",
-      "effective_basis_description": "Pub. L. 104-188 section 1116(a)(3)(A): \"The amendments made by this subsection shall apply to remuneration paid-- (i) after December 31, 1994, and (ii) after December 31, 1984, and before January 1, 1995, unless the payor treated such remuneration (when paid) as being subject to tax under chapter 21 of the Internal Revenue Code of 1986.\" Clause (ii) reaches this window's payments from 1985 through 1988 (historical_cash_and_crew_rules.1985_through_1988); clause (i) reaches none of them.",
+      "effective_basis_description": "Pub. L. 104-188 section 1116(a)(3)(A): \"The amendments made by this subsection shall apply to remuneration paid-- (i) after December 31, 1994, and (ii) after December 31, 1984, and before January 1, 1995, unless the payor treated such remuneration (when paid) as being subject to tax under chapter 21 of the Internal Revenue Code of 1986.\" Clause (ii) reaches this window's payments from 1985 through 1988 (case catch_share_1996_clarification); clause (i) reaches none of them.",
       "unread_trigger_facts": {
-        "age": "the row is open with no cases and refuses every worker; the 410(a)(3)(A) under-18 test is the subject of the open family-service question.",
-        "amount": "the row is open with no cases and refuses every worker; for 1985-1988 it would be compared with the $100 per-trip cap (threshold fishing_additional_cash_per_trip) once closed.",
-        "employee_self_or_mixed": "the row is open with no cases and refuses every worker; 410(a)(20) turns on the share arrangement, not on employee status.",
-        "family_service": "the row is open with no cases and refuses every worker; it is the open question itself (Pub. L. 99-272 s.13303(c)(2) as corrected; no captured effective date).",
-        "fishing_additional_cash_conditions": "the row is open with no cases and refuses every worker; in the closed rows the arrangement text carries the cash conditions.",
-        "fishing_catch_share_arrangement": "the row is open with no cases and refuses every worker; a closed case would read the share, crew and cash conditions here.",
-        "fishing_crew_size": "the row is open with no cases and refuses every worker; in the closed rows the arrangement text carries the crew test.",
-        "historical_fica_treatment": "the row is open with no cases and refuses every worker; it would decide Pub. L. 94-455 s.1207(f)(4)(B) (shares received 1955 to 1976-10-04) and Pub. L. 104-188 s.1116(a)(3)(A)(ii) (pay 1985-1988).",
-        "occupation": "the row is open with no cases and refuses every worker; the arrangement, not an occupation code, is the statutory condition.",
-        "reporting_unit": "the row is open with no cases and refuses every worker; reporting (6050A) is not a coverage condition.",
-        "services_performed_date": "the row is open with no cases and refuses every worker; the row's axis is the payment date; s.1207(f)(4)(A)'s 'services performed after December 31, 1954' precedes the window."
+        "employee_self_or_mixed": "410(a)(20) excludes service under the share arrangement whatever the common-law status; the cases read the arrangement.",
+        "occupation": "The arrangement, not an occupation code, is the statutory condition.",
+        "age": "The age test of 410(a)(3)(A) is carried inside the family_service text of the two child cases.",
+        "amount": "The per-trip additional cash compared with threshold fishing_additional_cash_per_trip; the arrangement text of catch_share_1996_clarification states 'cash of at most $100 per trip'.",
+        "fishing_additional_cash_conditions": "Carried by the fishing_catch_share_arrangement texts: the 1996 act's in catch_share_1996_clarification, and former (A)'s bar on other cash in catch_share_former_test.",
+        "fishing_crew_size": "Carried by the fishing_catch_share_arrangement texts (normally fewer than 10; with the 4-quarter deeming sentence only in catch_share_1996_clarification).",
+        "reporting_unit": "Reporting (6050A) is not a coverage condition."
+      },
+      "effective_dates": {
+        "share_of_the_catch_services_after": "1954-12-31",
+        "shares_treated_as_fica_received_before": "1976-10-04",
+        "child_of_a_parent_left_out_from": "1986-04-07",
+        "tests_of_the_1996_act_for_pay_after": "1984-12-31"
+      },
+      "family_service_priority": "410(a)(20) leaves service described in 410(a)(3)(A) to that paragraph from 7 April 1986. Pub. L. 99-272 section 13303(c)(2) named only the Code; Pub. L. 100-647 section 8016(a)(4) added section 210(a)(20) of the Social Security Act, effective as though included at its enactment (section 8016(b)(2)).",
+      "condition_cases": {
+        "catch_share_conditions": {
+          "cases": {
+            "catch_share_former_test": [
+              "fishing_catch_share_arrangement"
+            ],
+            "catch_share_1996_clarification": [
+              "fishing_catch_share_arrangement"
+            ]
+          }
+        },
+        "wage_employment_excluded_when_arrangement_qualifies": {
+          "cases": {
+            "catch_share_former_test": [
+              "fishing_catch_share_arrangement"
+            ],
+            "catch_share_1996_clarification": [
+              "fishing_catch_share_arrangement"
+            ]
+          }
+        },
+        "historical_cash_and_crew_rules": {
+          "cases": {
+            "catch_share_1996_clarification": [
+              "historical_fica_treatment",
+              "fishing_catch_share_arrangement",
+              "remuneration_paid_date"
+            ],
+            "catch_share_former_test": [
+              "fishing_catch_share_arrangement"
+            ]
+          }
+        },
+        "family_service_priority": {
+          "cases": {
+            "child_of_parent_from_1986_04_07": [
+              "family_service",
+              "services_performed_date"
+            ],
+            "child_of_parent_before_1986_04_07": [
+              "family_service",
+              "services_performed_date"
+            ]
+          }
+        }
       }
     },
     "worked_examples": [],
@@ -5438,21 +5543,88 @@
         }
       ]
     },
-    "open_reason": "Exact applicability of Public Law 99-272 section 13303(c)(2), as corrected by Public Law 100-647 section 8016(a)(4), and its interaction with earlier retroactive fishing provisions remains unverified. The current crew-size disagreement is settled by Public Law 104-188 but does not settle these earlier dependencies.",
-    "cases": [],
-    "open_alternatives": [
+    "open_reason": null,
+    "cases": [
       {
-        "name": "family_service_priority_applies_to_earlier_services",
-        "description": "The corrected family-service limitation reaches the earlier retroactive fishing exclusion."
+        "case_id": "child_of_parent_from_1986_04_07",
+        "precedence": 1,
+        "when": {
+          "family_service": "service described in 410(a)(3)(A): a child under 21, or under 18 for pay after 1987, employed by a parent",
+          "services_performed_date": "on or after 1986-04-07"
+        },
+        "consequence": "deferred",
+        "defers_to": [
+          "family_service"
+        ],
+        "description": "From the enactment of Pub. L. 99-272 paragraph (20) reaches only service \"other than service described in paragraph (3)(A)\", so 410(a)(3)(A) decides and 411(c)(2)(F), which names paragraph (20) alone, makes the service no trade or business."
       },
       {
-        "name": "family_service_priority_has_later_applicability",
-        "description": "The corrected family-service limitation applies only from a later effective date that remains to be established from the amending acts."
+        "case_id": "share_treated_as_fica_received_before_1976",
+        "precedence": 2,
+        "when": {
+          "historical_fica_treatment": "payor treated the remuneration, when paid, as subject to FICA tax",
+          "remuneration_paid_date": "before 1976-01-01"
+        },
+        "consequence": "covered",
+        "description": "Pub. L. 94-455 section 1207(f)(4)(B): the amendments that added paragraph (20) \"shall not apply\" to services for which the owner or operator treated a share received before 4 October 1976 as subject to the tax. The ordinary employment rules apply; apply the other families."
+      },
+      {
+        "case_id": "share_treated_as_fica_received_in_1976_before_10_04",
+        "precedence": 3,
+        "when": {
+          "historical_fica_treatment": "payor treated the remuneration, when paid, as subject to FICA tax",
+          "remuneration_paid_date": "on or after 1976-01-01 and before 1976-10-04"
+        },
+        "consequence": "covered",
+        "description": "The same clause for the part of 1976 before the act. It goes by the day on which the share was received."
+      },
+      {
+        "case_id": "child_of_parent_before_1986_04_07",
+        "precedence": 4,
+        "when": {
+          "family_service": "service described in 410(a)(3)(A): a child under 21, or under 18 for pay after 1987, employed by a parent",
+          "services_performed_date": "before 1986-04-07",
+          "fishing_catch_share_arrangement": "a share of the boat's catch that 410(a)(20) reaches, by its former test or, for pay from 1985 that the payor did not treat as subject to FICA tax, by the test of the 1996 act"
+        },
+        "consequence": "open",
+        "description": "Paragraphs (3)(A) and (20) both describe this service until the exception of 1986. The pay is not wages under either.",
+        "open_reason": "FISHING_CHILD_OF_PARENT_BEFORE_1986_UNSETTLED: Pub. L. 99-272 section 13303(c)(2) calls the exception a technical amendment, and it binds from 7 April 1986. No text says whether 411(c)(2)(F) made such a child's share self-employment income before that day, so the case refuses.",
+        "open_alternatives": [
+          {
+            "name": "both_paragraphs_describe_the_service",
+            "description": "Paragraph (20) described the service too until it was amended, and 411(c)(2)(F) turns service described in it into a trade or business: covered as self-employment."
+          },
+          {
+            "name": "the_amendment_stated_what_paragraph_3a_did",
+            "description": "The technical amendment only stated that paragraph (3)(A) comes first: the service is a child's work for a parent and no trade or business, so it is not covered."
+          }
+        ]
+      },
+      {
+        "case_id": "catch_share_1996_clarification",
+        "precedence": 5,
+        "when": {
+          "historical_fica_treatment": "payor did not treat the remuneration, when paid, as subject to FICA tax",
+          "fishing_catch_share_arrangement": "a share of the boat's catch or its proceeds (or the boats' catch in a fishing operation involving more than one boat) that depends on the amount caught, where the operating crew of the boat (or each boat from which the individual receives a share) is normally made up of fewer than 10 individuals (a crew whose average size on trips made during the preceding 4 calendar quarters was fewer than 10 is treated as normally fewer than 10), with no additional compensation other than cash of at most $100 per trip that is contingent on a minimum catch and paid solely for additional duties (such as mate, engineer, or cook) for which additional cash is traditional in the industry",
+          "remuneration_paid_date": "on or after 1985-01-01"
+        },
+        "consequence": "covered",
+        "description": "Pub. L. 104-188 section 1116(a)(3)(A)(ii) applies the tests of the 1996 act to pay after 1984 that the payor did not treat as FICA pay. 410(a)(20) keeps the service out of wage employment and 411(c)(2)(F) makes it a trade or business: covered as self-employment."
+      },
+      {
+        "case_id": "catch_share_former_test",
+        "precedence": 6,
+        "when": {
+          "fishing_catch_share_arrangement": "a share of the boat's catch or its proceeds (or the boats' catch in a fishing operation involving more than one boat) that depends on the amount caught, where the operating crew of the boat (or each boat from which the individual receives a share) is normally made up of fewer than 10 individuals, with no cash remuneration apart from that share (former 410(a)(20)(A), before the 1996 amendment), for pay before 1985 or pay that the payor treated, when paid, as subject to FICA tax"
+        },
+        "consequence": "covered",
+        "description": "The test as the act of 1976 stated it, for all other pay. 410(a)(20) keeps the service out of wage employment and 411(c)(2)(F) makes it a trade or business: covered as self-employment."
       }
     ],
+    "open_alternatives": [],
     "residual_default": {
-      "consequence": null,
-      "description": "No residual legal consequence is selected while this question remains open."
+      "consequence": "covered",
+      "description": "The arrangement does not qualify under 410(a)(20), so the ordinary employment rules apply; apply the other families."
     }
   },
   {
@@ -8577,6 +8749,13 @@
         "sha256": "661681512a6ff124d0af432c54a0f6f1b90b66f956534086c841dc6b8e934e32",
         "authority": "42 USC 410, current code and amendment/effective-date notes captured 2026-10-21",
         "location": "1994 amendment/effective-date notes"
+      },
+      {
+        "capture": "uscode_2024_8_1101_student_and_exchange_classes.txt",
+        "sha256": "59b55a8fdaa6d182a45c9e97e3a13b5c8be0f22bdb98604facfeeef9be11ee21",
+        "authority": "8 U.S.C. 1101(a)(15), United States Code 2024 edition, text and notes",
+        "location": "1990 amendment note, subsec. (a)(15)(Q); Effective Date of 1990 Amendment note, title II",
+        "quote": "Subsec. (a)(15)(Q). Pub. L. 101\u2013649, \u00a7208, added subpar. (Q)."
       }
     ],
     "trigger_facts": [
@@ -8585,7 +8764,7 @@
     ],
     "consequence": "covered",
     "identification_class": "awaiting_ce2",
-    "description": "Q cultural exchange services had no specific Q-class exclusion before October 1, 1994; apply the ordinary employment definition and other exclusions.",
+    "description": "Class Q exists only from October 1, 1991 (Pub. L. 101-649 sections 208 and 231), and 410(a)(19) didn't name it before October 1, 1994; apply the ordinary employment definition and other exclusions.",
     "parameters": {
       "visa_class": "Q",
       "other_coverage_rules_required": true,
@@ -8728,6 +8907,20 @@
         "sha256": "661681512a6ff124d0af432c54a0f6f1b90b66f956534086c841dc6b8e934e32",
         "authority": "42 USC 410, current code and amendment/effective-date notes captured 2026-10-21",
         "location": "410(a)(19); section 320(c) effective-date note"
+      },
+      {
+        "capture": "uscode_2024_8_1101_student_and_exchange_classes.txt",
+        "sha256": "59b55a8fdaa6d182a45c9e97e3a13b5c8be0f22bdb98604facfeeef9be11ee21",
+        "authority": "8 U.S.C. 1101(a)(15), United States Code 2024 edition, text and notes",
+        "location": "1990 amendment note, subsec. (a)(15)(Q); Effective Date of 1990 Amendment note, title II",
+        "quote": "Subsec. (a)(15)(Q). Pub. L. 101\u2013649, \u00a7208, added subpar. (Q)."
+      },
+      {
+        "capture": "uscode_2024_8_1101_student_and_exchange_classes.txt",
+        "sha256": "59b55a8fdaa6d182a45c9e97e3a13b5c8be0f22bdb98604facfeeef9be11ee21",
+        "authority": "8 U.S.C. 1101(a)(15), United States Code 2024 edition, text and notes",
+        "location": "1998 and 2008 amendment notes, subsec. (a)(15)(Q)",
+        "quote": "for the purpose of providing practical training, employment, and the experience of coexistence and conflict resolution in a diverse society"
       }
     ],
     "trigger_facts": [
@@ -8738,9 +8931,9 @@
     ],
     "consequence": "covered",
     "identification_class": "awaiting_ce2",
-    "description": "Nonimmigrant nonresident Q cultural exchange visitors are excluded for U.S. services participating in their international cultural exchange program for the qualified employer through which Q status was obtained. Work outside the program is subject to ordinary coverage rules.",
+    "description": "Participants in an international cultural exchange program under 8 U.S.C. 1101(a)(15)(Q), present as nonresident aliens, are excluded for services in the program for the qualified employer through which Q status was obtained. From 30 October 1998 to 30 September 2008 the subparagraph also held trainees from Northern Ireland and six border counties, (Q)(ii)(I) (Pub. L. 105-319), whose work in the approved program is excluded too. Other work, and the work of a spouse or child, is subject to ordinary coverage rules.",
     "parameters": {
-      "visa_class": "Q",
+      "visa_class": "Q, with the trainees of (Q)(ii)(I)",
       "requires_admission_purpose_service": true,
       "code_edition_evidence": [
         {
@@ -8831,11 +9024,11 @@
         "precedence": 1,
         "when": {
           "nonresident_alien_status": "nonresident alien",
-          "visa_status": "Q nonimmigrant temporarily present in the United States",
-          "assignment": "service in the United States in the international cultural exchange program, for the qualified employer through which Q status was obtained"
+          "visa_status": "nonimmigrant temporarily present in the United States under 8 U.S.C. 1101(a)(15)(Q) as the participant, or from 1998-10-30 to 2008-09-30 under (Q)(ii)(I) as the trainee",
+          "assignment": "service in the United States in the international cultural exchange program, for the qualified employer through which Q status was obtained, or, for the trainee of (Q)(ii)(I), in the approved cultural and training program"
         },
         "consequence": "noncovered",
-        "description": "42 U.S.C. 410(a)(19), from 1994-10-01; POMS RS 01901.740 C.3."
+        "description": "42 U.S.C. 410(a)(19), from 1994-10-01, names subparagraph (Q) whole; POMS RS 01901.740 C.3 describes the first group alone."
       }
     ],
     "open_alternatives": [],
@@ -8861,6 +9054,41 @@
         "sha256": "661681512a6ff124d0af432c54a0f6f1b90b66f956534086c841dc6b8e934e32",
         "authority": "42 USC 410, current code and amendment/effective-date notes captured 2026-10-21",
         "location": "410(a)(19); 1961 amendment"
+      },
+      {
+        "capture": "uscode_2024_8_1101_student_and_exchange_classes.txt",
+        "sha256": "59b55a8fdaa6d182a45c9e97e3a13b5c8be0f22bdb98604facfeeef9be11ee21",
+        "authority": "8 U.S.C. 1101(a)(15), United States Code 2024 edition, text and notes",
+        "location": "1981 amendment note, subsec. (a)(15)(F)",
+        "quote": "for \"institution of learning or other recognized place of study\""
+      },
+      {
+        "capture": "uscode_2024_8_1101_student_and_exchange_classes.txt",
+        "sha256": "59b55a8fdaa6d182a45c9e97e3a13b5c8be0f22bdb98604facfeeef9be11ee21",
+        "authority": "8 U.S.C. 1101(a)(15), United States Code 2024 edition, text and notes",
+        "location": "Effective Date of 1981 Amendment note, Pub. L. 97-116 s. 21(b)(1)",
+        "quote": "The amendments made by section 2(a) [amending this section] shall apply on and after the first day of the sixth month beginning after the date of the enactment of this Act [Dec. 29, 1981]."
+      },
+      {
+        "capture": "uscode_2024_8_1101_student_and_exchange_classes.txt",
+        "sha256": "59b55a8fdaa6d182a45c9e97e3a13b5c8be0f22bdb98604facfeeef9be11ee21",
+        "authority": "8 U.S.C. 1101(a)(15), United States Code 2024 edition, text and notes",
+        "location": "2002 amendment note, subsec. (a)(15)(F)",
+        "quote": "2002\u2014Subsec. (a)(15)(F)(ii), (iii). Pub. L. 107\u2013274, \u00a72(a), added cls. (ii) and (iii)"
+      },
+      {
+        "capture": "govinfo_cfr2024_8_214_2_border_commuter_students.txt",
+        "sha256": "17d027e4587d48c1be8687c3f0ae095096e4c9bf2d6a5ba6adc116284f06707b",
+        "authority": "8 CFR 214.2(f)(18), 2024 edition",
+        "location": "definition of border commuter student",
+        "quote": "a national of Canada or Mexico who is admitted to the United States as an F-1 nonimmigrant student"
+      },
+      {
+        "capture": "govinfo_cfr2024_20_404_1036.xml",
+        "sha256": "7796e396a3b14ba2f790fdb57848f614059783e58cd66e3719fe7fe6b3a79005",
+        "authority": "20 CFR 404.1036, 2024 edition",
+        "location": "404.1036(a)(1)",
+        "quote": "under subparagraph (F) of section 101(a)(15) of the Immigration and Nationality Act to attend a school or other recognized place of study"
       }
     ],
     "trigger_facts": [
@@ -8872,10 +9100,11 @@
     ],
     "consequence": "covered",
     "identification_class": "awaiting_ce2",
-    "description": "F-1 academic students and J-1 exchange visitors temporarily in the U.S. as nonresident aliens are excluded only for authorized services carrying out their admission purpose. F-2/J-2 dependent work and unauthorized work are subject to ordinary coverage rules. F/J exclusion began in 1962. M-1 and Q-1 changes are separate subfamilies.",
+    "description": "Students under 8 U.S.C. 1101(a)(15)(F) and exchange visitors under (J), present as nonresident aliens, are excluded only for authorized services carrying out their admission purpose. 410(a)(19) names subparagraphs and not visa labels. (F) held students of any \"institution of learning or other recognized place of study\", vocational students too, until subparagraph (M) took them from 1 June 1982 (Pub. L. 97-116 sections 2(a) and 21(b)(1)). From 2 November 2002 it also holds border commuters under (F)(iii) (Pub. L. 107-274), whom 8 CFR 214.2(f)(18) calls F-1 students. Work of a spouse or child and unauthorized work are subject to ordinary coverage rules. The exclusion began in 1962. Classes M and Q have families of their own.",
     "parameters": {
       "visa_classes": [
         "F-1",
+        "F-3",
         "J-1"
       ],
       "requires_nonresident_alien": true,
@@ -9037,17 +9266,17 @@
         "precedence": 1,
         "when": {
           "nonresident_alien_status": "nonresident alien",
-          "visa_status": "F-1 or J-1 nonimmigrant temporarily present in the United States",
+          "visa_status": "nonimmigrant temporarily present in the United States under 8 U.S.C. 1101(a)(15)(F)(i) as the student or under (J) as the visitor, or from 2002-11-02 under (F)(iii) as the student",
           "statutory_student_service": "authorized service performed to carry out the purpose of the F or J admission"
         },
         "consequence": "noncovered",
-        "description": "42 U.S.C. 410(a)(19); POMS RS 01901.740 C."
+        "description": "42 U.S.C. 410(a)(19); 20 CFR 404.1036(a)(1), (b)(1). POMS RS 01901.740 C names F-1 and J-1 alone, and its definitions go by subparagraph."
       }
     ],
     "open_alternatives": [],
     "residual_default": {
       "consequence": "covered",
-      "description": "F-2 and J-2 dependents' work and unauthorized work are covered unless another 410 exception applies (POMS RS 01901.740 C); apply the other families."
+      "description": "A spouse's or child's work and unauthorized work are covered unless another 410 exception applies (20 CFR 404.1036(c); POMS RS 01901.740 C); apply the other families."
     }
   },
   {
@@ -9106,6 +9335,27 @@
         "location": "section 1019(a), general effective-date rule for title I",
         "quote": "any amendment made by this title shall take effect as if included in the provision of the Reform Act to which such amendment relates",
         "sha256": "87fa18733770e9852c7f2cd600d38c6bdd9b158e6e9287a75f0f85fb7ab4d7b6"
+      },
+      {
+        "capture": "uscode_2024_8_1101_student_and_exchange_classes.txt",
+        "sha256": "59b55a8fdaa6d182a45c9e97e3a13b5c8be0f22bdb98604facfeeef9be11ee21",
+        "authority": "8 U.S.C. 1101(a)(15), United States Code 2024 edition, text and notes",
+        "location": "1981 amendment note, subsec. (a)(15)(M)",
+        "quote": "Subsec. (a)(15)(M). Pub. L. 97\u2013116, \u00a72(a)(2), added subpar. (M)."
+      },
+      {
+        "capture": "uscode_2024_8_1101_student_and_exchange_classes.txt",
+        "sha256": "59b55a8fdaa6d182a45c9e97e3a13b5c8be0f22bdb98604facfeeef9be11ee21",
+        "authority": "8 U.S.C. 1101(a)(15), United States Code 2024 edition, text and notes",
+        "location": "1981 amendment note, subsec. (a)(15)(F)",
+        "quote": "for \"institution of learning or other recognized place of study\""
+      },
+      {
+        "capture": "uscode_2024_8_1101_student_and_exchange_classes.txt",
+        "sha256": "59b55a8fdaa6d182a45c9e97e3a13b5c8be0f22bdb98604facfeeef9be11ee21",
+        "authority": "8 U.S.C. 1101(a)(15), United States Code 2024 edition, text and notes",
+        "location": "Effective Date of 1981 Amendment note, Pub. L. 97-116 s. 21(b)(1)",
+        "quote": "The amendments made by section 2(a) [amending this section] shall apply on and after the first day of the sixth month beginning after the date of the enactment of this Act [Dec. 29, 1981]."
       }
     ],
     "trigger_facts": [
@@ -9117,7 +9367,7 @@
     ],
     "consequence": "covered",
     "identification_class": "awaiting_ce2",
-    "description": "Before 1987, 42 U.S.C. 410(a)(19) excluded service by F and J students only. Pub. L. 100-647 section 1001(d)(2)(E) later substituted \"(F), (J), or (M)\", and under each reading of its effective date it reaches no service before taxable years beginning after December 31, 1986, the earliest of which begins January 1, 1987. M-1 service in this window is therefore not excluded by 410(a)(19).",
+    "description": "Before 1987, 42 U.S.C. 410(a)(19) excluded service by F and J students only. Pub. L. 100-647 section 1001(d)(2)(E) later substituted \"(F), (J), or (M)\", and under each reading of its effective date it reaches no service before taxable years beginning after December 31, 1986, the earliest of which begins January 1, 1987. Class M exists only from June 1, 1982 (Pub. L. 97-116 sections 2(a)(2) and 21(b)(1)), and from that day to the end of this window its service is not excluded by 410(a)(19). Vocational students admitted before it were in class F, which nonresident_alien_service decides.",
     "parameters": {
       "code_edition_evidence": [
         {
@@ -9247,6 +9497,13 @@
         "location": "section 1019(a), general effective-date rule for title I",
         "quote": "any amendment made by this title shall take effect as if included in the provision of the Reform Act to which such amendment relates",
         "sha256": "87fa18733770e9852c7f2cd600d38c6bdd9b158e6e9287a75f0f85fb7ab4d7b6"
+      },
+      {
+        "capture": "uscode_2024_8_1101_student_and_exchange_classes.txt",
+        "sha256": "59b55a8fdaa6d182a45c9e97e3a13b5c8be0f22bdb98604facfeeef9be11ee21",
+        "authority": "8 U.S.C. 1101(a)(15), United States Code 2024 edition, text and notes",
+        "location": "1981 amendment note, subsec. (a)(15)(M)",
+        "quote": "Subsec. (a)(15)(M). Pub. L. 97\u2013116, \u00a72(a)(2), added subpar. (M)."
       }
     ],
     "trigger_facts": [
@@ -9377,7 +9634,7 @@
         "description": "Only authorized M-1 service for the admission purpose divides the readings; other service, M-2 service included, is not excluded under either (POMS RS 01901.740 C).",
         "when": {
           "nonresident_alien_status": "nonresident alien",
-          "visa_status": "M-1 nonimmigrant temporarily present in the United States",
+          "visa_status": "nonimmigrant temporarily present in the United States under 8 U.S.C. 1101(a)(15)(M)(i) as the student",
           "statutory_student_service": "authorized service performed to carry out the purpose of the M admission"
         },
         "open_reason": "VOCATIONAL_M_CLASS_START_UNSETTLED: Pub. L. 100-647 section 1019(a) makes section 1001(d)(2)(E), which adds M-class students to 410(a)(19), take effect as if included in Tax Reform Act of 1986 section 123, the provision section 1001(d) names. That Act's section 151(d) provides that the section 123 amendments \"shall apply to taxable years beginning after December 31, 1986, but only in the case of scholarships and fellowships granted after August 16, 1986\". No capture settles how that limit applies to service pay, so M-1 service from 1987 through 1988 refuses.",
@@ -9449,6 +9706,20 @@
         "location": "section 1019(a), general effective-date rule for title I",
         "quote": "any amendment made by this title shall take effect as if included in the provision of the Reform Act to which such amendment relates",
         "sha256": "87fa18733770e9852c7f2cd600d38c6bdd9b158e6e9287a75f0f85fb7ab4d7b6"
+      },
+      {
+        "capture": "uscode_2024_8_1101_student_and_exchange_classes.txt",
+        "sha256": "59b55a8fdaa6d182a45c9e97e3a13b5c8be0f22bdb98604facfeeef9be11ee21",
+        "authority": "8 U.S.C. 1101(a)(15), United States Code 2024 edition, text and notes",
+        "location": "1981 amendment note, subsec. (a)(15)(M)",
+        "quote": "Subsec. (a)(15)(M). Pub. L. 97\u2013116, \u00a72(a)(2), added subpar. (M)."
+      },
+      {
+        "capture": "uscode_2024_8_1101_student_and_exchange_classes.txt",
+        "sha256": "59b55a8fdaa6d182a45c9e97e3a13b5c8be0f22bdb98604facfeeef9be11ee21",
+        "authority": "8 U.S.C. 1101(a)(15), United States Code 2024 edition, text and notes",
+        "location": "2002 amendment note, subsec. (a)(15)(M)",
+        "quote": "Subsec. (a)(15)(M)(ii), (iii). Pub. L. 107\u2013274, \u00a72(b), added cls. (ii) and (iii)"
       }
     ],
     "trigger_facts": [
@@ -9463,7 +9734,8 @@
     "description": "From the adding act's enactment on November 10, 1988, which both readings agree on, section 410(a)(19) excludes services by a nonresident alien temporarily present in M status only when the services carry out the purpose for which the individual was admitted.",
     "parameters": {
       "visa_classes": [
-        "M-1"
+        "M-1",
+        "M-3"
       ],
       "requires_admission_purpose_service": true,
       "requires_nonresident_alien_status": true,
@@ -9617,11 +9889,11 @@
         "precedence": 1,
         "when": {
           "nonresident_alien_status": "nonresident alien",
-          "visa_status": "M-1 nonimmigrant temporarily present in the United States",
+          "visa_status": "nonimmigrant temporarily present in the United States under 8 U.S.C. 1101(a)(15)(M)(i) as the student, or from 2002-11-02 under (M)(iii) as the student",
           "statutory_student_service": "authorized service performed to carry out the purpose of the M admission"
         },
         "consequence": "noncovered",
-        "description": "42 U.S.C. 410(a)(19); POMS RS 01901.740 C.1.b."
+        "description": "42 U.S.C. 410(a)(19) names subparagraph (M) whole; Pub. L. 107-274 section 2(b) added border commuters as (M)(iii) on 2 November 2002. POMS RS 01901.740 C.1.b; 20 CFR 404.1036(a)(2)."
       }
     ],
     "open_alternatives": [],

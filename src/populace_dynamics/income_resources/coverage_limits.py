@@ -19,39 +19,63 @@ A, so:
   and no period reaches a limit of the kind "L or more". If A is exactly L
   or less, no period passes a limit of the kind "more than L", and every
   period keeps within a limit of the kind "L or less".
-* If every period fell short of "L or more", A would be below n times L. So
-  if A is at least n times L, at least one period reaches the limit and at
-  most n - 1 fall short, each by at least a cent. More than A - (n - 1)L is
-  then in periods that reach it. For "more than L", A has to be more than n
-  times L, and at least A - (n - 1)L is in periods that pass it.
+* The most that a period can hold and still fall short is b: L less a cent
+  for "L or more", and L itself for "more than L". If A is n times b or less,
+  every period can fall short, and no amount is sure. If A is more, at least
+  one period reaches the limit, and the other n - 1 hold at most (n - 1)b
+  that falls short. So at least A - (n - 1)b is in periods that reach it.
+  That is the best bound: n - 1 periods can hold exactly b.
 
 Neither statement uses the length of a period, so both hold for months as
 they do for quarters. The first also holds for trips. The second doesn't,
 because nothing records how many trips a year had. The number of periods is
-always the whole year's: the job's months say when work was done, and a
-limit can count pay by the period in which it was paid.
+the whole year's for a limit that counts pay by the period in which it was
+paid, because the job's months only say when work was done.
+
+An exempt employer's limit to 1977 goes by the quarter of the work: "Service
+performed in any calendar quarter ... if the remuneration for such service is
+less than $50" (64 Stat. 497), and 26 CFR 31.3121(b)(10)-1(a) says that it
+isn't the quarter of payment. For that limit n is the number of quarters that
+``job_months`` touches, or 4 if the months aren't recorded. The work of one
+quarter then has all of A, and the amount settles the limit.
 
 **Cash tips.** 409(a)(10)(B) leaves out a month's cash tips "unless the
-amount of such cash tips is $20 or more", so n is 12. With annual tips A:
+amount of such cash tips is $20 or more", so n is 12 and b is $19.99. With
+annual tips A:
 
 * If A is under $20, no month reaches the limit and no tips are wages.
-* If A is under $240, no amount is sure. Up to $239.88 every month can be a
-  cent short, and then no tips are wages. Between that and $240 some month
-  must reach the limit, and zero is only a cautious answer.
-* From $240, at least A - 11 x $20 is in months that reach the limit.
+* If A is $239.88 or less, no amount is sure. Every month can hold $19.99,
+  and then no tips are wages.
+* From $239.89, some month reaches the limit, and at least A - 11 x $19.99
+  is in months that do. At $239.89 that is $20.
 
-Payments to domestic workers
-----------------------------
+Whose pay and which work a limit counts
+--------------------------------------
+
+Most of the paragraphs read "remuneration paid by an employer", or paid "by
+the organization" for an exempt one from 1978. Customers pay tips, so those
+limits say nothing about them, and 409(a)(10) alone does. Two limits name no
+payer and count tips: an exempt employer's to 1977 ("the remuneration for
+such service") and the one for election work. ``counts_the_pay`` says
+whether a limit's words reach a component's pay.
+
+Some limits count the pay for one kind of work. A recorded fact holds for
+all the work, so all the pay is for a kind that is recorded. If a job is
+recorded as mixed and the kind isn't, the amount can pay for other work too.
+The total can then show that the pay for that kind is under the limit, and
+never that it reaches it.
+
+409(g) counts the pay of an electing order's member as at least $100 for
+each month. That reaches an exempt employer's limit in every quarter or year
+with work, whatever amount is recorded.
+
+Pay for domestic work
+---------------------
 
 409(c) lets each cash payment for domestic work be "computed to the nearest
-dollar", and the limit then reads the computed amounts. It leaves the terms
-to regulations, and POMS RS 01402.215 says that "Some employers elect to
-round". The record holds neither the election nor the payments. So the limit
-is compared with every total that ``nearest_dollar_range`` allows, computed
-or not, and is settled only if they all agree. That range takes at most one
-payment a day. A quarter's pay can fall short of the limit after computing
-and still hold up to 49 cents a day more, so the sure amount counts each
-short quarter at the limit plus that margin.
+dollar", and the limit then reads the computed amounts. The recorded amount
+is the pay after any such rounding (``coverage_facts``), so it's compared
+like any other, and the sure amount is part of that amount.
 
 Invariants (property tests in ``tests/income_resources``):
 
@@ -60,9 +84,11 @@ Invariants (property tests in ``tests/income_resources``):
 * ``covered_in_any_case_cents`` is never more than the pay that reaches the
   limit under any split. It's zero unless the answer is ``NOT_SETTLED``, and
   always less than the pay.
-* Without ``single_employer`` recorded as True, no pay limit is settled.
+* Unless ``all_counted_pay_of_one_employer`` is recorded as True, no pay
+  limit is settled.
 * A limit on cash pay is settled only if it has the same answer for every
-  amount of cash that the recorded form of pay allows.
+  amount of cash that the recorded form of pay allows, and in a mixed job
+  for every part of the amount that its kind of work can bring.
 * An amount, a comparison, a scope or a year is never assumed: each comes
   from the threshold record. A record whose scope isn't one employer's pay
   to one worker is refused, and so is one not reviewed here.
@@ -78,8 +104,19 @@ from types import MappingProxyType
 from typing import Any
 
 from populace_dynamics.income_resources.coverage_conditions import (
+    CASUAL_WORK,
+    DOMESTIC_WORK,
+    FARM_WORK,
+    HOME_WORKERS_WORK,
+    PAY_COUNTED_UNDER_409G,
+    Condition,
+    CountedPay,
+    FactIs,
+    counted_range,
     days_in_year,
-    nearest_dollar_range,
+    evaluate,
+    paid_by_the_employer,
+    pays_for_other_work_too,
 )
 from populace_dynamics.income_resources.coverage_facts import (
     UNKNOWN,
@@ -126,42 +163,66 @@ class LimitComparison(str, Enum):
         return amount <= limit
 
 
-class CountedPay(str, Enum):
-    """Which of an employer's pay a limit counts."""
+@dataclass(frozen=True, kw_only=True)
+class _Words:
+    """What a limit's paragraph counts.
 
-    #: All of it, in any medium.
-    ALL = "all"
-    #: Cash alone.
-    CASH = "cash"
-    #: Cash, and farm transfers that are economically cash payments.
-    CASH_OR_EQUIVALENT = "cash_or_equivalent"
-    #: Cash paid on top of a share of the catch. No fact gives its amount.
-    EXTRA_CASH = "extra_cash"
+    ``by_the_employer`` says that it names the employer as the payer.
+    ``work`` is the kind of work that it's about, or None for any work.
+    ``under_409g`` says that 409(g) can set the least that it counts.
+    ``by_the_work`` says that it counts pay by the quarter of the work, and
+    not by the period of payment.
+    """
+
+    counted: CountedPay
+    by_the_employer: bool = False
+    work: Condition | None = None
+    under_409g: bool = False
+    by_the_work: bool = False
 
 
-# The records' ``eligible_concept`` states in words what each one counts.
-_COUNTED: Mapping[str, CountedPay] = MappingProxyType(
+_ELECTION_WORK = FactIs("election_work", (True,))
+
+# The records' ``eligible_concept`` states in words what each one counts. The
+# amendments of 1977 changed "quarter" to "year" and $50 to $100, so a limit's
+# other words are the same on both sides of 1978, except an exempt employer's.
+_COUNTED: Mapping[str, _Words] = MappingProxyType(
     {
-        "agricultural_employee_cash": CountedPay.CASH_OR_EQUIVALENT,
-        "cash_tips_monthly": CountedPay.CASH,
-        "casual_cash_annual": CountedPay.CASH,
-        "casual_cash_quarterly": CountedPay.CASH,
-        "church_employee_minimum_historical": CountedPay.ALL,
-        "domestic_cash_annual": CountedPay.CASH,
-        "domestic_cash_quarterly": CountedPay.CASH,
-        "election_remuneration_annual": CountedPay.ALL,
-        "election_remuneration_quarterly": CountedPay.ALL,
-        "fishing_additional_cash_per_trip": CountedPay.EXTRA_CASH,
-        "homeworker_cash_annual": CountedPay.CASH,
-        "homeworker_cash_quarterly": CountedPay.CASH,
-        "nonprofit_remuneration_quarter": CountedPay.ALL,
-        "nonprofit_remuneration_year": CountedPay.ALL,
+        "agricultural_employee_cash": _Words(
+            counted=CountedPay.CASH_OR_EQUIVALENT,
+            by_the_employer=True,
+            work=FARM_WORK,
+        ),
+        "cash_tips_monthly": _Words(counted=CountedPay.CASH),
+        **{
+            f"{name}_cash_{period}": _Words(
+                counted=CountedPay.CASH, by_the_employer=True, work=work
+            )
+            for name, work in (
+                ("casual", CASUAL_WORK),
+                ("domestic", DOMESTIC_WORK),
+                ("homeworker", HOME_WORKERS_WORK),
+            )
+            for period in ("annual", "quarterly")
+        },
+        "church_employee_minimum_historical": _Words(counted=CountedPay.ALL),
+        **{
+            f"election_remuneration_{period}": _Words(
+                counted=CountedPay.ALL, work=_ELECTION_WORK
+            )
+            for period in ("annual", "quarterly")
+        },
+        "fishing_additional_cash_per_trip": _Words(
+            counted=CountedPay.EXTRA_CASH
+        ),
+        "nonprofit_remuneration_quarter": _Words(
+            counted=CountedPay.ALL, under_409g=True, by_the_work=True
+        ),
+        "nonprofit_remuneration_year": _Words(
+            counted=CountedPay.ALL, by_the_employer=True, under_409g=True
+        ),
     }
 )
-
-#: The limits of 409(a)(6)(B), whose payments 409(c) lets an employer compute
-#: to the nearest dollar.
-_ROUNDED = frozenset({"domestic_cash_annual", "domestic_cash_quarterly"})
 
 #: Thresholds on something other than the worker's pay, each with the fact
 #: that records it and the unit and scope that the fact has.
@@ -204,7 +265,14 @@ def _cents(threshold_id: str, dollars: Fraction) -> int:
 
 @dataclass(frozen=True, kw_only=True)
 class PayLimit:
-    """One threshold on one employer's pay to one worker, for one year."""
+    """One threshold on one employer's pay to one worker, for one year.
+
+    ``by_the_employer`` says that the limit counts only what the employer
+    pays, and ``work`` for which kind of work, or None for any.
+    ``under_409g`` says that 409(g) can set the least that it counts.
+    ``by_the_work`` says that it counts pay by the quarter of the work, and
+    not by the period of payment.
+    """
 
     threshold_id: str
     income_year: int
@@ -212,6 +280,10 @@ class PayLimit:
     comparison: LimitComparison
     limit_cents: int
     counted: CountedPay
+    by_the_employer: bool = False
+    work: Condition | None = None
+    under_409g: bool = False
+    by_the_work: bool = False
 
     def __post_init__(self) -> None:
         check_income_year(self.income_year)
@@ -222,8 +294,11 @@ class PayLimit:
         ):
             if type(getattr(self, name)) is not kind:
                 raise PayLimitError(f"{name} must be a {kind.__name__}")
-        if type(self.limit_cents) is not int or self.limit_cents <= 0:
-            raise PayLimitError("a limit must be a positive number of cents")
+        # Any pay at all reaches a limit of a cent, so it limits nothing.
+        if type(self.limit_cents) is not int or self.limit_cents <= 1:
+            raise PayLimitError("a limit must be more than one cent")
+        if self.by_the_work and self.period is not LimitPeriod.QUARTER:
+            raise PayLimitError("only a quarter's work is counted by itself")
 
     @property
     def periods(self) -> int | None:
@@ -235,21 +310,6 @@ class PayLimit:
             LimitPeriod.DAY: days_in_year(self.income_year),
             LimitPeriod.TRIP: None,
         }[self.period]
-
-    @property
-    def rounded_days(self) -> int | None:
-        """The days of a period on which a rounded payment can fall.
-
-        It's None for a limit that 409(c) doesn't reach.
-        """
-        if self.threshold_id not in _ROUNDED:
-            return None
-        return {
-            LimitPeriod.YEAR: days_in_year(self.income_year),
-            LimitPeriod.QUARTER: 92,
-            LimitPeriod.MONTH: 31,
-            LimitPeriod.DAY: 1,
-        }.get(self.period)
 
 
 def pay_limit(
@@ -276,6 +336,7 @@ def pay_limit(
         raise PayLimitError(
             f"{threshold_id}: nobody has reviewed which pay it counts"
         )
+    words = _COUNTED[threshold_id]
     return PayLimit(
         threshold_id=threshold_id,
         income_year=income_year,
@@ -284,7 +345,11 @@ def pay_limit(
         limit_cents=_cents(
             threshold_id, registry.threshold(threshold_id, income_year)
         ),
-        counted=_COUNTED[threshold_id],
+        counted=words.counted,
+        by_the_employer=words.by_the_employer,
+        work=words.work,
+        under_409g=words.under_409g,
+        by_the_work=words.by_the_work,
     )
 
 
@@ -302,14 +367,12 @@ class PayLimitFinding:
 
     ``code`` is ``PAY_LIMIT_MET`` for ``EVERY_PERIOD``, ``PAY_LIMIT_NOT_MET``
     for ``NO_PERIOD`` and an unresolved reason otherwise;
-    ``QUARTERLY_PAY_UNKNOWN`` serves for months and trips too, and
-    ``PAY_ROUNDING_UNKNOWN`` says that only the rounding of payments is in
-    doubt. Whether a met
+    ``QUARTERLY_PAY_UNKNOWN`` serves for months and trips too. Whether a met
     limit means coverage is the rule's to say: for ``at_most`` it doesn't.
 
-    ``covered_in_any_case_cents`` is annual pay less the limit for every
-    period but one, plus the margin for rounding where 409(c) applies. That much passes this limit whatever each period's pay
-    was. It's covered only if nothing but this limit keeps the pay open.
+    ``covered_in_any_case_cents`` is the least pay that passes this limit
+    however the year's pay was divided over the periods. It's covered only if
+    nothing but this limit keeps the pay open.
     """
 
     limit: PayLimit
@@ -337,17 +400,37 @@ def _finding(
     )
 
 
-def compare_annual_pay(limit: PayLimit, pay_cents: int) -> PayLimitFinding:
+def periods_with_pay(
+    limit: PayLimit, component: EarningsComponent
+) -> int | None:
+    """Over how many periods the component's pay can be divided.
+
+    It's all the periods of the year, except for a limit that goes by the
+    quarter of the work: there it's the quarters of the job's months.
+    """
+    months = component.job_months
+    if not limit.by_the_work or months is UNKNOWN:
+        return limit.periods
+    return len({(month - 1) // 3 for month in months})
+
+
+def compare_annual_pay(
+    limit: PayLimit, pay_cents: int, periods: int | None = None
+) -> PayLimitFinding:
     """Compare a year's counted pay from one employer with a limit.
 
-    The caller vouches that one employer paid it all and that the limit
-    counts all of it. ``pay_limit_finding`` checks both for a component.
+    ``periods`` says over how many periods the pay can be divided, if fewer
+    than the year has. The caller vouches for it, and that the pay is all of
+    one employer's pay that the limit counts. ``pay_limit_finding`` checks
+    both for a component.
     """
     if type(pay_cents) is not int or pay_cents < 0:
         raise PayLimitError("pay must be a nonnegative number of cents")
-    if limit.rounded_days is not None:
-        return _compare_rounded(limit, pay_cents, limit.rounded_days)
     n, cents = limit.periods, limit.limit_cents
+    if periods is not None:
+        if type(periods) is not int or not 1 <= periods <= (n or periods):
+            raise PayLimitError("give a number of the year's periods")
+        n = periods
     holds = limit.comparison.holds(pay_cents, cents)
     if n == 1:
         return _finding(
@@ -361,57 +444,42 @@ def compare_annual_pay(limit: PayLimit, pay_cents: int) -> PayLimitFinding:
         )
     if not holds:
         return _finding(limit, LimitAnswer.NO_PERIOD)
+    # The most that a period can hold and still fall short.
+    short = cents
+    if limit.comparison is LimitComparison.AT_LEAST:
+        short = cents - 1
     sure = 0
-    if n is not None and limit.comparison.holds(pay_cents, n * cents):
-        sure = pay_cents - (n - 1) * cents
-    return _finding(limit, LimitAnswer.NOT_SETTLED, sure_cents=sure)
-
-
-def _compare_rounded(
-    limit: PayLimit, pay_cents: int, days: int
-) -> PayLimitFinding:
-    """Compare pay whose payments may be computed to the nearest dollar."""
-    n, cents = limit.periods, limit.limit_cents
-    least, most = nearest_dollar_range(pay_cents, days)
-    if not limit.comparison.holds(most, cents):
-        return _finding(limit, LimitAnswer.NO_PERIOD)
-    if n == 1 and limit.comparison.holds(least, cents):
-        return _finding(limit, LimitAnswer.EVERY_PERIOD)
-    if n == 1 or not limit.comparison.holds(pay_cents, cents):
-        return _finding(
-            limit, LimitAnswer.NOT_SETTLED, ReasonCode.PAY_ROUNDING_UNKNOWN
-        )
-    # A period that falls short holds less than this.
-    short = cents + 49 * days
-    sure = 0
-    if limit.comparison.holds(pay_cents, n * short):
+    if n is not None and pay_cents > n * short:
         sure = pay_cents - (n - 1) * short
     return _finding(limit, LimitAnswer.NOT_SETTLED, sure_cents=sure)
 
 
-def _counted_range(
-    limit: PayLimit, component: EarningsComponent
-) -> tuple[int, int]:
-    """The least and the most of the amount that the limit can count."""
-    amount = component.amount_cents
-    if limit.counted is CountedPay.ALL:
-        return amount, amount
-    form = component.fact("pay_form")
-    if form == "noncash":
-        return 0, 0
-    all_counts = form == "cash" and limit.counted is not CountedPay.EXTRA_CASH
-    if (
-        form == "cash_equivalent_transfer"
-        and limit.counted is CountedPay.CASH_OR_EQUIVALENT
-    ):
-        all_counts = True
-    return (amount if all_counts else 0), amount
+def counts_the_pay(limit: PayLimit, component: EarningsComponent) -> Truth:
+    """Whether the limit's words reach the component's pay.
+
+    They don't reach tips if they name the employer as the payer.
+    """
+    if not limit.by_the_employer:
+        return Truth.TRUE
+    return paid_by_the_employer(component)
+
+
+def met_under_409g(limit: PayLimit, component: EarningsComponent) -> Truth:
+    """Whether 409(g) alone makes the pay reach the limit in every period."""
+    if not limit.under_409g:
+        return Truth.FALSE
+    return evaluate(PAY_COUNTED_UNDER_409G, component)
 
 
 def pay_limit_finding(
     limit: PayLimit, component: EarningsComponent
 ) -> PayLimitFinding:
     """What a wage component's amount shows about a limit.
+
+    It reads the amount as pay that the limit's words reach and that 409(g)
+    doesn't raise; ``counts_the_pay`` and ``met_under_409g`` answer for
+    those. In a job recorded as mixed, ``MIXED_WORK`` is the code if the
+    answer turns on how much of the amount pays for the limit's kind of work.
 
     A missing fact is never an error: the finding is then ``NOT_SETTLED``
     with the reason. A limit for another year, and a self-employment
@@ -424,29 +492,30 @@ def pay_limit_finding(
         )
     if component.remuneration_type is not RemunerationType.WAGE:
         raise PayLimitError("a pay limit applies to wages")
-    if component.single_employer is not True:
+    if component.all_counted_pay_of_one_employer is not True:
         return _finding(
             limit,
             LimitAnswer.NOT_SETTLED,
-            ReasonCode.EMPLOYER_COUNT_UNKNOWN,
+            ReasonCode.EMPLOYER_PAY_INCOMPLETE,
         )
-    least, most = _counted_range(limit, component)
+    least, most = counted_range(limit.counted, component, limit.work)
+    n = periods_with_pay(limit, component)
     if least == most:
-        return compare_annual_pay(limit, most)
+        return compare_annual_pay(limit, most, n)
     # The comparison is monotone in the pay, so if both ends have one
     # answer, every amount between them has it too.
-    ends = [compare_annual_pay(limit, pay) for pay in (least, most)]
+    ends = [compare_annual_pay(limit, pay, n) for pay in (least, most)]
     if ends[0].answer is ends[1].answer:
         return ends[1]
-    return _finding(
-        limit,
-        LimitAnswer.NOT_SETTLED,
-        (
-            ReasonCode.QUARTERLY_PAY_UNKNOWN
-            if limit.counted is CountedPay.EXTRA_CASH
-            else ReasonCode.FACT_MISSING
-        ),
-    )
+    if limit.work is not None and pays_for_other_work_too(
+        limit.work, component
+    ):
+        code = ReasonCode.MIXED_WORK
+    elif limit.counted is CountedPay.EXTRA_CASH:
+        code = ReasonCode.QUARTERLY_PAY_UNKNOWN
+    else:
+        code = ReasonCode.FACT_MISSING
+    return _finding(limit, LimitAnswer.NOT_SETTLED, code)
 
 
 def recorded_fact_meets(

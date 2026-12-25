@@ -1,0 +1,29 @@
+<?xml version="1.0"?>
+<?xml-stylesheet type="text/xsl" href="cfr.xsl"?>
+<CFRGRANULE xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="CFRMergedXML.xsd">
+  <FDSYS>
+    <CFRTITLE>20</CFRTITLE>
+    <CFRTITLETEXT>Employees' Benefits</CFRTITLETEXT>
+    <VOL>2</VOL>
+    <DATE>1998-04-01</DATE>
+    <ORIGINALDATE>1998-04-01</ORIGINALDATE>
+    <COVERONLY>false</COVERONLY>
+    <TITLE>Work for religious, charitable, educational, or certain other organizations exempt from income tax.</TITLE>
+    <GRANULENUM>404.1025</GRANULENUM>
+    <HEADING>Section 404.1025</HEADING>
+    <ANCESTORS>
+      <PARENT HEADING="" SEQ="4"/>
+      <PARENT HEADING="" SEQ="3"/>
+      <PARENT HEADING="PART 404" SEQ="2">FEDERAL OLD-AGE, SURVIVORS AND DISABILITY INSURANCE (1950- )</PARENT>
+      <PARENT HEADING="Subpart K" SEQ="1">Employment, Wages, Self-Employment, and Self-Employment Income</PARENT>
+      <PARENT HEADING="" SEQ="0">Work Excluded from Employment</PARENT>
+    </ANCESTORS>
+  </FDSYS>
+  <SECTION>
+    <SECTNO>§ 404.1025</SECTNO>
+    <SUBJECT>Work for religious, charitable, educational, or certain other organizations exempt from income tax.</SUBJECT>
+    <P>(a) <E T="03">After 1983.</E> Work done after 1983 by an employee in the employ of a religious, charitable, educational, or other organization described in section 501(c)(3) of the Code which is exempt from income tax under section 501(a) of the Code is covered as employment unless the work is for a church or church-controlled organization that has elected to have services performed by its employees excluded (see § 404.1026). (See § 404.1059(b) for special wage rule.)</P>
+    <P>(b) <E T="03">Before 1984.</E> Work described in paragraph (a) of this section which was done before 1984 is excluded from employment. However, the exclusion does not apply to work done during the period for which a form SS-15, Certificate Waiving Exemption From Taxes Under the Federal Insurance Contributions Act, was filed (or was deemed to have been filed) with the Internal Revenue Service.</P>
+    <CITA>[50 FR 36573, Sept. 9, 1985]</CITA>
+  </SECTION>
+</CFRGRANULE>

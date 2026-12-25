@@ -69,7 +69,7 @@ def _component(**changes):
         "income_year": 1975,
         "remuneration_type": "wage",
         "amount_cents": 1_111_11,
-        "single_employer": True,
+        "all_counted_pay_of_one_employer": True,
         "job_months": UNKNOWN,
         "facts": dict(CELL),
         **changes,

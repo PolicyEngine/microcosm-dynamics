@@ -1,0 +1,105 @@
+[100 Stat. 2914-2915, Public Law 99-514, sections 1881 and 1882(a)-(b)]
+SEC. 1881. EFFECTIVE DATE.
+
+Except as otherwise provided in this subtitle, any amendment
+made by this subtitle shall take effect as if included in the provision
+of the Tax Reform Act of 1984 to which such amendment relates.
+
+Subtitle B—Related to Other Programs Affected
+by the Deficit Reduction Act of 1984
+CHAPTER 1—AMENDMENTS RELATED TO
+SOCIAL SECURITY ACT PROGRAMS
+SEC. 1882. AMENDMENTS RELATED TO COVERAGE OF CHURCH EMPLOYEES (SECTION 2603 OF THE DEFICIT REDUCTION ACT).
+(a) CLARIFICATION OF EXCEPTION FOR MEMBERS OF CERTAIN R E U -
+
+Gious FAITHS.—Subsection (g) of section 1402 of the Internal Revenue Code of 1954 (relating to members of certain religious faiths) is
+amended by adding at the end thereof the following new paragraph:
+"(5) SUBSECTION NOT TO APPLY TO CERTAIN CHURCH EMPLOY-
+
+EES.—This subsection shall not apply with respect to services
+which are described in subparagraph (B) of section 31210bX8)
+(and are not described in subparagraph (A) of such section)."
+(b) TREATMENT OF INCOME OF CERTAIN CHURCH, ETC.,
+EMPLOYEES.—
+(1) AMENDMENTS OF INTERNAL REVENUE CODE OF 1954.—
+
+(A) I N GENERAL.—Section 1402 of such Code (relating to
+definitions for purposes of the tax on self-employment
+income) is amended by adding at the end thereof the following new subsection:
+"(j) SPECIAL RULES FOR CERTAIN CHURCH EMPLOYEE INCOME.—
+"(1) COMPUTATION OF NET EARNINGS.—In applying subsection
+
+(a)"(A) church employee income shall not be reduced by any
+deduction;
+"(B) church employee income and deductions attributable
+to such income shall not be taken into account in determining the amount of other net earnings from self-employment.
+"(2) COMPUTATION OF SELF-EMPLOYMENT INCOME.—
+"(A) SEPARATE APPUCATION OF SUBSECTION (bX2).—Para-
+
+graph (2) of subsection (b) shall be applied separately—
+"(i) to church employee income, and
+"(ii) to other net earnings from self-employment.
+"(B) $100 FLOOR.—In applying paragraph (2) of subsection
+(b) to church employee income, '$100' shall be substituted
+for '$400'.
+"(3) COORDINATION WITH SUBSECTION (axi 2).—Paragraph (1)
+
+shall not apply to any amount allowable as a deduction under
+subsection (aX12), and paragraph (1) shall be applied before
+determining the amount so allowable.
+"(4) CHURCH EMPLOYEE INCOME DEFINED.—For purposes of this
+section, the term 'church employee income' means gross income
+
+PUBLIC LAW 99-514—OCT. 22, 1986
+
+100 STAT. 2915
+
+for services which are described in section 3121(bX8XB) (and are
+not described in section 3121(bX8XA))."
+(B) TECHNICAL AND CONFORMING AMENDMENTS.—
+
+(i) NET EARNINGS.—Paragraph (14) of section 1402(a)
+of such Code (defining net earnings from self-employment) is amended to read as follows:
+"(14) in the case of church employee income, the special rules
+of subsection (jXD shall apply."
+(ii) SELF-EMPLOYMENT INCOME.—Subsection (b) of section 1402 of such Code is amended by adding at the end
+thereof the following new sentence: "In the case of
+church employee income, the special rules of subsection
+(jX2) shall apply for purposes of paragraph (2)."
+(iii) CONFORMING AMENDMENT.—The second sentence
+
+of section 1402(b) of such Code is amended by striking
+out "clause (1)" and inserting in lieu thereof "paragraph (1)".
+(2) AMENDMENTS OF SOCIAL SECURITY ACT.—
+
+(A) IN GENERAL.—Section 211 of the Social Security Act is
+amended by adding at the end thereof the following new
+subsection:
+"(iXD In appljring subsection (a)—
+"(A) church employee income shall not be reduced by any
+deduction;
+"(B) church employee income and deductions attributable to
+such income shall not be taken into account in determining the
+amount of other net earnings from self-employment.
+"(2XA) Subsection (bX2) shall be applied separately—
+"(i) to church employee income, and
+"(ii) to other net earnings from self-employment.
+"(B) In appl3dng subsection (bX2) to church employee income,
+'$100' shall be substituted for '$400'.
+"(3) Paragraph (1) shall not apply to any amount allowable as a
+deduction under subsection (aXll), and paragraph (1) shall be applied before determining the amount so allowable.
+"(4) For purposes of this section, the term 'church employee
+income' means gross income for services which are described in
+section 210(aX8XB) (and are not described in section 210(aX8XA))."
+(B) TECHNICAL AND CONFORMING AMENDMENTS.—
+
+(i) NET EARNINGS.—Section 211(aX13) of such Act is
+amended to read as follows:
+"(13) In the case of church employee income, the special rules
+of subsection (iXD shall apply."
+(ii) SELF-EMPLOYMENT INCOME.—Section 211(b) of such
+Act is amended by adding at the end thereof the following new sentence: "In the case of church employee
+income, the special rules of subsection (iX2) shall apply
+for purposes of paragraph (2)."
+(3) EFFECTIVE DATE.—The amendments made by this subsection shall apply to remuneration paid or derived in taxable
+years beginning after December 31,1985.

@@ -15,21 +15,23 @@ from hypothesis import strategies as st
 from populace_dynamics.income_resources import coverage_conditions
 from populace_dynamics.income_resources.coverage_conditions import (
     CONDITIONS,
+    EMPLOYEE,
     MAPPED_FAMILIES,
+    NOT_AN_EMPLOYEE_UNDER_3508,
     UNMAPPED_FAMILIES,
     AnyOf,
     ConditionMappingError,
+    CountedPay,
     Every,
     FactIs,
-    FarmPayrollBelow,
     Not,
-    QuarterPayBelow,
     ServedBefore,
     YearPayFromEmployer,
     Younger,
     case_truths,
     check_conditions,
     condition,
+    counted_range,
     evaluate,
     family_entry,
     reachable_outcomes,
@@ -45,6 +47,11 @@ from populace_dynamics.income_resources.coverage_facts import (
     FactKind,
     ServiceSpan,
     Truth,
+)
+from populace_dynamics.income_resources.coverage_limits import (
+    LimitAnswer,
+    pay_limit,
+    pay_limit_finding,
 )
 from populace_dynamics.income_resources.coverage_rules import load_registry
 
@@ -67,6 +74,7 @@ ORDINARY = {
     "agricultural_share_arrangement": False,
     "american_employer": True,
     "canada_ministry_certificate": False,
+    "cash_equivalent_transfer_date": "no_such_transfer",
     "citizenship": "us_citizen",
     "civil_service_system_required": False,
     "college_club_service": "none",
@@ -81,7 +89,7 @@ ORDINARY = {
     "earlier_official_service": False,
     "electing_church_service": "none",
     "election_work": False,
-    "election_worker_agreement_term": "no_exclusion",
+    "election_worker_agreement_term": "none",
     "employee_status": "employee",
     "employer_exempt_status": "not_exempt",
     "employer_school_nexus": "none",
@@ -119,6 +127,7 @@ ORDINARY = {
     "public_office_functions": False,
     "public_retirement_system_participation": "not_qualified_member",
     "railroad_covered_employer": False,
+    "real_estate_agent_contract": False,
     "railroad_covered_service": False,
     "religious_order_service": "none",
     "sect_exemption_1402g": False,
@@ -151,7 +160,7 @@ def worker(year=2000, months=UNKNOWN, cents=5_000_00, single=True, **facts):
         income_year=year,
         remuneration_type="wage",
         amount_cents=cents,
-        single_employer=single,
+        all_counted_pay_of_one_employer=single,
         job_months=months,
         facts={**ORDINARY, **facts},
     )
@@ -173,9 +182,7 @@ def tried_values(tree, name):
             for edge in (
                 (node.age,)
                 if isinstance(node, Younger) and name == "age"
-                else (
-                    (node.cents,) if isinstance(node, FarmPayrollBelow) else ()
-                )
+                else ()
             )
         }
         return tuple(sorted({v for e in edges for v in (e - 1, e, e + 1)}))
@@ -186,7 +193,8 @@ def tried_values(tree, name):
         for value in (*node.values, *node.open_values)
     }
     others = [value for value in spec.domain() if value not in named]
-    if name == "pay_form":
+    if name == "pay_form" or not named:
+        # An amount's leaf reads it and names no value.
         return spec.domain()
     return (*(v for v in spec.domain() if v in named), *others[:1])
 
@@ -281,7 +289,7 @@ class TestMapping:
             family_entry("self_employment_units", worker())
 
     def test_facts_name_exactly_the_families_that_read_them(self):
-        """Two facts are read by the farm row's pay limits alone."""
+        """Some are read by the pay limits of a family's rows alone."""
         readers = {name: set() for name in FACTS}
         for rule_id, cases in CONDITIONS.items():
             for tree in cases.values():
@@ -295,6 +303,13 @@ class TestMapping:
             "farm_employer_payroll_cents",
         ):
             readers[name].add("agricultural_service")
+        for name in ("pay_form", "tip_income", "mixed_work_in_job"):
+            readers[name] |= {
+                "agricultural_service",
+                "casual_service",
+                "domestic_service",
+                "statutory_homeworker_service",
+            }
         assert readers == {
             name: set(spec.families) for name, spec in FACTS.items()
         }
@@ -408,7 +423,8 @@ class TestTruths:
 
         def decides():
             for year in years_of(rule):
-                for cents, picked, other in itertools.product(
+                for months, cents, picked, other in itertools.product(
+                    ((1,), (12,)),
                     (20_00, 60_00, 500_00, 5_000_00),
                     itertools.product(
                         *(tried_values(tree, name) for name in names)
@@ -418,7 +434,7 @@ class TestTruths:
                     made = worker(
                         year=year,
                         cents=cents,
-                        months=(1,) if year % 2 else (12,),
+                        months=months,
                         **dict(zip(names, picked, strict=True)),
                         **other,
                     )
@@ -446,6 +462,7 @@ class TestTruths:
             "legislative_ceased_coverage_after_1983",
             "legislative_lump_sum_after_1983",
             "legislative_not_retirement_covered_1983",
+            "share_treated_as_fica_received_in_1976_before_10_04",
         }
 
     @given(
@@ -468,7 +485,9 @@ class TestTruths:
         year = RULES[rule_id].effective_start.year
         full = worker(year=year, months=(3,), **picked)
         less = full.with_facts(dict.fromkeys(forgotten, UNKNOWN))
-        less = replace(less, job_months=UNKNOWN, single_employer=UNKNOWN)
+        less = replace(
+            less, job_months=UNKNOWN, all_counted_pay_of_one_employer=UNKNOWN
+        )
         answer = evaluate(tree, less)
         assert answer in (Truth.UNKNOWN, evaluate(tree, full))
 
@@ -596,12 +615,12 @@ EXAMPLES = (
         "no_effective_waiver",
     ),
     (
-        # The unpaid period ends before July 1977, so this contradicts itself.
+        # The value ends with June 1977, so this contradicts itself.
         "nonprofit_1978_1983",
         1980,
         {
             "employer_exempt_status": "section_501c3",
-            "nonprofit_coverage_waiver": "deemed_unpaid_period",
+            "nonprofit_coverage_waiver": "deemed_certificate_inapplicable",
         },
         ["no_effective_waiver", None],
     ),
@@ -845,13 +864,19 @@ MORE_EXAMPLES = (
     (
         "agricultural_service_1988",
         1990,
-        {"pay_form": "cash_equivalent_transfer"},
+        {
+            "pay_form": "cash_equivalent_transfer",
+            "cash_equivalent_transfer_date": "before_1995_08_07",
+        },
         "cash_equivalent_transfer_before_1995_08_07",
     ),
     (
         "agricultural_service_1988",
         2000,
-        {"pay_form": "cash_equivalent_transfer"},
+        {
+            "pay_form": "cash_equivalent_transfer",
+            "cash_equivalent_transfer_date": "from_1995_08_07",
+        },
         "cash_equivalent_transfer_from_1995_08_07",
     ),
     (
@@ -908,7 +933,7 @@ MORE_EXAMPLES = (
         "college_club_domestic_service_1968",
         2000,
         {
-            "college_club_service": "student_club",
+            "college_club_service": "local_club_or_chapter",
             "enrollment": "regularly_attending",
         },
         "enrolled_student_in_local_club",
@@ -916,7 +941,7 @@ MORE_EXAMPLES = (
     (
         "college_club_domestic_service_1968",
         2000,
-        {"college_club_service": "student_club"},
+        {"college_club_service": "local_club_or_chapter"},
         None,
     ),
     (
@@ -1086,10 +1111,31 @@ MORE_EXAMPLES = (
         "catch_share_payor_treated_as_fica",
     ),
     (
+        "fishing_crew_share_service_1989",
+        1990,
+        {"fishing_catch_share_arrangement": "meets_former_test_only"},
+        "catch_share_payor_treated_as_fica",
+    ),
+    (
+        "fishing_crew_share_service_1989",
+        1990,
+        {
+            "fishing_catch_share_arrangement": "meets_former_test_only",
+            "payor_treated_as_fica": False,
+        },
+        None,
+    ),
+    (
         "fishing_crew_share_service_1995",
         2000,
         {"fishing_catch_share_arrangement": "meets_current_test_only"},
         "qualifying_catch_share_arrangement",
+    ),
+    (
+        "fishing_crew_share_service_1995",
+        2000,
+        {"fishing_catch_share_arrangement": "meets_former_test_only"},
+        None,
     ),
     ("se_ordinary_employee_1968_2026", 2000, {}, None),
     (
@@ -1157,6 +1203,174 @@ MORE_EXAMPLES = (
 )
 
 
+_TRANSFERRED = {
+    "pay_form": "cash_equivalent_transfer",
+    "cash_equivalent_transfer_date": "from_1995_08_07",
+}
+
+
+class TestTheOneDefinitionOfFarmCash:
+    """The harvest case and the farm limit count the same pay."""
+
+    def test_they_agree_in_every_year_and_form(self):
+        tree = condition(
+            "agricultural_service_1988", "seasonal_hand_harvest_under_150"
+        )
+        (pay,) = (n for n in tree.walk() if type(n) is YearPayFromEmployer)
+        assert pay.counted is CountedPay.CASH_OR_EQUIVALENT
+        for year, form, made, cents in itertools.product(
+            (1988, 1994, 1995, 1996, 2020),
+            (*FACTS["pay_form"].domain(), UNKNOWN),
+            ("before_1995_08_07", "from_1995_08_07", UNKNOWN),
+            (149_99, 150_00),
+        ):
+            component = worker(
+                year=year,
+                cents=cents,
+                pay_form=form,
+                cash_equivalent_transfer_date=made,
+            )
+            limit = pay_limit(REGISTRY, "agricultural_employee_cash", year)
+            answer = pay_limit_finding(limit, component).answer
+            assert (
+                evaluate(pay, component)
+                is {
+                    LimitAnswer.EVERY_PERIOD: Truth.FALSE,
+                    LimitAnswer.NO_PERIOD: Truth.TRUE,
+                    LimitAnswer.NOT_SETTLED: Truth.UNKNOWN,
+                }[answer]
+            )
+
+    @pytest.mark.parametrize(
+        ("year", "made", "expected"),
+        [
+            (1994, UNKNOWN, (0, 0)),
+            (1995, "before_1995_08_07", (0, 0)),
+            (1995, "from_1995_08_07", (150_00, 150_00)),
+            (1995, UNKNOWN, (0, 150_00)),
+            (1996, UNKNOWN, (150_00, 150_00)),
+        ],
+    )
+    def test_what_a_transfer_adds_to_farm_cash(self, year, made, expected):
+        component = worker(
+            year=year,
+            cents=150_00,
+            pay_form="cash_equivalent_transfer",
+            cash_equivalent_transfer_date=made,
+        )
+        counted = CountedPay.CASH_OR_EQUIVALENT
+        assert counted_range(counted, component) == expected
+        # Whether another limit on cash would count it isn't settled.
+        assert counted_range(CountedPay.CASH, component) == (0, 150_00)
+
+    @pytest.mark.parametrize(
+        ("made", "expected"),
+        [
+            (
+                "before_1995_08_07",
+                "cash_equivalent_transfer_before_1995_08_07",
+            ),
+            ("from_1995_08_07", "cash_equivalent_transfer_from_1995_08_07"),
+            (
+                UNKNOWN,
+                [
+                    "cash_equivalent_transfer_before_1995_08_07",
+                    "cash_equivalent_transfer_from_1995_08_07",
+                    "genuine_noncash_with_dominion",
+                ],
+            ),
+        ],
+    )
+    def test_july_work_can_be_paid_by_a_september_transfer(
+        self, made, expected
+    ):
+        for months in ((7,), (9,)):
+            component = worker(
+                year=1995,
+                months=months,
+                agricultural_service="other_agricultural_labor",
+                pay_form="cash_equivalent_transfer",
+                cash_equivalent_transfer_date=made,
+            )
+            assert decided("agricultural_service_1988", component) == expected
+
+
+class TestSection3508:
+    """410(q): who isn't an employee whatever the status under 410(j)."""
+
+    @pytest.mark.parametrize(
+        ("contract", "facts", "first", "unsure"),
+        [
+            ("real_estate_agent_contract", {}, 1983, ()),
+            ("direct_seller_contract", {}, 1983, ()),
+            # Nobody says whether newspapers were consumer products before
+            # their own route was added for 1996.
+            *(
+                (
+                    "direct_seller_contract",
+                    {"newspaper_service_arrangement": arrangement},
+                    1996,
+                    range(1983, 1996),
+                )
+                for arrangement in ("delivery", "fixed_price_vendor")
+            ),
+            ("newspaper_distributor_contract", {}, 1996, ()),
+        ],
+    )
+    def test_the_years_of_each_route(self, contract, facts, first, unsure):
+        for year in range(1968, 2027):
+            made = worker(year=year, **facts, **{contract: True})
+            expected = Truth.of(year >= first)
+            if year in unsure:
+                expected = Truth.UNKNOWN
+            assert evaluate(NOT_AN_EMPLOYEE_UNDER_3508, made) is expected
+            assert evaluate(EMPLOYEE, made) is expected.negate()
+            unsaid = made.with_facts({contract: UNKNOWN})
+            assert evaluate(NOT_AN_EMPLOYEE_UNDER_3508, unsaid) is (
+                Truth.UNKNOWN
+                if year >= min(first, *unsure, 9999)
+                else Truth.FALSE
+            )
+
+    def test_the_general_route_stands_beside_the_one_for_newspapers(self):
+        """A 17-year-old sells magazines from door to door in 2022."""
+        seller = {
+            "newspaper_service_arrangement": "fixed_price_vendor",
+            "age": 17,
+        }
+        row = "newspaper_service_1996"
+        for contract, expected in (
+            (False, "fixed_price_vendor_minor"),
+            (True, None),
+            (UNKNOWN, ["fixed_price_vendor_minor", None]),
+        ):
+            made = worker(year=2022, **seller, direct_seller_contract=contract)
+            assert decided(row, made) == expected
+
+    def test_an_adult_vendor_needs_no_contract(self):
+        """411(c)(2)(A) covers one whether or not 3508 applies."""
+        for contract in (True, False, UNKNOWN):
+            made = worker(
+                year=2022,
+                newspaper_service_arrangement="fixed_price_vendor",
+                direct_seller_contract=contract,
+            )
+            assert decided("newspaper_service_1996", made) == (
+                "fixed_price_vendor_adult"
+            )
+
+    def test_an_open_question_stays_open_for_minors_to_1995(self):
+        made = worker(
+            year=1990,
+            newspaper_service_arrangement="delivery",
+            age=15,
+            direct_seller_contract=True,
+        )
+        assert decided("newspaper_service_1968", made) == (
+            "minor_carrier_direct_seller_after_1982_open"
+        )
+
+
 class TestExamples:
     @pytest.mark.parametrize(
         ("rule_id", "year", "facts", "expected"),
@@ -1184,6 +1398,9 @@ class TestExamples:
             (149_99, False, {}, Truth.UNKNOWN),
             (149_99, UNKNOWN, {}, Truth.UNKNOWN),
             (150_00, True, {"pay_form": UNKNOWN}, Truth.UNKNOWN),
+            # A transfer that is economically cash counts like cash.
+            (149_99, True, _TRANSFERRED, Truth.TRUE),
+            (150_00, True, _TRANSFERRED, Truth.FALSE),
         ],
     )
     def test_a_yearly_amount_needs_one_employer(
@@ -1200,16 +1417,8 @@ class TestExamples:
         )
         assert evaluate(tree, made) is expected
 
-    def test_a_quarterly_amount_is_never_false_on_yearly_pay(self):
-        test = QuarterPayBelow(50_00)
-        assert evaluate(test, worker(cents=49_99)) is Truth.TRUE
-        assert evaluate(test, worker(cents=50_00)) is Truth.UNKNOWN
-        assert evaluate(test, worker(cents=49_99, single=False)) is (
-            Truth.UNKNOWN
-        )
-
     def test_yearly_bounds_are_at_least_low_and_below_high(self):
-        test = YearPayFromEmployer(50_00, 150_00, cash_only=False)
+        test = YearPayFromEmployer(50_00, 150_00, CountedPay.ALL)
         for cents, expected in (
             (49_99, Truth.FALSE),
             (50_00, Truth.TRUE),
@@ -1218,15 +1427,39 @@ class TestExamples:
         ):
             assert evaluate(test, worker(cents=cents)) is expected
 
-    def test_northern_marianas_work_is_never_inside_or_outside(self):
+    def test_yearly_bounds_count_what_the_employer_pays_for_the_work(self):
+        """Customers pay tips, and a mixed job pays for other work too."""
+        test = YearPayFromEmployer(
+            0, 150_00, CountedPay.CASH, coverage_conditions.DOMESTIC_WORK
+        )
+        half = {"mixed_work_in_job": "covered_half_or_more"}
+        home = {"work_setting": "private_home_domestic"}
+        for cents, facts, expected in (
+            (149_99, home, Truth.TRUE),
+            (149_99, {**home, "tip_income": True}, Truth.FALSE),
+            (149_99, {**home, "tip_income": UNKNOWN}, Truth.UNKNOWN),
+            (150_00, {**home, "tip_income": UNKNOWN}, Truth.FALSE),
+            (150_00, {**home, **half}, Truth.FALSE),
+            (150_00, {**half, "work_setting": UNKNOWN}, Truth.UNKNOWN),
+            (149_99, {**half, "work_setting": UNKNOWN}, Truth.TRUE),
+        ):
+            assert evaluate(test, worker(cents=cents, **facts)) is expected
+
+    def test_northern_marianas_work_is_inside_from_1987(self):
         facts = {
             "foreign_government_service": "direct",
             "place_of_work": "northern_mariana_islands",
         }
-        assert decided("foreign_government_service_1968", worker(**facts)) == [
-            "us_citizen_in_united_states",
-            "direct_foreign_government",
-        ]
+        inside = coverage_conditions.IN_UNITED_STATES
+        outside = coverage_conditions.OUTSIDE_UNITED_STATES
+        for year, case_id in (
+            (1986, "direct_foreign_government"),
+            (1987, "us_citizen_in_united_states"),
+        ):
+            made = worker(year=year, **facts)
+            assert decided("foreign_government_service_1968", made) == case_id
+            assert evaluate(inside, made) is Truth.of(year == 1987)
+            assert evaluate(outside, made) is Truth.of(year == 1986)
 
 
 class TestEntry:

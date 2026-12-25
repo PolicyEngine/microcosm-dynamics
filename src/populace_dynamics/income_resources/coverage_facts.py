@@ -1,10 +1,26 @@
 """The facts, records, settings and results of the coverage classifier.
 
 This module is the contract between whoever records facts about a job and
-the classifier that says whether Social Security covers its pay. It holds
-no rule of law: ``coverage_rules`` cites the law, and
-``coverage_conditions`` says what each rule's cases read here. It opens no
-survey record and names no source for a prior.
+the classifier that says whether Social Security covers its pay. It decides
+no component: ``coverage_rules`` cites the law, and ``coverage_conditions``
+says what each rule's cases read here. Many facts are recorded in a
+statute's own terms, and "Recording conventions" below lists the ones whose
+definition follows from a rule about coverage. The module opens no survey
+record and names no source for a prior.
+
+What "covered" means
+--------------------
+
+Covered pay is pay that earns benefit credit: what 42 U.S.C. 409 to 411 count
+as wages or as self-employment income. It isn't always the pay that was
+taxed. For domestic work in 1994 the law credits a year's pay under $1,000 on
+which no tax was due. ``ComponentClassification.credit_and_tax`` marks the
+pay on which the acts are known to part, and ``CreditAndTax`` lists how.
+Whoever adds up taxable payroll must read it.
+
+An exempt religious sect's member stands apart. 409 to 411 count the
+member's wages, so their status is covered, but 42 U.S.C. 402(v) lets no
+benefit rest on them. The mark says so.
 
 The steps
 ---------
@@ -27,17 +43,41 @@ the worker's taxable year is that calendar year. Pay for another year's
 work doesn't fit this record, so whoever places a job in a year must
 separate it first.
 
-* ``single_employer`` is True only if one employer paid the whole amount
-  and paid this worker nothing else for the same kind of work in the year.
-  Pay limits compare a year's pay from one employer, so an amount that is
-  only part of it can't settle one. A job paid partly in cash and partly in
-  kind makes two components, and it's False for both.
+* ``all_counted_pay_of_one_employer`` is about the whole amount. It's True
+  only if one employer paid all of it and, in that year, paid this worker
+  nothing else that a pay limit would add to it. Each limit adds up its own
+  category of one employer's pay to one worker:
+
+  - domestic work: cash for domestic work in the employer's private home;
+  - nonbusiness work: cash for work outside the employer's trade or business;
+  - farm work: cash for agricultural labor, and transfers that count as cash;
+  - a home worker's work: cash for that work;
+  - tips: cash tips received while working for the employer, in any job;
+  - an organization exempt under section 501 or 521: everything that it pays
+    the worker, for any work and in any form, and to 1977 the worker's tips;
+  - election work: everything paid for election work.
+
+  The amount must be complete for every category that the pay can belong to.
+  A charity's custodian who also keeps its books has two components, and
+  it's False for both, because the charity's limit adds them up. So it is
+  for the cash and the goods of a home worker, whose limit on cash decides
+  about both. Record False if the amount is complete for one category and
+  not for another that could apply.
+* ``amount_cents`` is the pay that this component stands for. For domestic
+  work it's the year's cash pay as 42 U.S.C. 409 counts it, after any
+  rounding of payments to whole dollars that the employer elected under
+  409(c). No limit is adjusted for rounding here, so whoever records the
+  amount answers for that.
+* A job paid partly in cash and partly in kind makes two components.
 * ``job_months`` holds every calendar month, and only those, in which the
   work was done.
 * A fact is recorded only if it holds for all the work that the amount
   pays for. A fact that holds for part of it stays ``UNKNOWN``, and
   ``mixed_work_in_job`` says so. A yes/no fact is recorded as ``False``
   only on evidence that it's false, never because no question asked.
+* The amount of a mixed job is the pay for all its work. No fact says how
+  much of it pays for each kind, so it never shows that the pay for one kind
+  reaches a limit, unless that kind is recorded for all the work.
 * A name left out of ``facts`` is ``UNKNOWN``. ``UNKNOWN`` is never an
   error. A name that isn't in ``FACTS`` is, and so is a recorded value
   outside its fact's set.
@@ -48,9 +88,41 @@ separate it first.
   lists them. A record that holds one settles nothing.
 * Where two values of one fact could both hold, the fact's ``meaning``
   says which one to record.
+* Record a kind of work whether or not another kind describes the same work.
+  An orchard's home worker can do farm labor, and an election worker can sit
+  on a tribal council. Each exclusion reads its own facts.
 * A component of ``mixed`` type must be split into a wage part and a
   self-employment part before it comes here. A component of ``unknown``
   type is refused too.
+
+Recording conventions
+---------------------
+
+These definitions follow from a rule about coverage and not from what a
+record usually says:
+
+* ``employee_status`` is the status under 42 U.S.C. 410(j) alone. Other
+  provisions treat a worker as an employee or not despite it: 410(q) (real
+  estate agents and direct sellers), 410(l) and (o) (uniformed services and
+  the Peace Corps), 418 and 418a (agreements). Record it as if they didn't
+  exist. Their own facts say when they apply.
+* ``federal_service_kind`` divides a uniformed member's pay as 409(d) does.
+  409(d) counts only basic pay, or the pay for inactive duty training that
+  it names. The two values for such duty hold that pay alone, and every other
+  payment is ``other_uniformed``.
+* ``peace_corps_volunteer`` holds only the amounts that 409(e) counts. The
+  Peace Corps is an agency of the United States, so the government level of
+  a volunteer's service (410(o)) is federal.
+* ``amount_cents`` for domestic work follows 409(c), as said above.
+* The filing quarter of a nonprofit's certificate is the calendar quarter in
+  which it was filed or is deemed filed. For one deemed filed under 26 U.S.C.
+  3121(k)(4) that is the quarter in which the period of tax payments began,
+  and under (k)(5) it's April to June 1978.
+* 409(g) counts the pay of an electing order's member as at least $100 for
+  each month. ``amount_cents`` isn't raised to that here, so whoever records
+  a smaller amount answers for it. The pay limits allow for it.
+* ``federal_service_kind`` and ``federal_pre1984_link`` take the first value
+  that holds, because 410(a)(5) puts some positions ahead of others.
 
 ``FactSpec.families`` names the rule families whose cases, entry tests or
 pay limits read the fact. No case reads a fact that names no family. Such a
@@ -68,6 +140,8 @@ Invariants (property tests in ``tests/income_resources``):
   false one in an ``if``.
 * A component's four status numerators are nonnegative integers that sum
   to 2**20 exactly.
+* A result says what is known of the credit and the tax, with a reason
+  wherever the acts part. The field has no default.
 * ``covered_in_any_case_cents`` is zero unless the component is wholly
   unresolved, and then it's less than the amount.
 * The rare-exclusion rule and the prior table have no default. A prior
@@ -390,7 +464,6 @@ _WORKER_FACTS = (
         },
         ("citizenship",),
         (
-            _CLERGY,
             _ORDER,
             _CRAFT,
             _FOREIGN_GOVERNMENT,
@@ -415,7 +488,8 @@ _WORKER_FACTS = (
     _category(
         "country_of_residence",
         "Where the worker is a resident, which can differ from where the "
-        "worker is temporarily present.",
+        "worker is temporarily present. 411(b) treats a resident of the "
+        "Northern Mariana Islands like one of Guam from 1987.",
         {
             "united_states": "One of the 50 States or D.C.",
             "puerto_rico": "Puerto Rico.",
@@ -441,15 +515,25 @@ _WORKER_FACTS = (
     ),
     _category(
         "visa_status",
-        "The nonimmigrant class in which the worker is temporarily present.",
+        "The nonimmigrant class in which the worker is temporarily present "
+        "when the work is done, by the subparagraph of the law and not by "
+        "the visa's label. Leave it unknown for a vocational student "
+        "admitted before June 1982 and still present, if the record "
+        "doesn't say which class that was.",
         {
-            "f1": "F-1 academic student.",
-            "j1": "J-1 exchange visitor.",
-            "m1": "M-1 vocational student.",
-            "q1": "Q cultural exchange visitor.",
+            "f1": "The student of 8 U.S.C. 1101(a)(15)(F): (F)(i), and from 2 "
+            "November 2002 the border commuter of (F)(iii). To 31 May 1982 "
+            "it held vocational students too.",
+            "j1": "The exchange visitor of (J).",
+            "m1": "The vocational student of (M), which begins on 1 June "
+            "1982: (M)(i), and from 2 November 2002 the border commuter of "
+            "(M)(iii).",
+            "q1": "The participant in a cultural exchange program of (Q), "
+            "which begins on 1 October 1991. From 30 October 1998 to 30 "
+            "September 2008 it held the trainee of (Q)(ii)(I) too.",
             "h2": "Admitted under 8 U.S.C. 1101(a)(15)(H)(ii).",
-            "other_nonimmigrant": "Any other class, F-2, J-2 and M-2 "
-            "dependents included.",
+            "other_nonimmigrant": "Any other class, the spouse or child of "
+            "one of those included.",
             "not_nonimmigrant": "A citizen, an immigrant, or a person "
             "present in no nonimmigrant class.",
         },
@@ -461,7 +545,8 @@ _WORKER_FACTS = (
         "The work is authorized and carries out the purpose for which the "
         "visa class admitted the worker. For class Q: work in the United "
         "States in the cultural exchange program, for the employer through "
-        "which the worker obtained the status.",
+        "which the worker obtained the status or, for a trainee of "
+        "(Q)(ii)(I), in the approved program.",
         ("statutory_student_service", "assignment"),
         (_VISA_FJ, _VISA_M, _VISA_Q),
     ),
@@ -516,14 +601,16 @@ _WORKER_FACTS = (
 _JOB_FACTS = (
     _category(
         "employee_status",
-        "Whether the work is done as an employee within 42 U.S.C. 410(j). "
-        "From 1983, 410(q) applies 26 U.S.C. 3508: record a real estate "
-        "agent or direct seller whom it treats as not an employee as "
-        "not_employee, except a newspaper seller, whose contract has facts "
-        "of its own.",
+        "Whether the work is done as an employee within 42 U.S.C. 410(j): "
+        "an officer of a corporation, a common-law employee or a worker in "
+        "one of its four occupational groups. No other provision that "
+        "treats somebody as an employee or as not one changes it: the "
+        "contracts of 26 U.S.C. 3508, service in the uniformed services or "
+        "the Peace Corps and coverage agreements have facts of their own.",
         {
             "employee": "As an employee, common-law or statutory.",
-            "not_employee": "Not as an employee.",
+            "not_employee": "Not as an employee. An elected council member "
+            "or another officer whom nobody directs is one example.",
         },
         ("employee_self_or_mixed",),
         (_FAMILY, _NEWSPAPER, _SE_EMPLOYEE),
@@ -549,7 +636,8 @@ _JOB_FACTS = (
         "with work that it doesn't, for the same employer, and the split in "
         "each pay period of at most 31 days (410(b)). It decides nothing "
         "while unknown: every other recorded fact holds for all the work, "
-        "and the result says that it rests on that.",
+        "and the result says that it rests on that. If the job is mixed, a "
+        "fact that differs between the two kinds of work stays unknown.",
         {
             "one_kind": "All the work is excluded, or none of it is.",
             "covered_half_or_more": "In every pay period, work that isn't "
@@ -565,7 +653,7 @@ _JOB_FACTS = (
             "period, so 410(b) says nothing.",
         },
         ("assignment", "month_or_exposure"),
-        (_MIXED,),
+        (_CASUAL, _DOMESTIC, _FARM, _HOMEWORK, _MIXED),
     ),
     _category(
         "work_setting",
@@ -597,7 +685,7 @@ _JOB_FACTS = (
             "not_corporation": "Not a corporation.",
         },
         ("incorporation",),
-        (_CASUAL, _FAMILY),
+        (_CASUAL, _FAMILY, _FISHING),
     ),
     _category(
         "place_of_work",
@@ -606,9 +694,9 @@ _JOB_FACTS = (
             "united_states": "The 50 States, D.C., Puerto Rico, the Virgin "
             "Islands or American Samoa.",
             "guam": "Guam, which is part of the United States here.",
-            "northern_mariana_islands": "The Northern Mariana Islands. "
-            "410(i) doesn't name them, so a condition on work inside or "
-            "outside the United States stays unknown.",
+            "northern_mariana_islands": "The Northern Mariana Islands: part "
+            "of the United States here from 1987 and outside it before "
+            "(section 606(b) of the Covenant).",
             "outside_united_states": "Anywhere else.",
         },
         ("place_of_work",),
@@ -652,13 +740,29 @@ _JOB_FACTS = (
             "noncash_transfer_cash_equivalence",
             "noncash_transfer_dominion_control",
         ),
-        (_CASUAL, _DOMESTIC, _FARM, _TIPS),
+        (_CASUAL, _DOMESTIC, _FARM, _HOMEWORK, _TIPS),
     ),
     _yes_no(
         "tip_income",
-        "The pay is tips.",
+        "The pay is tips, which customers or guests give and the employer "
+        "doesn't pay.",
         ("cash_remuneration",),
-        (_TIPS,),
+        (_CASUAL, _DOMESTIC, _FARM, _HOMEWORK, _NONPROFIT, _TIPS),
+    ),
+    _category(
+        "cash_equivalent_transfer_date",
+        "When a noncash transfer for farm work that is economically a cash "
+        "payment was made. It isn't the date of the work. SSA Ruling 95-3P "
+        "took effect on 7 August 1995, and before it such a transfer didn't "
+        "count as cash (POMS RS 01402.020 A). Only 1995 needs it.",
+        {
+            "before_1995_08_07": "Before 7 August 1995.",
+            "from_1995_08_07": "On or after 7 August 1995.",
+            "no_such_transfer": "The pay isn't such a transfer.",
+        },
+        ("remuneration_paid_date",),
+        (_FARM,),
+        TimeReference.INCOME_YEAR,
     ),
     _category(
         "agricultural_service",
@@ -687,11 +791,11 @@ _JOB_FACTS = (
     _number(
         "farm_employer_payroll_cents",
         "What this employer spent on agricultural labor in the year, for "
-        "all its workers.",
+        "all its workers, this one included. It counts cash and other pay.",
         "cents",
         MAXIMUM_CENTS,
         ("employer_annual_payroll",),
-        (_FARM, _DOMESTIC),
+        (_FARM,),
         TimeReference.INCOME_YEAR,
     ),
     _yes_no(
@@ -737,12 +841,19 @@ _JOB_FACTS = (
         "Whether the pay is a share of a boat's catch under 410(a)(20).",
         {
             "meets_former_test": "A share that depends on the catch, a crew "
-            "normally under 10, and no other cash pay. It meets the current "
-            "test too.",
+            "normally under 10, and no other pay, in cash or in kind. It "
+            "meets the current test too.",
+            "meets_former_test_only": "Such a share and crew, and no other "
+            "cash pay, but other pay in kind, such as goods or lodging. The "
+            'former test barred "any cash remuneration" and the current one '
+            'bars "any additional compensation". 26 U.S.C. 3121(b)(20)(A) '
+            "still bars cash alone, so for the tax the share stays "
+            "self-employment income.",
             "meets_current_test_only": "It meets the test as amended in "
             "1996, but not the former one: the worker gets up to $100 a trip "
             "for extra duties on the statute's terms, or the crew counts as "
-            "under 10 only by its average over four quarters.",
+            "under 10 only by its average over four quarters. It has no "
+            "other pay in kind.",
             "none": "It meets neither test.",
         },
         (
@@ -790,25 +901,45 @@ _JOB_FACTS = (
             "none": "Neither.",
         },
         ("newspaper_service_arrangement",),
-        (_NEWSPAPER, _SE_EMPLOYEE),
+        (_FAMILY, _NEWSPAPER, _SE_EMPLOYEE),
     ),
     _yes_no(
         "direct_seller_contract",
-        "The worker sells the goods in the home or otherwise than in a "
-        "permanent retail establishment, for pay related to output, under a "
-        "written contract that says the worker isn't an employee for "
-        "federal tax purposes.",
+        "Every term of 26 U.S.C. 3508(b)(2) with (A)(i) or (ii) holds. The "
+        "worker is in the business of selling consumer products, or "
+        "soliciting their sale, in the home or otherwise than in a permanent "
+        "retail establishment, or to a buyer on a buy-sell, "
+        "deposit-commission or similar basis for resale there. Substantially "
+        "all the pay for it is directly related to sales or other output "
+        "and not to hours worked. A written contract says that the worker "
+        "won't be treated as an employee for federal tax purposes. Record "
+        "it for a seller of newspapers or magazines too. It isn't settled "
+        "whether those were consumer products before 1996: record True if "
+        "the other terms hold.",
         ("direct_seller_contract",),
-        (_NEWSPAPER,),
+        (_FAMILY, _NEWSPAPER, _SE_EMPLOYEE),
     ),
     _yes_no(
         "newspaper_distributor_contract",
-        "The worker is in the business of delivering or distributing "
-        "newspapers or shopping news, for pay related to output, under a "
-        "written contract that says the worker isn't an employee for "
-        "federal tax purposes.",
+        "Every term of 26 U.S.C. 3508(b)(2) with (A)(iii) holds. The worker "
+        "is in the business of delivering or distributing newspapers or "
+        "shopping news, services directly related to that included. "
+        "Substantially all the pay for it is directly related to sales or "
+        "other output and not to hours worked. A written contract says that "
+        "the worker won't be treated as an employee for federal tax "
+        "purposes.",
         ("direct_seller_contract",),
-        (_NEWSPAPER,),
+        (_FAMILY, _NEWSPAPER, _SE_EMPLOYEE),
+    ),
+    _yes_no(
+        "real_estate_agent_contract",
+        "Every term of 26 U.S.C. 3508(b)(1) holds. The worker is a licensed "
+        "real estate agent. Substantially all the pay for the work as one is "
+        "directly related to sales or other output and not to hours worked. "
+        "A written contract says that the worker won't be treated as an "
+        "employee for federal tax purposes.",
+        ("occupation", "direct_seller_contract"),
+        (_FAMILY, _NEWSPAPER, _SE_EMPLOYEE),
     ),
     _category(
         "communist_organization_registration",
@@ -833,8 +964,8 @@ _JOB_FACTS = (
     ),
     _yes_no(
         "railroad_covered_employer",
-        "The employer is an employer as defined in 26 U.S.C. 3231. It "
-        "decides no case.",
+        "The employer, the one who pays, is an employer as defined in 26 "
+        "U.S.C. 3231(a). It decides no case.",
         ("railroad_covered_employer",),
         (),
     ),
@@ -918,13 +1049,17 @@ _JOB_FACTS = (
 _GOVERNMENT_FACTS = (
     _category(
         "government_level",
-        "Which government the worker is an employee of, or that the "
-        "employer isn't a government. An instrumentality wholly owned by a "
-        "government counts as that government.",
+        "Which government the work is done for, or that the employer isn't "
+        "a government. An instrumentality wholly owned by a government "
+        "counts as that government. It says nothing about the worker's "
+        "status as an employee.",
         {
             "private": "No government and no international organization: a "
             "business, a household, a church or another nonprofit.",
-            "federal": "The United States or an instrumentality of it.",
+            "federal": "The United States or an instrumentality of it. A "
+            "National Guard technician who elected to stay in a State's "
+            "retirement system is the State's employee \"for the purposes of "
+            'this chapter" (418(b)(5)): record state.',
             "state": "One of the 50 States, Puerto Rico or the Virgin "
             "Islands. D.C. has its own value.",
             "local": "A political subdivision of one of those.",
@@ -960,8 +1095,8 @@ _GOVERNMENT_FACTS = (
             "uniformed_active_duty": "A member of a uniformed service on "
             "active duty, active duty for training included, other than on "
             "leave without pay and other than service creditable under the "
-            "railroad retirement law. The amount is basic pay, since 409(d) "
-            "counts nothing else as wages.",
+            "railroad retirement law. The amount is basic pay alone. The "
+            "convention follows 409(d), which counts nothing else as wages.",
             "uniformed_inactive_training": "Such a member on inactive duty "
             "training, with the same railroad exception. The amount is the "
             "compensation that 409(d)(2) names.",
@@ -970,16 +1105,19 @@ _GOVERNMENT_FACTS = (
             "under the railroad retirement law, included. So is any pay for "
             "such service that 409(d) doesn't name, an allowance for one.",
             "peace_corps_volunteer": "A volunteer or volunteer leader within "
-            "the meaning of the Peace Corps Act, paid an amount that 409(e) "
-            "names. Record the government level as federal and the status as "
-            "an employee's, since 410(o) counts the service as employment.",
+            "the meaning of the Peace Corps Act (410(o)). The amount is one "
+            "that 409(e) names, and the government level is federal.",
             "retired_judge": "A retired justice or judge serving under 28 "
             "U.S.C. 294 and paid under 28 U.S.C. 371(b).",
             "penal_inmate": "An inmate's work in a federal penal "
             "institution.",
-            "hospital_student": "An employee under 5 U.S.C. 5351(2) in a "
-            "federal hospital, other than a medical or dental intern or "
-            "resident.",
+            "hospital_student": "A student-employee under 5 U.S.C. 5351(2): "
+            "a student nurse, dietitian, physical therapist or occupational "
+            "therapist assigned or attached to a hospital, clinic, or "
+            "medical or dental laboratory that a federal agency operates, or "
+            "another student there primarily for training whom the head of "
+            "the agency designated with approval. A medical or dental "
+            "intern or resident isn't one.",
             "temporary_emergency": "Temporary work in a fire, storm, "
             "earthquake, flood or similar emergency.",
             "army_corps_student_aide": "A student aide in an Army Corps of "
@@ -1084,9 +1222,12 @@ _GOVERNMENT_FACTS = (
     ),
     _category(
         "section_218_coverage",
-        "Whether a Section 218 agreement covers this work for old-age, "
-        "survivors and disability insurance. An agreement for Medicare "
-        "alone doesn't count.",
+        "Whether a Section 218 agreement covers this very work for old-age, "
+        "survivors and disability insurance, after everything that the "
+        "agreement leaves out. An agreement for Medicare alone doesn't "
+        "count. For an election worker it takes the year's pay into "
+        "account. election_worker_agreement_term records the agreement's "
+        "terms, and this fact isn't inferred from them.",
         {
             "covered": "An agreement in effect covers this work.",
             "not_covered": "None does.",
@@ -1096,13 +1237,19 @@ _GOVERNMENT_FACTS = (
     ),
     _category(
         "election_worker_agreement_term",
-        "What the Section 218 agreement says about election workers.",
+        "Which election workers a Section 218 agreement includes in this "
+        "worker's group. It's a term of the agreement for the group, and "
+        "says nothing about this worker's pay. If the agreement leaves the "
+        "work out for a reason other than its rule for election workers, "
+        "record none.",
         {
-            "no_exclusion": "It excludes none.",
-            "statutory_amount": "It excludes those paid less than the "
-            "statutory amount.",
-            "lower_amount": "It excludes those paid less than a lower amount "
-            "that it states.",
+            "no_exclusion": "All of them, whatever they're paid.",
+            "statutory_amount": "All except those paid less than the "
+            "statutory amount of 418(c)(8).",
+            "lower_amount": "All except those paid less than a lower amount "
+            "that the agreement states, for a year or for a quarter.",
+            "none": "None: no agreement in effect includes the group's "
+            "election workers at any pay.",
         },
         ("section_218_position",),
         (_ELECTION,),
@@ -1111,8 +1258,9 @@ _GOVERNMENT_FACTS = (
         "public_retirement_system_participation",
         "Whether the worker is a member of a qualified retirement system "
         "that this State or local employer maintains, alone or with others. "
-        "A survey's pension question doesn't settle whether a system is "
-        "qualified.",
+        "For a federal worker whom 418(b)(5) can count as a State's, it's "
+        "the State's system. A survey's pension question doesn't settle "
+        "whether a system is qualified.",
         {
             "qualified_member": "A member when the work is done.",
             "not_qualified_member": "Not a member of any such system.",
@@ -1272,7 +1420,7 @@ _RELIGIOUS_AND_NONPROFIT_FACTS = (
             "none": "Not work of a member of a religious order.",
         },
         ("religious_order_service", "religious_vow_of_poverty"),
-        (_CLERGY, _ORDER),
+        (_CLERGY, _NONPROFIT, _ORDER),
     ),
     _category(
         "order_coverage_election",
@@ -1311,7 +1459,9 @@ _RELIGIOUS_AND_NONPROFIT_FACTS = (
     ),
     _yes_no(
         "sect_exemption_1402g",
-        "A religious-sect exemption under 26 U.S.C. 1402(g) is in effect.",
+        "A religious-sect exemption under 26 U.S.C. 1402(g) is in effect. "
+        "42 U.S.C. 402(v) then lets no benefit rest on the worker's pay of "
+        "the year.",
         ("clergy_or_religious_exemption",),
         (_SE_SECT,),
         TimeReference.INCOME_YEAR,
@@ -1351,15 +1501,36 @@ _RELIGIOUS_AND_NONPROFIT_FACTS = (
         "nonprofit_coverage_waiver",
         "Before 1984, the certificate that waives a 501(c)(3) "
         "organization's exemption for this work. The certificate's terms "
-        "are those of the registry's nonprofit cases.",
+        "are those of the registry's nonprofit cases. None of them reaches "
+        "every employee: nonprofit_employee_concurrence says whom.",
         {
             "actual_certificate": "A filed certificate is in effect for the "
-            "work and covers the worker's group.",
+            "work.",
             "deemed_certificate": "A certificate deemed filed because the "
-            "organization paid the taxes is in effect for the work.",
-            "deemed_unpaid_period": "A certificate is deemed filed under "
-            "3121(k)(4), and the work falls before July 1977 in a quarter "
-            "for which the organization had stopped paying the taxes.",
+            "organization paid the taxes is in effect for the work, and "
+            "neither of the next two values holds. Under 3121(k)(4) it runs "
+            "from the quarter in which the period of payments began, which "
+            "can be long before 1973 if the period lasted until the end of "
+            "September 1973. Whom it reaches is for "
+            "nonprofit_employee_concurrence to say.",
+            "deemed_certificate_inapplicable": "3121(k)(4)(C) takes this "
+            "worker's pay out of a certificate that is deemed filed under "
+            "3121(k)(4) and otherwise reaches the worker. The pay was "
+            "received before 1 July 1977. Its taxes were unpaid on 20 "
+            "December 1977, or paid after 19 October 1976 and before that "
+            "day. And one of two things holds: the period for which the "
+            "organization paid the taxes ended before 1 October 1976, and "
+            "the pay came after it; or the worker was hired after the filing "
+            "quarter, and the organization paid the taxes in that period for "
+            "nobody hired after it. The value also holds pay before 1 July "
+            "1977 whose taxes the organization got back after 8 September "
+            "1976.",
+            "deemed_later_hires_partly_paid": "The second of those two "
+            "things holds only in part: the organization paid the taxes for "
+            "some of the workers hired after the filing quarter and not for "
+            "this one, or for this one in other quarters only. The rest is "
+            "as in the value before, and the period hadn't ended before 1 "
+            "October 1976 when the pay came.",
             "deemed_prior_refunded_period": "A certificate is deemed filed "
             "under 3121(k)(5), and the work falls before the period it "
             "covers, with the taxes refunded before 9 September 1976.",
@@ -1370,18 +1541,25 @@ _RELIGIOUS_AND_NONPROFIT_FACTS = (
     ),
     _category(
         "nonprofit_employee_concurrence",
-        "Whether an actual certificate reaches this employee. If none of "
-        "these describes the employee, leave the fact unknown.",
+        "Whether the certificate, filed or deemed filed, reaches this "
+        "employee for this work. The day from which the certificate counts "
+        "plays no part in it.",
         {
-            "reached": "Listed with the certificate or on a timely "
-            "supplement, hired after it was filed, or joined the group after "
-            "the filing quarter.",
-            "unlisted_hire_before_filing": "Hired after the certificate's "
-            "effective date and by its filing date, and not listed for the "
-            "work.",
-            "unlisted_existing_employee": "Employed and in the group when "
-            "the certificate was filed and took effect, and not listed for "
-            "the work.",
+            "reached": "One of these holds. The employee is on the list "
+            "filed with the certificate; for a deemed certificate that list "
+            "holds everybody for whom the organization paid the taxes in the "
+            "paid period, even for one quarter and even if they were "
+            "refunded. Or on a supplement filed by the end of the month "
+            "after the filing quarter. Or on a later supplement filed within "
+            "24 months after that quarter, for work from the first day of "
+            "the quarter in which the supplement was filed. Or hired, or "
+            "hired again, after the filing quarter, for work from that day. "
+            "Or joined the group that the certificate is for after that "
+            "quarter. Or counted as listed because of a request under "
+            "section 403(b) of the Social Security Amendments of 1954, or as "
+            "hired later under Public Law 86-778 section 105(b)(5).",
+            "not_reached": "None of them holds for this work. The employee "
+            "was hired, or in the group, by the end of the filing quarter.",
         },
         ("nonprofit_employee_concurrence",),
         (_NONPROFIT,),
@@ -1389,13 +1567,18 @@ _RELIGIOUS_AND_NONPROFIT_FACTS = (
     _category(
         "nonprofit_coverage_request",
         "A timely request, with the taxes paid on the statute's terms, that "
-        "brings this nonprofit work into coverage.",
+        "brings this nonprofit work into coverage. Each belongs to its own "
+        "kind of certificate.",
         {
-            "section_312c": "Under Public Law 95-216 section 312(c).",
-            "section_3": "Under Public Law 94-563 section 3.",
-            "section_105b": "Under Public Law 86-778 section 105(b), for a "
-            "person whom the organization didn't employ on the filing date, "
-            "for pay before the filing quarter.",
+            "section_312c": "Under Public Law 95-216 section 312(c), for "
+            "pay that 3121(k)(4)(C) takes out of a deemed certificate.",
+            "section_3": "Under Public Law 94-563 section 3, for work before "
+            "a certificate deemed filed under 3121(k)(5).",
+            "section_105b": "Under Public Law 86-778 section 105(b), as "
+            "amended by Public Law 89-97 section 316(c), for a person whom "
+            "an actual certificate doesn't reach and whom the organization "
+            "didn't employ on the filing date, for pay before the filing "
+            "quarter.",
             "none": "None of these.",
         },
         ("historical_fica_treatment", "nonprofit_employee_concurrence"),
@@ -1410,9 +1593,15 @@ _SCHOOL_AND_BUSINESS_FACTS = (
         {
             "own_school": "The school, college or university where the "
             "worker is enrolled.",
-            "own_school_auxiliary": "A 509(a)(3) organization that serves "
-            "that school and that it supervises or controls.",
-            "none": "Neither.",
+            "own_school_auxiliary": "An organization described in 26 U.S.C. "
+            "509(a)(3) that meets both tests of 410(a)(10)(B). It's "
+            "organized, and has at all times since been operated, "
+            "exclusively for the benefit of that school, to perform its "
+            "functions or to carry out its purposes. And it's operated, "
+            "supervised or controlled by the school or in connection with "
+            "it.",
+            "none": "Neither: an organization that fails one of those tests "
+            "included.",
         },
         ("employer_school_nexus",),
         (_STUDENT,),
@@ -1451,8 +1640,10 @@ _SCHOOL_AND_BUSINESS_FACTS = (
         "Domestic work for a local college club, or a local chapter of a "
         "college fraternity or sorority.",
         {
-            "student_club": "A club or chapter whose members are mostly "
-            "students of the college, not a commercial enterprise.",
+            "local_club_or_chapter": "A club whose members are mostly "
+            "students of the college or persons directly connected with it, "
+            "such as its faculty, or a chapter whose members are mostly "
+            "students of the college. It's neither of the next two.",
             "commercial_club": "A club or chapter engaged in a commercial "
             "enterprise.",
             "alumni_club": "An alumni club or chapter.",
@@ -1505,9 +1696,9 @@ PURPOSES_WITHOUT_A_FACT: Mapping[str, str] = MappingProxyType(
     {
         "amount": f"{_FROM_RECORD} See amount_cents.",
         "job_identifier": f"{_FROM_RECORD} See component_id.",
-        "reporting_unit": f"{_FROM_RECORD} See single_employer.",
+        "reporting_unit": f"{_FROM_RECORD} See "
+        "all_counted_pay_of_one_employer.",
         "services_performed_date": f"{_FROM_RECORD} See job_months.",
-        "remuneration_paid_date": f"{_FROM_RECORD} See income_year.",
         "taxable_year": f"{_FROM_RECORD} See income_year.",
         "taxable_year_start": f"{_FROM_RECORD} See income_year.",
         "remuneration_in_self_employment": f"{_FROM_RECORD} See "
@@ -1620,14 +1811,17 @@ class EarningsComponent:
     """One job's pay for one income year, with what is known about it.
 
     See the module docstring for how each field must be recorded. Wages
-    can't be negative; a self-employment loss can.
+    can't be negative; a self-employment loss can. For domestic work,
+    ``amount_cents`` is the pay after any rounding under 409(c), and
+    ``all_counted_pay_of_one_employer`` says that the amount is all the pay
+    that a pay limit adds up.
     """
 
     component_id: str
     income_year: int
     remuneration_type: RemunerationType
     amount_cents: int
-    single_employer: bool | Unknown
+    all_counted_pay_of_one_employer: bool | Unknown
     job_months: tuple[int, ...] | Unknown
     facts: Mapping[str, FactValue | Unknown] = field(hash=False)
 
@@ -1644,11 +1838,11 @@ class EarningsComponent:
             raise ComponentError("amount_cents must be a 64-bit integer")
         if self.amount_cents < 0 and kind is RemunerationType.WAGE:
             raise ComponentError("a wage can't be negative")
-        if (
-            self.single_employer is not UNKNOWN
-            and type(self.single_employer) is not bool
-        ):
-            raise ComponentError("single_employer must be a bool or UNKNOWN")
+        whole = self.all_counted_pay_of_one_employer
+        if whole is not UNKNOWN and type(whole) is not bool:
+            raise ComponentError(
+                "all_counted_pay_of_one_employer must be a bool or UNKNOWN"
+            )
         if self.job_months is not UNKNOWN:
             object.__setattr__(self, "job_months", _months(self.job_months))
         if not isinstance(self.facts, Mapping):
@@ -1679,6 +1873,19 @@ class EarningsComponent:
     ) -> EarningsComponent:
         """A copy with these facts replaced; the rest stay as they are."""
         return replace(self, facts={**self.facts, **changes})
+
+    def month_spans(self) -> tuple[ServiceSpan, ...]:
+        """Each recorded month of the work, or none if nobody recorded them."""
+        if self.job_months is UNKNOWN:
+            return ()
+        year = self.income_year
+        return tuple(
+            ServiceSpan(
+                date(year, month, 1),
+                date(year, month, monthrange(year, month)[1]),
+            )
+            for month in self.job_months
+        )
 
     def service_spans(self) -> tuple[ServiceSpan, ...]:
         """The days on which the work can have been done, in order.
@@ -2049,6 +2256,9 @@ class ReasonCode(str, Enum):
     EXCLUSION_NEGLIGIBLE = "exclusion_negligible"
     #: A sourced prior divided the probability.
     PRIOR_APPLIED = "prior_applied"
+    #: Step 8 would cover the pay that a prior counts as excluded. A prior
+    #: says that such pay isn't wages and no more, so its share stays open.
+    PRIOR_SHARE_OPEN = "prior_share_open"
     #: A fact that decides the status isn't recorded.
     FACT_MISSING = "fact_missing"
     #: Two recorded facts can't both be true, so neither settles anything.
@@ -2070,18 +2280,19 @@ class ReasonCode(str, Enum):
     PRIOR_INCLUDES_RULED_OUT = "prior_includes_ruled_out"
     #: Two rules of the year disagree, and the months don't choose one.
     MIDYEAR_RULES_DISAGREE = "midyear_rules_disagree"
-    #: It isn't known that one employer paid the whole amount.
-    EMPLOYER_COUNT_UNKNOWN = "employer_count_unknown"
+    #: It isn't known that the amount is all of one employer's counted pay.
+    EMPLOYER_PAY_INCOMPLETE = "employer_pay_incomplete"
     #: Annual pay doesn't show whether each quarter meets its limit.
     QUARTERLY_PAY_UNKNOWN = "quarterly_pay_unknown"
-    #: Computing each payment to the nearest dollar, as 409(c) allows for
-    #: domestic work, could move the pay across its limit.
-    PAY_ROUNDING_UNKNOWN = "pay_rounding_unknown"
-    #: The job mixes covered and excluded work, with no pay-period facts.
+    #: The job mixes covered and excluded work, and 410(b) doesn't settle it:
+    #: the split varies or isn't recorded, or 410(b) doesn't apply.
     MIXED_WORK = "mixed_work"
     #: The record doesn't say whether the job mixed two kinds of work. The
     #: status, or the sure amount, reads every fact as true of all the work.
     MIX_OF_WORK_NOT_RECORDED = "mix_of_work_not_recorded"
+    #: The acts part on whether the pay earns credit and whether it's taxed.
+    #: ``credit_and_tax`` says how.
+    CREDIT_AND_TAX_PART = "credit_and_tax_part"
     #: The pay isn't wages, and it isn't known whether it's covered as
     #: self-employment.
     SELF_EMPLOYMENT_FACTS_MISSING = "self_employment_facts_missing"
@@ -2098,10 +2309,10 @@ UNRESOLVED_REASONS = frozenset(
         ReasonCode.NO_PRIOR_FITS,
         ReasonCode.PRIOR_SCOPE_NOT_STATED,
         ReasonCode.PRIOR_INCLUDES_RULED_OUT,
+        ReasonCode.PRIOR_SHARE_OPEN,
         ReasonCode.MIDYEAR_RULES_DISAGREE,
-        ReasonCode.EMPLOYER_COUNT_UNKNOWN,
+        ReasonCode.EMPLOYER_PAY_INCOMPLETE,
         ReasonCode.QUARTERLY_PAY_UNKNOWN,
-        ReasonCode.PAY_ROUNDING_UNKNOWN,
         ReasonCode.MIXED_WORK,
         ReasonCode.SELF_EMPLOYMENT_FACTS_MISSING,
     }
@@ -2138,9 +2349,48 @@ class Reason:
             fact_spec(name)
 
 
+class CreditAndTax(str, Enum):
+    """Where the acts part on the benefit credit and the tax for some pay.
+
+    A status says whether pay earns credit. This says what is known of the
+    tax where the two differ. Taxable pay holds what is
+    ``TAXED_NOT_CREDITED`` whatever its status is, and nothing covered as
+    wages that is ``CREDITED_NOT_TAXED``. Open pay with that second mark can
+    turn out to be self-employment, and then it's taxed.
+
+    One known difference has no mark of its own. For pay from 1985, a crew
+    member's share of the catch with goods or lodging besides can be wages
+    for the credit, while the tax law calls it self-employment income. The
+    value ``meets_former_test_only`` of ``fishing_catch_share_arrangement``
+    records such pay, and its mark is ``NOT_ESTABLISHED``.
+
+    The tax is the one for old-age, survivors and disability insurance. The
+    hospital insurance tax isn't meant: 26 U.S.C. 3121(u) puts that one on
+    government pay that is left out of employment here.
+    """
+
+    #: Whatever part of the pay is covered as wages earns credit, and no tax
+    #: was due on it.
+    CREDITED_NOT_TAXED = "credited_not_taxed"
+    #: The pay was taxed, and no benefit can rest on it. That holds of all
+    #: the pay if none of it is covered, and of its covered part otherwise.
+    TAXED_NOT_CREDITED = "taxed_not_credited"
+    #: No benefit can rest on the pay. Whether it was taxed isn't said.
+    NOT_CREDITED_TAX_NOT_ESTABLISHED = "not_credited_tax_not_established"
+    #: None of the marks above applies. Nobody has read the acts for every
+    #: kind of work, so it doesn't say that covered pay was taxed.
+    NOT_ESTABLISHED = "not_established"
+
+
 @dataclass(frozen=True, kw_only=True)
 class ComponentClassification:
     """A component's four numerators, its reasons and its sure minimum.
+
+    A status is about benefit credit: covered pay is what 42 U.S.C. 409 to
+    411 count as wages or as self-employment income. ``credit_and_tax`` has
+    no default, so that nobody takes covered pay for taxed pay unseen. A
+    reason of the code ``CREDIT_AND_TAX_PART`` cites the acts wherever it
+    says more than ``NOT_ESTABLISHED``.
 
     ``covered_in_any_case_cents`` is the part of an unresolved amount that
     is covered whatever the missing facts are. It's in no numerator.
@@ -2153,6 +2403,7 @@ class ComponentClassification:
     numerators: StatusNumerators
     reasons: tuple[Reason, ...]
     covered_in_any_case_cents: int
+    credit_and_tax: CreditAndTax
 
     def __post_init__(self) -> None:
         if type(self.component_id) is not str or not self.component_id.strip():
@@ -2170,6 +2421,19 @@ class ComponentClassification:
             or any(type(reason) is not Reason for reason in self.reasons)
         ):
             raise ResultError("a result needs a tuple of reasons")
+        if type(self.credit_and_tax) is not CreditAndTax:
+            raise ResultError("say what is known of the credit and the tax")
+        parts = self.credit_and_tax is not CreditAndTax.NOT_ESTABLISHED
+        if parts != any(
+            reason.code is ReasonCode.CREDIT_AND_TAX_PART
+            for reason in self.reasons
+        ):
+            raise ResultError("a mark on credit and tax needs its reason")
+        if (
+            self.credit_and_tax is CreditAndTax.CREDITED_NOT_TAXED
+            and self.numerators.noncovered == PROBABILITY_DENOMINATOR
+        ):
+            raise ResultError("pay that isn't covered earns no credit")
         unresolved = self.numerators.unresolved
         if unresolved and not any(
             reason.code in UNRESOLVED_REASONS for reason in self.reasons

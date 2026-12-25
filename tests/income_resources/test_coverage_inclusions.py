@@ -19,6 +19,7 @@ from populace_dynamics.income_resources.coverage_facts import (
     UNKNOWN,
     ReasonCode,
     Truth,
+    UnknownExclusionError,
 )
 from populace_dynamics.income_resources.coverage_inclusions import (
     INCLUSIONS,
@@ -26,7 +27,11 @@ from populace_dynamics.income_resources.coverage_inclusions import (
     Effect,
     check_inclusions,
     effect,
+    effect_facts,
     excludes_service,
+    leaves_pay_rule,
+    rows_read,
+    student_question,
 )
 from tests.income_resources.test_coverage_classifier import (
     NOT,
@@ -91,7 +96,7 @@ EXCLUDED = {
     "ministers_and_orders": {"ministerial_service": "minister"},
     "electing_churches": {"electing_church_service": "electing_church"},
     "college_clubs": {
-        "college_club_service": "student_club",
+        "college_club_service": "local_club_or_chapter",
         "enrollment": "regularly_attending",
     },
     "student_nurses": {
@@ -100,6 +105,7 @@ EXCLUDED = {
     },
     "foreign_farm_workers": {
         "agricultural_service": "other_agricultural_labor",
+        "farm_employer_payroll_cents": 50_000_00,
         "temporary_farm_admission": "temporary_admission",
         "citizenship": "not_us_citizen",
     },
@@ -114,17 +120,6 @@ EXCLUDED = {
         "citizenship": "not_us_citizen",
         "nonresident_alien_status": "nonresident_alien",
     },
-}
-
-
-#: Work that a council member's work can't be.
-OTHER_WORK = {
-    "ministers_and_orders",
-    "college_clubs",
-    "student_nurses",
-    "foreign_farm_workers",
-    "share_farmers",
-    "newspaper_sellers",
 }
 
 
@@ -191,6 +186,66 @@ def test_no_clause_reaches_a_pay_limit_or_another_countrys_system():
     } | {"foreign_agreement"}
 
 
+def test_which_rules_on_pay_each_clause_leaves():
+    """409(d) defines a uniformed member's wages subject to (a)(1) alone,
+    and 409(e) a volunteer's subject to all of (a). The rule on election
+    pay is 410(a)'s and the agreement's, not 409(a)'s, and the coverage of
+    the work already holds the agreement's."""
+    step_7 = {name for name, row in EXCLUSIONS.items() if row.step == 7}
+    left = {
+        name: {rule for rule in step_7 if leaves_pay_rule(clause, rule)}
+        for name, clause in CLAUSES.items()
+    }
+    assert left == {
+        "state_agreement": step_7 - {"election_pay"},
+        "tribal_agreement": step_7 - {"election_pay"},
+        "uniformed_service": set(),
+        "peace_corps": step_7 - {"election_pay"},
+        "international_transfer": step_7,
+    }
+    for name in EXCLUSIONS.keys() - step_7:
+        with pytest.raises(UnknownExclusionError):
+            leaves_pay_rule(CLAUSES["uniformed_service"], name)
+
+
+def test_whose_rows_read_the_agreement():
+    """The students' rows ask for a State or local school."""
+    clause = CLAUSES["state_agreement"]
+    for level, reads in (
+        ("state", True),
+        ("local", True),
+        ("state_or_local", True),
+        ("federal", False),
+        (UNKNOWN, False),
+    ):
+        made = component(2000, government_level=level)
+        assert rows_read(clause, "students", made) is reads
+        assert rows_read(clause, "state_local", made)
+        assert not rows_read(clause, "student_nurses", made)
+
+
+def test_the_facts_that_would_settle_what_an_agreement_leaves_out():
+    farm = {"agricultural_service": UNKNOWN}
+    pupil = {"enrollment": UNKNOWN}
+    assert effect_facts(component(2000)) == frozenset()
+    assert effect_facts(component(2000, **farm)) == farm.keys()
+    assert effect_facts(component(2000, **farm, **pupil)) == (
+        farm.keys() | pupil.keys()
+    )
+    assert not student_question(component(2000))
+    for enrollment in ("regularly_attending", UNKNOWN):
+        assert student_question(component(2000, enrollment=enrollment))
+
+
+def test_a_transfer_counts_whatever_the_employers_level_is():
+    """410(r) names the transfer, the organization and the work alone."""
+    _, facts, _ = APPLYING["international_transfer"]
+    for level in ("private", UNKNOWN):
+        made = component(2000, **{**facts, "government_level": level})
+        applies = CLAUSES["international_transfer"].applies
+        assert evaluate(applies, made) is Truth.TRUE
+
+
 @pytest.mark.parametrize("excluded", EXCLUDED)
 @pytest.mark.parametrize("name", APPLYING)
 def test_a_clause_beside_an_exclusion(name, excluded):
@@ -203,9 +258,7 @@ def test_a_clause_beside_an_exclusion(name, excluded):
     _, given, _ = APPLYING[name]
     year = 2020 if name == "tribal_agreement" else 2000
     result = PLAIN.classify(component(year, **{**given, **facts}))
-    if name == "tribal_agreement" and excluded in OTHER_WORK:
-        assert codes(result) == {ReasonCode.FACTS_CONTRADICT}
-    elif name == "international_transfer":
+    if name == "international_transfer":
         # The clause doesn't say "notwithstanding".
         assert status(result) == OPEN
         assert result.reasons[0].clause == "42 U.S.C. 410(r)"

@@ -13,7 +13,7 @@ from fractions import Fraction
 from unittest import mock
 
 import pytest
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from populace_dynamics.income_resources import coverage_classifier
@@ -41,6 +41,7 @@ from populace_dynamics.income_resources.coverage_facts import (
     ClassifierSettings,
     ComponentError,
     CoverageStatus,
+    CreditAndTax,
     EarningsComponent,
     FactKind,
     FactValueError,
@@ -100,14 +101,18 @@ def component(
         income_year=year,
         remuneration_type=kind,
         amount_cents=cents,
-        single_employer=single,
+        all_counted_pay_of_one_employer=single,
         job_months=months,
         facts={**base, **facts},
     )
 
 
 def own_business(year=2000, cents=20_000_00, *, months=UNKNOWN, **facts):
-    facts = {"employee_status": "not_employee", **facts}
+    facts = {
+        "employee_status": "not_employee",
+        "common_law_employee": False,
+        **facts,
+    }
     return component(
         year, cents, kind="self_employment", months=months, **facts
     )
@@ -162,7 +167,9 @@ PUBLISHED = {
                 2024,
                 9_000_00,
                 agricultural_service="other_agricultural_labor",
+                farm_employer_payroll_cents=UNKNOWN,
                 pay_form="cash_equivalent_transfer",
+                cash_equivalent_transfer_date="from_1995_08_07",
             ),
             WAGE,
         )
@@ -227,6 +234,7 @@ PUBLISHED = {
                 ministerial_service="order_duties",
                 religious_order_service="vowed_active",
                 employee_status=employee,
+                common_law_employee=UNKNOWN,
             ),
             NOT,
         )
@@ -322,6 +330,7 @@ _FOREIGN = {
     "foreign_government_service": "direct",
     "american_employer": False,
 }
+_COVERED = {"section_218_coverage": "covered"}
 _TRANSFER = {
     "government_level": "international_organization",
     "international_organization_service": "designated",
@@ -330,12 +339,29 @@ _TRANSFER = {
 #: With pay below $100, the nonprofit pay limit isn't met.
 _SMALL = {"employer_exempt_status": "other_501a"}
 _POLLS = {**_STATE, "election_work": True}
+_NO_ELECTION_RULE = {"election_worker_agreement_term": "no_exclusion"}
 _LOWER_AMOUNT = {
-    "section_218_coverage": "covered",
+    "section_218_coverage": UNKNOWN,
     "election_worker_agreement_term": "lower_amount",
 }
 _VENDOR = {"newspaper_service_arrangement": "fixed_price_vendor"}
 _HOME = {"work_setting": "private_home_domestic"}
+_OWN_ACCOUNT = {
+    "employee_status": "not_employee",
+    "common_law_employee": False,
+}
+_STATUS_UNSAID = {
+    "employee_status": UNKNOWN,
+    "common_law_employee": UNKNOWN,
+}
+_FARM_HOME = {
+    "work_setting": "farm_home_domestic",
+    "agricultural_service": "other_agricultural_labor",
+}
+_BOAT = {
+    "fishing_catch_share_arrangement": "meets_former_test",
+    "craft_service": "american_craft",
+}
 _FEES = {**_STATE, "public_office_fee_basis": True}
 _AT_SCHOOL = {
     "enrollment": "regularly_attending",
@@ -463,11 +489,11 @@ EXAMPLES = [
     (component(2000, **_VENDOR, age=18), OPEN),
     (component(2000, newspaper_distributor_contract=True), SELF),
     (
-        component(1980, fishing_catch_share_arrangement="meets_former_test"),
-        OPEN,
+        component(1980, **_BOAT),
+        SELF,
     ),
     (
-        component(2000, fishing_catch_share_arrangement="meets_former_test"),
+        component(2000, **_BOAT),
         SELF,
     ),
     # Step 7.
@@ -477,24 +503,26 @@ EXAMPLES = [
     (component(2000, 1_378_35, **_HOME), WAGE),
     (component(2000, 1_378_35, **_HOME, single=False), OPEN),
     (component(2000, 1_378_35, **_HOME, single=UNKNOWN), OPEN),
-    # Computing the payments to the nearest dollar could cross the limit.
-    (component(1980, 49_99, **_HOME), OPEN),
-    (component(2000, 1_199_99, **_HOME), OPEN),
-    (component(2000, 1_200_00, **_HOME), OPEN),
-    # The captures conflict on $50 to $999.99 in 1994.
+    # The recorded pay already holds any rounding under 409(c).
+    (component(1980, 49_99, **_HOME), NOT),
+    (component(2000, 1_199_99, **_HOME), NOT),
+    (component(2000, 1_200_00, **_HOME), WAGE),
+    # In 1994 a year's pay under $1,000 counts by the quarter.
     (component(1994, 24_99, **_HOME), NOT),
     (component(1994, 100_00, **_HOME), OPEN),
     (component(1994, 800_00, **_HOME), OPEN),
     (component(1994, 1_500_00, **_HOME), WAGE),
-    (component(1994, 24_99, work_setting="farm_home_domestic"), NOT),
-    (component(1994, 100_00, work_setting="farm_home_domestic"), OPEN),
-    (component(1994, 800_00, work_setting="farm_home_domestic"), OPEN),
-    (component(1994, 1_500_00, work_setting="farm_home_domestic"), WAGE),
-    (component(1993, 100_00, work_setting="farm_home_domestic"), NOT),
+    (component(1994, 24_99, **_FARM_HOME), NOT),
+    (component(1994, 100_00, **_FARM_HOME), NOT),
+    (component(1994, 800_00, **_FARM_HOME), WAGE),
+    (component(1994, 1_500_00, **_FARM_HOME), WAGE),
+    (component(1993, 100_00, **_FARM_HOME), NOT),
+    # Pay in kind is out under the farm rule and the domestic one alike.
+    (component(1994, 1_500_00, **_FARM_HOME, pay_form="noncash"), NOT),
     (component(2000, 5_000_00, **_POLLS), WAGE),
     (component(2000, 50_00, **_POLLS), NOT),
     # An agreement can set a lower amount for election workers. Below the
-    # statutory amount it decides, and nobody records what it is.
+    # statutory amount only the coverage of this work settles it.
     (component(2000, 5_000_00, **_POLLS, **_LOWER_AMOUNT), WAGE),
     (component(2000, 50_00, **_POLLS, **_LOWER_AMOUNT), OPEN),
     (component(2000, 5_000_00, fishing_rights_income="exempt"), NOT),
@@ -504,23 +532,16 @@ EXAMPLES = [
     ),
     (component(2000, fishing_rights_income=UNKNOWN), OPEN),
     # Work that isn't an employee's.
-    (component(2000, employee_status="not_employee"), SELF),
-    (
-        component(
-            2000,
-            employee_status="not_employee",
-            trade_or_business="neither",
-        ),
-        NOT,
-    ),
-    (component(2000, employee_status=UNKNOWN), OPEN),
+    (component(2000, **_OWN_ACCOUNT), SELF),
+    (component(2000, **_OWN_ACCOUNT, trade_or_business="neither"), NOT),
+    (component(2000, **_STATUS_UNSAID), OPEN),
     # Self-employment.
     (own_business(), SELF),
     (own_business(cents=-5_000_00), SELF),
     (own_business(trade_or_business="neither"), NOT),
     (own_business(trade_or_business=UNKNOWN), OPEN),
     (own_business(1980, sect_exemption_1402g=True), NOT),
-    (own_business(1987, sect_exemption_1402g=True), OPEN),
+    (own_business(1987, sect_exemption_1402g=True), NOT),
     (own_business(public_office_functions=True), NOT),
     (own_business(fishing_rights_income="exempt"), NOT),
     (own_business(fishing_rights_income=UNKNOWN), OPEN),
@@ -581,10 +602,6 @@ class TestExamples:
                 {"place_of_work": "outside_united_states"},
                 ReasonCode.RULE_MISSING,
             ),
-            (
-                {"place_of_work": "northern_mariana_islands"},
-                ReasonCode.RULE_MISSING,
-            ),
             ({"place_of_work": UNKNOWN}, ReasonCode.FACT_MISSING),
             # 18 at the end of the year: the birthday isn't recorded.
             ({**_VENDOR, "age": 18}, ReasonCode.FACT_MISSING),
@@ -596,15 +613,6 @@ class TestExamples:
                 ReasonCode.EXCLUSION_NOT_RULED_OUT,
             ),
             ({"citizenship": "not_us_citizen", "visa_status": UNKNOWN}, None),
-            (
-                {
-                    **_POLLS,
-                    **_MEMBER,
-                    "section_218_coverage": "covered",
-                    "election_worker_agreement_term": "lower_amount",
-                },
-                ReasonCode.CASE_NOT_EXPRESSED,
-            ),
             (
                 {"ministerial_service": "christian_science_practitioner"},
                 ReasonCode.LAW_OPEN,
@@ -706,15 +714,18 @@ class TestDatesAndTerms:
             # A newspaper distributor's contract counts from 1996.
             (component(1995, newspaper_distributor_contract=True), WAGE),
             (component(1996, newspaper_distributor_contract=True), SELF),
-            # 26 U.S.C. 3508 applies from 1983. From then on, the contract
-            # and an employee's status contradict each other.
+            # 26 U.S.C. 3508 applies from 1983, whatever the status under
+            # 410(j) is.
             (component(1982, direct_seller_contract=True), WAGE),
-            (component(1983, direct_seller_contract=True), OPEN),
-            # Public Law 103-296 section 306 reaches 1979 to 1984.
-            (own_business(1978, **_IN_CANADA), SELF),
+            (component(1983, direct_seller_contract=True), SELF),
+            (component(1982, real_estate_agent_contract=True), WAGE),
+            (component(1983, real_estate_agent_contract=True), SELF),
+            # Public Law 103-296 section 306 reaches 1979 to 1984. No
+            # certificate can be in effect in another year.
+            (own_business(1978, **_IN_CANADA), OPEN),
             (own_business(1979, **_IN_CANADA), NOT),
             (own_business(1984, **_IN_CANADA), NOT),
-            (own_business(1985, **_IN_CANADA), SELF),
+            (own_business(1985, **_IN_CANADA), OPEN),
             # An electing order's member abroad needs citizenship to 1983,
             # and citizenship or residence from 1984.
             (
@@ -766,12 +777,214 @@ class TestDatesAndTerms:
         )
         assert status(PLAIN.classify(made)) == expected
 
+    @pytest.mark.parametrize("polls", [True, False])
+    @pytest.mark.parametrize("fees", [True, UNKNOWN])
+    @pytest.mark.parametrize("elected", [True, UNKNOWN])
+    def test_fees_dont_matter_for_a_member_of_the_system(
+        self, polls, fees, elected
+    ):
+        """410(a)(7)(F) covers only who isn't a member, with fees or not."""
+        made = component(
+            2000,
+            **_STATE,
+            **_ALIEN,
+            election_work=polls,
+            public_office_fee_basis=fees,
+            public_office_1968_exemption_election=elected,
+            public_retirement_system_participation="qualified_member",
+        )
+        assert status(PLAIN.classify(made)) == NOT
+
     def test_an_unrecorded_fee_basis_settles_nothing_about_election_pay(self):
         """Fees take a nonresident alien's pay out, and other pay is wages."""
         made = component(2000, 5_000_00, **_POLLS, **_ALIEN)
         for fees, expected in ((True, NOT), (False, WAGE), (UNKNOWN, OPEN)):
             changed = made.with_facts({"public_office_fee_basis": fees})
             assert status(PLAIN.classify(changed)) == expected
+
+
+class TestPayLimits:
+    @pytest.mark.parametrize(
+        ("cents", "expected"), [(99_99, NOT), (100_00, WAGE), (100_01, WAGE)]
+    )
+    def test_a_home_workers_cash(self, cents, expected):
+        """409(a)(8) counts all the cash, not cash beside something else."""
+        made = component(
+            2023, cents, statutory_homeworker=True, common_law_employee=False
+        )
+        assert status(PLAIN.classify(made)) == expected
+
+    @pytest.mark.parametrize(
+        ("year", "transfer", "expected"),
+        [
+            (2010, UNKNOWN, WAGE),
+            (1995, "from_1995_08_07", WAGE),
+            (1995, "before_1995_08_07", NOT),
+            (1995, UNKNOWN, OPEN),
+            (1994, UNKNOWN, NOT),
+        ],
+    )
+    def test_a_harvest_workers_transfer_in_kind(
+        self, year, transfer, expected
+    ):
+        """One reading of what counts as cash serves the harvest case and
+        the farm limit. The work was done in July."""
+        made = component(
+            year,
+            150_00,
+            months=(7,),
+            agricultural_service="seasonal_hand_harvest",
+            farm_employer_payroll_cents=2_500_00,
+            pay_form="cash_equivalent_transfer",
+            cash_equivalent_transfer_date=transfer,
+        )
+        result = PLAIN.classify(made)
+        assert status(result) == expected
+        if expected == OPEN:
+            assert result.reasons[0].facts == (
+                "cash_equivalent_transfer_date",
+            )
+
+    def test_pay_from_the_same_charity_for_another_job(self):
+        """The limit adds up everything that the organization pays."""
+        made = component(
+            2022, 99_99, single=False, employer_exempt_status="section_501c3"
+        )
+        result = PLAIN.classify(made)
+        assert status(result) == OPEN
+        assert codes(result) == {ReasonCode.EMPLOYER_PAY_INCOMPLETE}
+
+    def test_a_transfer_under_another_limit_on_cash_is_a_question_of_law(self):
+        made = component(
+            2010,
+            80_00,
+            agricultural_service="other_agricultural_labor",
+            farm_employer_payroll_cents=2_500_00,
+            pay_form="cash_equivalent_transfer",
+            cash_equivalent_transfer_date=UNKNOWN,
+            statutory_homeworker=True,
+            common_law_employee=False,
+        )
+        # Below $100 however it counts. At $120 the answers differ.
+        assert status(PLAIN.classify(made)) == NOT
+        result = PLAIN.classify(replace(made, amount_cents=120_00))
+        assert status(result) == OPEN
+        assert codes(result) == {ReasonCode.LAW_OPEN}
+
+
+#: Work and employers with a limit that counts what the employer pays.
+_UNDER_THE_EMPLOYERS_LIMIT = {
+    "exempt employer": _SMALL,
+    "domestic work": _HOME,
+    "casual work": {"work_setting": "other_nonbusiness"},
+    "farm work": {
+        "agricultural_service": "other_agricultural_labor",
+        "farm_employer_payroll_cents": 1_000_00,
+    },
+    "hand harvest": {
+        "agricultural_service": "seasonal_hand_harvest",
+        "farm_employer_payroll_cents": 5_000_00,
+    },
+    "home work": {"statutory_homeworker": True, "common_law_employee": False},
+}
+_HANDED_OVER = pytest.mark.parametrize(
+    "work",
+    _UNDER_THE_EMPLOYERS_LIMIT.values(),
+    ids=_UNDER_THE_EMPLOYERS_LIMIT,
+)
+
+
+class TestTipsUnderTheOtherLimits:
+    """409(a)(6)-(8) and (14) count what the employer pays. Customers pay
+    tips, and 409(a)(10) has a limit of its own for them."""
+
+    @_HANDED_OVER
+    @pytest.mark.parametrize(
+        ("cents", "expected", "sure"),
+        [
+            (19_99, NOT, 0),
+            (20_00, OPEN, 0),
+            (80_00, OPEN, 0),
+            (239_89, OPEN, 20_00),
+            (1_000_00, OPEN, 780_11),
+        ],
+    )
+    def test_only_the_limit_on_tips_counts_them(
+        self, work, cents, expected, sure
+    ):
+        made = component(2022, cents, **work, tip_income=True)
+        result = PLAIN.classify(made)
+        assert status(result) == expected
+        assert result.covered_in_any_case_cents == sure
+        assert {r.exclusion_id for r in result.reasons} - {None} == {
+            "tips_pay"
+        }
+
+    @_HANDED_OVER
+    def test_tips_in_kind_are_never_wages(self, work):
+        made = component(2022, **work, tip_income=True, pay_form="noncash")
+        assert status(PLAIN.classify(made)) == NOT
+
+    @_HANDED_OVER
+    def test_pay_that_may_be_tips_isnt_settled_by_the_employers_limit(
+        self, work
+    ):
+        """$80 is under each of these limits, and may be tips."""
+        made = component(2022, 80_00, **work)
+        assert status(PLAIN.classify(made)) == NOT
+        unsaid = made.with_facts({"tip_income": UNKNOWN})
+        result = PLAIN.classify(unsaid)
+        assert status(result) == OPEN
+        assert any("tip_income" in reason.facts for reason in result.reasons)
+
+    @pytest.mark.parametrize(
+        ("work", "cents", "expected"),
+        [
+            # Former 410(a)(10)(A) counted "the remuneration for such
+            # service" and named no payer.
+            (_SMALL, 49_99, NOT),
+            (_SMALL, 50_00, OPEN),
+            # The other limits had their present words, for a quarter.
+            (_HOME, 49_99, OPEN),
+            ({"work_setting": "other_nonbusiness"}, 49_99, OPEN),
+        ],
+    )
+    def test_the_limits_to_1977(self, work, cents, expected):
+        made = component(1975, cents, **work, tip_income=True)
+        assert status(PLAIN.classify(made)) == expected
+
+    def test_election_pay_names_no_payer(self):
+        """410(a)(7)(F)(iv): "the remuneration paid in a calendar year"."""
+        made = component(2020, 80_00, **_POLLS, tip_income=True)
+        assert status(PLAIN.classify(made)) == NOT
+
+
+class TestAnElectingOrdersMember:
+    """409(g) counts at least $100 for each month of such service."""
+
+    @pytest.mark.parametrize("single", [True, False])
+    @pytest.mark.parametrize("cents", [1, 49_99, 99_99, 100_00, 1_000_00])
+    @pytest.mark.parametrize("year", [1975, 1980, 2020])
+    def test_the_exempt_employers_limit_is_always_met(
+        self, year, cents, single
+    ):
+        member = {**_ELECTING_MEMBER, "place_of_work": "united_states"}
+        made = component(year, cents, single=single, **_SMALL, **member)
+        assert status(PLAIN.classify(made)) == WAGE
+        for name in ("order_coverage_election", "religious_order_service"):
+            unsaid = made.with_facts({name: UNKNOWN})
+            assert status(PLAIN.classify(unsaid)) == OPEN
+
+    def test_work_that_isnt_a_ministry_asks_nothing_about_an_order(self):
+        made = component(
+            2020,
+            80_00,
+            **_SMALL,
+            religious_order_service=UNKNOWN,
+            order_coverage_election=UNKNOWN,
+        )
+        assert made.fact("ministerial_service") == "none"
+        assert status(PLAIN.classify(made)) == NOT
 
 
 class TestStepEight:
@@ -799,6 +1012,55 @@ class TestStepEight:
             made = made.with_facts({missing: UNKNOWN})
         result = PLAIN.classify(made)
         assert status(result) == OPEN
+
+    @pytest.mark.parametrize(
+        ("exemption", "expected"), [("none", SELF), ("in_effect", NOT)]
+    )
+    def test_one_exception_of_411c2_never_hides_another(
+        self, exemption, expected
+    ):
+        """A minister transferred to an international organization, whose pay
+        409(a)(14) leaves out. After the transfer 410(a)(15) doesn't describe
+        the service, so 411(c)(2)(C) doesn't either. (D) still does."""
+        row = "se_ordinary_employee_1968_2026"
+        (rule,) = [r for r in REGISTRY.rules if r.rule_id == row]
+        orders = [
+            rule.cases[turn:] + rule.cases[:turn]
+            for turn in range(len(rule.cases))
+        ]
+        for cases in (*orders, tuple(reversed(rule.cases))):
+            made_with = classifier(
+                registry=replace(
+                    REGISTRY,
+                    rules=tuple(
+                        (
+                            replace(rule, cases=cases)
+                            if each.rule_id == row
+                            else each
+                        )
+                        for each in REGISTRY.rules
+                    ),
+                )
+            )
+            for transferred in (True, False, UNKNOWN):
+                result = made_with.classify(
+                    component(
+                        2020,
+                        50_00,
+                        **{
+                            **_TRANSFER,
+                            "transferred_under_section_3582": transferred,
+                        },
+                        **_SMALL,
+                        ministerial_service="minister",
+                        minister_exemption_1402e=exemption,
+                    )
+                )
+                assert status(result) == expected
+                if transferred is True and expected == SELF:
+                    last = result.reasons[-1]
+                    assert last.rule_id == row
+                    assert last.case_id == "ministry_or_order_duties"
 
     def test_every_established_exclusion_reports_step_8(self):
         """Noncovered always carries a reason from the rows of step 8."""
@@ -860,11 +1122,10 @@ class TestLawOutsideTheExclusions:
         assert status(PLAIN.classify(abroad)) == OPEN
 
     def test_a_pay_limit_outlasts_every_clause(self):
-        """The clauses define employment, and 409(a) defines wages."""
+        """The clauses define employment, and 409(a) defines wages. 409(d)
+        alone defines a uniformed member's, so it isn't among these."""
         tips = {"tip_income": True, "pay_form": "noncash"}
         for facts in (
-            _CADET,
-            {**_FEDERAL, "federal_service_kind": "uniformed_active_duty"},
             {**_STATE, "section_218_coverage": "covered"},
             {**_COUNCIL, "tribal_coverage_agreement": "in_effect"},
         ):
@@ -882,6 +1143,8 @@ class TestLawOutsideTheExclusions:
             (2018, (11,), "in_effect", False, WAGE),
             # No agreement can be in effect before October 2018.
             (2018, (3,), "in_effect", False, OPEN),
+            (2018, (9, 10), "in_effect", False, OPEN),
+            (2018, UNKNOWN, "in_effect", False, WAGE),
             (2010, UNKNOWN, "in_effect", False, OPEN),
         ],
     )
@@ -911,7 +1174,7 @@ class TestLawOutsideTheExclusions:
         assert status(PLAIN.classify(parish)) == SELF
 
     def test_an_unrecorded_agreement_for_a_federal_worker(self):
-        """418(b)(5) counts some federal workers as a State's, and the
+        """418(b)(5) lets a State deem some federal workers its own, and the
         students' rows read the agreement for a State's own alone."""
         facts = {**_FEDERAL, **_AT_SCHOOL}
         for agreement, expected in (
@@ -955,31 +1218,74 @@ class TestLawOutsideTheExclusions:
         }
         made = component(2000, **facts)
         assert status(PLAIN.classify(made)) == NOT
-        for place in (
-            "outside_united_states",
-            "northern_mariana_islands",
-            UNKNOWN,
-        ):
+        # The Northern Mariana Islands are inside from 1987.
+        there = made.with_facts({"place_of_work": "northern_mariana_islands"})
+        assert status(PLAIN.classify(there)) == NOT
+        for place in ("outside_united_states", UNKNOWN):
             moved = made.with_facts({"place_of_work": place})
             result = PLAIN.classify(moved)
             assert status(result) == OPEN
         named = [
-            reason.facts
+            (reason.code, reason.facts)
             for reason in result.reasons
             if reason.exclusion_id == "student_exchange_visas"
         ]
-        assert named == [("place_of_work",)]
+        # Work done abroad would leave a question of law.
+        assert named == [
+            (ReasonCode.FACT_MISSING, ("place_of_work",)),
+            (ReasonCode.LAW_OPEN, ()),
+        ]
 
-    def test_a_distributor_and_a_clause_that_counts_the_service_in(self):
-        """410(q) and 410(l) can't both have the last word."""
-        soldier = component(
-            2000,
+    @pytest.mark.parametrize(
+        "contract",
+        [
+            "direct_seller_contract",
+            "newspaper_distributor_contract",
+            "real_estate_agent_contract",
+        ],
+    )
+    def test_a_3508_contract_beside_a_clause_that_counts_the_service_in(
+        self, contract
+    ):
+        """410(q) and the clause each apply notwithstanding other law, and
+        nothing says which has the last word."""
+        soldier = {
             **_FEDERAL,
-            federal_service_kind="uniformed_active_duty",
-            newspaper_distributor_contract=True,
+            "federal_service_kind": "uniformed_active_duty",
+        }
+        council = {**_COUNCIL, "tribal_coverage_agreement": "in_effect"}
+        for facts in (soldier, council):
+            made = component(2020, **facts)
+            assert status(PLAIN.classify(made)) == WAGE
+            result = PLAIN.classify(made.with_facts({contract: True}))
+            assert status(result) == OPEN
+            assert codes(result) == {ReasonCode.LAW_OPEN}
+            assert result.reasons[0].clause == "42 U.S.C. 410(q)"
+            assert result.reasons[0].facts == (contract,)
+            unsaid = PLAIN.classify(made.with_facts({contract: UNKNOWN}))
+            assert status(unsaid) == OPEN
+            assert unsaid.reasons[0].code is ReasonCode.FACT_MISSING
+            assert unsaid.reasons[0].facts == (contract,)
+
+    @pytest.mark.parametrize(
+        "rule",
+        [
+            {"employer_exempt_status": "other_501a"},
+            {**_HOME},
+            {"work_setting": "other_nonbusiness", "pay_form": "noncash"},
+        ],
+    )
+    def test_no_rule_on_pay_reaches_a_uniformed_member(self, rule):
+        """409(d) counts basic pay, subject to 409(a)(1) alone."""
+        soldier = {
+            **_FEDERAL,
+            "federal_service_kind": "uniformed_active_duty",
+        }
+        assert status(PLAIN.classify(component(2020, 50_00, **soldier))) == (
+            WAGE
         )
-        result = PLAIN.classify(soldier)
-        assert codes(result) == {ReasonCode.FACTS_CONTRADICT}
+        made = component(2020, 50_00, **soldier, **rule)
+        assert status(PLAIN.classify(made)) == WAGE
 
     def test_a_transferred_employee_overrides_nothing_silently(self):
         """410(r) counts the service as employment too."""
@@ -993,37 +1299,33 @@ class TestLawOutsideTheExclusions:
         assert result.reasons[0].clause == "42 U.S.C. 410(r)"
 
     @pytest.mark.parametrize(
-        "value",
-        [
-            value
-            for value in FACTS["mixed_work_in_job"].domain()
-            if value != "one_kind"
-        ],
-    )
-    def test_a_job_of_two_kinds_of_work_is_open(self, value):
-        for made in (
-            component(2000, mixed_work_in_job=value),
-            component(1975, **_STATE, mixed_work_in_job=value),
-            own_business(mixed_work_in_job=value),
-        ):
-            result = PLAIN.classify(made)
-            assert status(result) == OPEN
-            assert codes(result) == {ReasonCode.MIXED_WORK}
-            assert result.reasons[0].clause == "42 U.S.C. 410(b)"
-
-    @pytest.mark.parametrize(
         "facts",
         [
             {"nonresident_alien_status": "nonresident_alien"},
             {"visa_status": "f1"},
             {"federal_service_kind": "uniformed_active_duty"},
-            {"direct_seller_contract": True},
+            {"common_law_employee": True, "employee_status": "not_employee"},
             {"foreign_government_service": "direct"},
             {**_STATE, "family_relationship": "spouse"},
             {"religious_order_service": "unvowed"},
             {"federal_service_kind": "penal_inmate"},
             {"state_local_service_kind": "patient_or_inmate"},
             {"section_218_coverage": "covered"},
+            {
+                "fishing_catch_share_arrangement": "meets_former_test",
+                "craft_service": "none",
+            },
+            {"work_setting": "farm_nonbusiness"},
+            {
+                "agricultural_service": "other_agricultural_labor",
+                "farm_employer_payroll_cents": 19_999_99,
+            },
+            {
+                **_FEDERAL,
+                "federal_service_kind": "uniformed_active_duty",
+                "tip_income": True,
+                "pay_form": "noncash",
+            },
         ],
     )
     def test_facts_that_contradict_each_other_settle_nothing(self, facts):
@@ -1035,6 +1337,680 @@ class TestLawOutsideTheExclusions:
         assert not PLAIN.contradictions(component(2000))
 
 
+#: A person whom nobody directs, paid for a public office.
+_OFFICER = {
+    **_OWN_ACCOUNT,
+    "public_office_functions": True,
+    "trade_or_business": "neither",
+}
+
+
+class TestClausesBeforeTheStatus:
+    """A clause can count service that isn't an employee's as employment."""
+
+    @pytest.mark.parametrize(
+        ("year", "facts", "unrecorded", "excluded"),
+        [
+            # 418a(b)(1): a council's members and its head.
+            (
+                2022,
+                {**_COUNCIL, "tribal_coverage_agreement": "in_effect"},
+                "tribal_coverage_agreement",
+                "none",
+            ),
+            (
+                2016,
+                {
+                    **_COUNCIL,
+                    "tribal_coverage_agreement": "names_prior_period",
+                    "tribal_taxes_timely_paid": True,
+                },
+                "tribal_taxes_timely_paid",
+                False,
+            ),
+            # 418(b)(3): the term "employee" includes an officer.
+            (
+                2016,
+                {"government_level": "local", **_COVERED},
+                "section_218_coverage",
+                "not_covered",
+            ),
+            # 418(b)(5): an inspector whom the State deems its employee.
+            (
+                1990,
+                {**_FEDERAL, **_MEMBER, **_COVERED},
+                "section_218_coverage",
+                "not_covered",
+            ),
+        ],
+    )
+    def test_an_agreement_covers_an_officer(
+        self, year, facts, unrecorded, excluded
+    ):
+        made = component(year, 1_200_00, **facts, **_OFFICER)
+        result = PLAIN.classify(made)
+        assert status(result) == WAGE
+        assert codes(result) == {ReasonCode.COVERAGE_ESTABLISHED}
+        without = made.with_facts({unrecorded: excluded})
+        assert status(PLAIN.classify(without)) == NOT
+        unsaid = PLAIN.classify(made.with_facts({unrecorded: UNKNOWN}))
+        assert status(unsaid) == OPEN
+        assert unsaid.reasons[0].code is ReasonCode.FACT_MISSING
+        assert unrecorded in unsaid.reasons[0].facts
+
+    @pytest.mark.parametrize(
+        "kind", ["uniformed_active_duty", "peace_corps_volunteer"]
+    )
+    def test_the_status_doesnt_matter_beside_410l_or_410o(self, kind):
+        for facts in (_OWN_ACCOUNT, _STATUS_UNSAID):
+            made = component(
+                1976, **_FEDERAL, federal_service_kind=kind, **facts
+            )
+            assert status(PLAIN.classify(made)) == WAGE
+
+    def test_step_8_for_a_nonemployee_whom_a_clause_counts_in(self):
+        """411(c)(2) speaks of service "as an employee". Whether that holds
+        somebody whom only an agreement counts in isn't settled."""
+        tips = component(
+            2022,
+            **{**_COUNCIL, "tribal_coverage_agreement": "in_effect"},
+            **_OWN_ACCOUNT,
+            tip_income=True,
+            pay_form="noncash",
+        )
+        result = PLAIN.classify(tips)
+        assert status(result) == OPEN
+        assert result.reasons[-1].code is ReasonCode.LAW_OPEN
+        assert result.reasons[-1].case_id == "not_employee_service"
+        # Both answers leave out pay that isn't from a business.
+        neither = tips.with_facts({"trade_or_business": "neither"})
+        assert status(PLAIN.classify(neither)) == NOT
+
+    def test_a_business_of_ones_own_beside_an_agreement(self):
+        """The agreement makes this very work employment."""
+        made = own_business(2020, **{**_STATE, **_COVERED})
+        result = PLAIN.classify(made)
+        assert codes(result) == {ReasonCode.FACTS_CONTRADICT}
+        assert PLAIN.contradictions(made)
+        for other in ("not_covered", UNKNOWN):
+            changed = made.with_facts({"section_218_coverage": other})
+            assert status(PLAIN.classify(changed)) == SELF
+
+    @pytest.mark.parametrize("agreement", ["covered", "not_covered", UNKNOWN])
+    @pytest.mark.parametrize(
+        "kind", ["uniformed_active_duty", "peace_corps_volunteer"]
+    )
+    def test_a_clause_that_may_apply_adds_nothing_to_one_that_does(
+        self, kind, agreement
+    ):
+        """An academy's student on active duty, whatever the agreement is."""
+        made = component(
+            2020,
+            1_200_00,
+            **{
+                **_CADET,
+                "federal_service_kind": kind,
+                "section_218_coverage": agreement,
+            },
+        )
+        assert status(PLAIN.classify(made)) == WAGE
+
+    def test_a_clause_that_may_drop_a_rule_on_pay(self):
+        """409(d) leaves no limit on a member's basic pay, so low pay from
+        an exempt employer turns on the kind of service."""
+        made = component(2020, 50_00, **_FEDERAL, **_SMALL)
+        assert status(PLAIN.classify(made)) == NOT
+        for kind, expected in (
+            ("uniformed_active_duty", WAGE),
+            ("peace_corps_volunteer", NOT),
+            (UNKNOWN, OPEN),
+        ):
+            changed = made.with_facts({"federal_service_kind": kind})
+            assert status(PLAIN.classify(changed)) == expected
+
+    def test_work_that_an_agreement_may_reach_only_if_its_farm_labor(self):
+        """418(c)(6)(D) lets an agreement cover excluded farm labor alone."""
+        parish = {**_STATE, **_COVERED, "ministerial_service": "minister"}
+        made = component(2000, **parish, agricultural_service=UNKNOWN)
+        result = PLAIN.classify(made)
+        assert status(result) == OPEN
+        assert result.reasons[0].code is ReasonCode.FACT_MISSING
+        assert result.reasons[0].facts == ("agricultural_service",)
+
+
+_TERM = "election_worker_agreement_term"
+
+
+class TestElectionWorkersUnderAnAgreement:
+    """The agreement's rule for the group, read with this worker's pay."""
+
+    @pytest.mark.parametrize(
+        ("year", "cents", "term", "recorded", "expected"),
+        [
+            # The statutory amount was $1,000 for 1999.
+            (1999, 999_99, "statutory_amount", UNKNOWN, NOT),
+            (1999, 1_000_00, "statutory_amount", UNKNOWN, WAGE),
+            (1999, 999_99, "statutory_amount", "not_covered", NOT),
+            (1999, 1_000_00, "statutory_amount", "covered", WAGE),
+            (1999, 50_00, "statutory_amount", "covered", OPEN),
+            (1999, 1_000_00, "statutory_amount", "not_covered", OPEN),
+            # An agreement can count its lower amount by the quarter, so a
+            # quarter's pay can fall out though the year's reaches $1,000.
+            (1999, 1_000_00, "lower_amount", UNKNOWN, OPEN),
+            (1999, 1_000_00, "lower_amount", "covered", WAGE),
+            (1999, 1_000_00, "lower_amount", "not_covered", OPEN),
+            # Four quarters of $49.99 are over the $100 a year of 1990.
+            (1990, 199_96, "lower_amount", "not_covered", NOT),
+            (1990, 199_96, "lower_amount", UNKNOWN, OPEN),
+            (1990, 199_97, "lower_amount", "not_covered", OPEN),
+            (1999, 50_00, "lower_amount", "covered", WAGE),
+            (1999, 50_00, "lower_amount", "not_covered", NOT),
+            (1999, 50_00, "lower_amount", UNKNOWN, OPEN),
+            (1999, 50_00, "no_exclusion", UNKNOWN, WAGE),
+            (1999, 50_00, "none", UNKNOWN, NOT),
+            (1999, 50_00, UNKNOWN, "covered", WAGE),
+            (1999, 50_00, UNKNOWN, "not_covered", NOT),
+            (1999, 50_00, UNKNOWN, UNKNOWN, OPEN),
+            # Before 1978 it was $50 for each quarter.
+            (1975, 49_99, "statutory_amount", UNKNOWN, NOT),
+            (1975, 50_00, "statutory_amount", UNKNOWN, OPEN),
+            (1975, 50_00, "statutory_amount", "covered", WAGE),
+            (1975, 199_96, "statutory_amount", "not_covered", NOT),
+            (1975, 199_97, "statutory_amount", "not_covered", OPEN),
+        ],
+    )
+    def test_the_status(self, year, cents, term, recorded, expected):
+        """The worker is in a qualified system, so without an agreement the
+        pay isn't covered."""
+        made = component(
+            year,
+            cents,
+            **{
+                "government_level": "local",
+                "election_work": True,
+                **_MEMBER,
+                _TERM: term,
+                "section_218_coverage": recorded,
+            },
+        )
+        assert status(PLAIN.classify(made)) == expected
+
+    def test_two_recorded_facts_that_disagree_are_named(self):
+        made = component(
+            1999,
+            50_00,
+            **{
+                **_POLLS,
+                **_COVERED,
+                _TERM: "statutory_amount",
+            },
+        )
+        result = PLAIN.classify(made)
+        assert codes(result) == {ReasonCode.FACTS_CONTRADICT}
+        assert result.reasons[0].facts == (_TERM, "section_218_coverage")
+        assert PLAIN.contradictions(made) == result.reasons
+
+    def test_the_computed_coverage_meets_the_other_facts(self):
+        """418(c)(6)(B) keeps a patient's work out of every agreement, and
+        the term with this pay says that one covers it."""
+        made = component(
+            1999,
+            1_000_00,
+            **{
+                **_POLLS,
+                "state_local_service_kind": "patient_or_inmate",
+                _TERM: "statutory_amount",
+                "section_218_coverage": UNKNOWN,
+            },
+        )
+        assert codes(PLAIN.classify(made)) == {ReasonCode.FACTS_CONTRADICT}
+        below = replace(made, amount_cents=999_99)
+        assert status(PLAIN.classify(below)) == NOT
+
+    @pytest.mark.parametrize("term", ["statutory_amount", "lower_amount"])
+    @pytest.mark.parametrize(
+        ("cents", "sure"), [(1_000_00, 850_03), (199_97, 50_00), (199_96, 0)]
+    )
+    def test_pay_that_is_sure_to_reach_the_quarterly_amount(
+        self, term, cents, sure
+    ):
+        made = component(
+            1975,
+            cents,
+            **{**_POLLS, _TERM: term, "section_218_coverage": UNKNOWN},
+        )
+        result = PLAIN.classify(made)
+        assert status(result) == OPEN
+        assert result.covered_in_any_case_cents == sure
+
+    @pytest.mark.parametrize(
+        ("year", "months", "facts", "expected", "sure"),
+        [
+            (1999, UNKNOWN, _MEMBER, OPEN, 850_03),
+            (1990, UNKNOWN, _MEMBER, OPEN, 850_03),
+            # The law covers a nonmember from 2 July 1991, at the statutory
+            # amount and without any agreement.
+            (1990, UNKNOWN, {}, OPEN, 850_03),
+            (1991, (3,), {}, OPEN, 850_03),
+            (1991, (9,), {}, WAGE, 0),
+            (1999, UNKNOWN, {}, WAGE, 0),
+            # Not one who is paid only by fees.
+            (1999, UNKNOWN, {"public_office_fee_basis": True}, OPEN, 850_03),
+            (1999, UNKNOWN, {"public_office_fee_basis": UNKNOWN}, OPEN, 0),
+            (
+                1999,
+                UNKNOWN,
+                {"public_retirement_system_participation": UNKNOWN},
+                OPEN,
+                0,
+            ),
+        ],
+    )
+    def test_a_quarter_under_a_lower_amount(
+        self, year, months, facts, expected, sure
+    ):
+        """POMS SL 30001.357 C has an agreement with "$50 a calendar
+        quarter". Three quarters of $49.99 can then fall out."""
+        made = component(
+            year,
+            1_000_00,
+            months=months,
+            **{**_POLLS, **_LOWER_AMOUNT, **facts},
+        )
+        result = PLAIN.classify(made)
+        assert status(result) == expected
+        assert result.covered_in_any_case_cents == sure
+
+    def test_an_unknown_total_settles_nothing(self):
+        made = component(
+            1999,
+            50_00,
+            single=UNKNOWN,
+            **{
+                **_POLLS,
+                **_MEMBER,
+                _TERM: "statutory_amount",
+                "section_218_coverage": UNKNOWN,
+            },
+        )
+        assert status(PLAIN.classify(made)) == OPEN
+
+    def test_the_term_says_nothing_about_other_work(self):
+        made = component(
+            1999, 50_00, **{**_STATE, **_COVERED, _TERM: "statutory_amount"}
+        )
+        assert status(PLAIN.classify(made)) == WAGE
+
+    def test_a_lower_amount_that_nobody_recorded_is_named(self):
+        made = component(1999, 50_00, **_POLLS, **_LOWER_AMOUNT)
+        result = PLAIN.classify(made)
+        assert ReasonCode.CASE_NOT_EXPRESSED in codes(result)
+        assert result.reasons[0].facts == ("section_218_coverage",)
+
+
+_ROW_410B = "included_and_excluded_service_1968"
+#: Half of a hospital worker's time is a student nurse's training, so no
+#: value of that fact holds for all the work.
+_NURSE_FOR_PART = {
+    "enrollment": "regularly_attending",
+    "student_nurse_service": UNKNOWN,
+}
+
+
+class TestTwoKindsOfWork:
+    """410(b): one pay period of one job is employment or it isn't."""
+
+    @pytest.mark.parametrize(
+        ("split", "expected", "code", "case_id"),
+        [
+            (
+                "covered_half_or_more",
+                WAGE,
+                ReasonCode.COVERAGE_ESTABLISHED,
+                "one_half_or_more_included",
+            ),
+            (
+                "excluded_more_than_half",
+                NOT,
+                ReasonCode.EXCLUSION_ESTABLISHED,
+                "more_than_one_half_excluded",
+            ),
+            (
+                "with_railroad_work",
+                OPEN,
+                ReasonCode.MIXED_WORK,
+                "railroad_service_in_pay_period",
+            ),
+            ("split_not_recorded", OPEN, ReasonCode.MIXED_WORK, None),
+            ("no_pay_period_of_31_days", OPEN, ReasonCode.MIXED_WORK, None),
+        ],
+    )
+    @pytest.mark.parametrize("year", [1968, 1990, 2020])
+    def test_each_split(self, year, split, expected, code, case_id):
+        made = component(
+            year,
+            1_200_00,
+            **_NURSE_FOR_PART,
+            mixed_work_in_job=split,
+            railroad_covered_service=(
+                UNKNOWN if split == "with_railroad_work" else False
+            ),
+        )
+        if split != "with_railroad_work":
+            made = made.with_facts({"railroad_covered_service": UNKNOWN})
+        result = PLAIN.classify(made)
+        assert status(result) == expected
+        (named,) = [
+            r for r in result.reasons if r.clause == "42 U.S.C. 410(b)"
+        ]
+        assert (named.code, named.rule_id, named.case_id) == (
+            code,
+            _ROW_410B,
+            case_id,
+        )
+        assert named.facts == ("mixed_work_in_job",)
+        # The same worker is unresolved if all the work is of one kind.
+        alone = made.with_facts({"mixed_work_in_job": "one_kind"})
+        assert status(PLAIN.classify(alone)) == OPEN
+
+    def test_the_rules_on_pay_still_apply(self):
+        """410(b) speaks of employment alone."""
+        half = {**_NURSE_FOR_PART, "mixed_work_in_job": "covered_half_or_more"}
+        for cents, expected in ((99_99, NOT), (100_00, WAGE)):
+            made = component(2020, cents, **half, **_SMALL)
+            assert status(PLAIN.classify(made)) == expected
+        # The rule on election pay is 410(a)(7)(F)'s, so it goes.
+        polls = component(
+            2020,
+            50_00,
+            **{**half, **_STATE, "election_work": UNKNOWN},
+        )
+        assert status(PLAIN.classify(polls)) == WAGE
+        tips = component(2020, 1_000_00, **half, tip_income=True)
+        result = PLAIN.classify(tips)
+        assert status(result) == OPEN
+        assert result.covered_in_any_case_cents == 780_11
+
+    @pytest.mark.parametrize(
+        ("year", "facts"),
+        [
+            # A dentist's daughter does office work, and housework at home.
+            (
+                2022,
+                {
+                    "work_setting": UNKNOWN,
+                    "family_relationship": "child",
+                    "age": 19,
+                },
+            ),
+            (2022, {"work_setting": UNKNOWN}),
+            (1975, {"work_setting": UNKNOWN}),
+            (
+                2022,
+                {
+                    "agricultural_service": UNKNOWN,
+                    "farm_employer_payroll_cents": 1_000_00,
+                },
+            ),
+            # Harvest pay under $150 isn't wages on a large farm either.
+            (
+                2022,
+                {
+                    "agricultural_service": UNKNOWN,
+                    "farm_employer_payroll_cents": 9_000_00,
+                },
+            ),
+            (
+                2022,
+                {
+                    "statutory_homeworker": UNKNOWN,
+                    "common_law_employee": False,
+                },
+            ),
+        ],
+    )
+    def test_the_whole_pay_never_meets_a_limit_on_one_kind_of_work(
+        self, year, facts
+    ):
+        """Nobody recorded how much of the $5,000 pays for each kind."""
+        half = {"mixed_work_in_job": "covered_half_or_more"}
+        made = component(year, 5_000_00, **facts, **half)
+        result = PLAIN.classify(made)
+        assert status(result) == OPEN
+        assert result.covered_in_any_case_cents == 0
+        assert ReasonCode.MIXED_WORK in codes(result)
+
+    @pytest.mark.parametrize(
+        ("cents", "facts", "expected"),
+        [
+            (5_000_00, _HOME, WAGE),
+            (2_000_00, _HOME, NOT),
+            (
+                100_00,
+                {"statutory_homeworker": True, "common_law_employee": False},
+                WAGE,
+            ),
+            (
+                99_99,
+                {"statutory_homeworker": True, "common_law_employee": False},
+                NOT,
+            ),
+        ],
+    )
+    def test_a_kind_recorded_for_all_the_work_brings_all_the_pay(
+        self, cents, facts, expected
+    ):
+        made = component(
+            2022, cents, **facts, mixed_work_in_job="covered_half_or_more"
+        )
+        assert status(PLAIN.classify(made)) == expected
+
+    @pytest.mark.parametrize(
+        "split",
+        ["with_railroad_work", "split_not_recorded"]
+        + ["no_pay_period_of_31_days"],
+    )
+    @pytest.mark.parametrize(
+        ("cents", "facts"),
+        [
+            (5_000_00, _FOREIGN_LAWS),
+            (5_000_00, {"fishing_rights_income": "exempt"}),
+            (5_000_00, {"tip_income": True, "pay_form": "noncash"}),
+            (15_00, {"tip_income": True}),
+            (99_99, _SMALL),
+        ],
+    )
+    def test_pay_that_is_out_whatever_the_split(self, split, cents, facts):
+        """None of these rules asks which work is employment."""
+        made = component(2020, cents, **facts, mixed_work_in_job=split)
+        if split == "with_railroad_work":
+            made = made.with_facts({"railroad_covered_service": UNKNOWN})
+        assert status(PLAIN.classify(made)) == NOT
+        plain = component(2020, cents, mixed_work_in_job=split)
+        if split == "with_railroad_work":
+            plain = plain.with_facts({"railroad_covered_service": UNKNOWN})
+        assert status(PLAIN.classify(plain)) == OPEN
+
+    def test_a_clause_that_counts_the_service_in_denies_the_split(self):
+        """410(o) counts all of a volunteer's service, a minister's too."""
+        made = component(
+            2010,
+            **_FEDERAL,
+            federal_service_kind="peace_corps_volunteer",
+            ministerial_service="minister",
+            mixed_work_in_job="excluded_more_than_half",
+        )
+        result = PLAIN.classify(made)
+        assert status(result) == OPEN
+        assert codes(result) == {ReasonCode.FACTS_CONTRADICT}
+
+    def test_the_split_sets_aside_an_election_limit_that_was_open(self):
+        """The limit is 410(a)(7)'s, and 410(b) counts all the service."""
+        polls = component(1975, 3_000_00, **_POLLS, **_LOWER_AMOUNT)
+        assert status(PLAIN.classify(polls)) == OPEN
+        half = polls.with_facts({"mixed_work_in_job": "covered_half_or_more"})
+        assert status(PLAIN.classify(half)) == WAGE
+
+    def test_mostly_excluded_work_is_noncovered_only_if_step_8_says_so(self):
+        most = {"mixed_work_in_job": "excluded_more_than_half"}
+        share = {"agricultural_share_arrangement": UNKNOWN}
+        made = component(2000, **most, **share)
+        result = PLAIN.classify(made)
+        assert status(result) == OPEN
+        assert ReasonCode.SELF_EMPLOYMENT_FACTS_MISSING in codes(result)
+        excluded = made.with_facts(
+            {"agricultural_share_arrangement": False, **_NURSE_FOR_PART}
+        )
+        assert status(PLAIN.classify(excluded)) == NOT
+        fees = component(
+            2000, **most, **_STATE, **_MEMBER, public_office_fee_basis=True
+        )
+        assert status(PLAIN.classify(fees)) == SELF
+        assert status(PLAIN.classify(own_business(2000, **most))) == SELF
+
+    @pytest.mark.parametrize(
+        ("split", "facts"),
+        [
+            # All the work is excluded, and half of it isn't.
+            ("covered_half_or_more", {"family_relationship": "spouse"}),
+            ("covered_half_or_more", {**_STATE, **_MEMBER}),
+            ("covered_half_or_more", _OWN_ACCOUNT),
+            # None of it is, and more than half is.
+            ("excluded_more_than_half", {}),
+            (
+                "excluded_more_than_half",
+                {
+                    **_FEDERAL,
+                    "federal_service_kind": "uniformed_active_duty",
+                },
+            ),
+            ("excluded_more_than_half", {**_STATE, **_COVERED}),
+        ],
+    )
+    def test_a_split_that_the_other_facts_deny(self, split, facts):
+        made = component(1980, **facts, mixed_work_in_job=split)
+        result = PLAIN.classify(made)
+        assert codes(result) == {ReasonCode.FACTS_CONTRADICT}
+        assert result.reasons[0].facts[0] == "mixed_work_in_job"
+        assert PLAIN.contradictions(made) == result.reasons
+
+    def test_a_split_with_which_the_other_facts_agree(self):
+        """Whichever is wrong, the status is the same."""
+        half = component(2000, mixed_work_in_job="covered_half_or_more")
+        assert status(PLAIN.classify(half)) == WAGE
+        most = component(
+            2000,
+            **_STATE,
+            **_MEMBER,
+            mixed_work_in_job="excluded_more_than_half",
+        )
+        assert status(PLAIN.classify(most)) == NOT
+
+    def test_a_business_of_ones_own_isnt_mixed_employment(self):
+        made = own_business(mixed_work_in_job="covered_half_or_more")
+        assert codes(PLAIN.classify(made)) == {ReasonCode.FACTS_CONTRADICT}
+
+    def test_the_split_needs_an_employee_inside_the_united_states(self):
+        half = component(2000, mixed_work_in_job="covered_half_or_more")
+        for facts in (
+            _STATUS_UNSAID,
+            {"place_of_work": UNKNOWN},
+            {"place_of_work": "outside_united_states"},
+        ):
+            result = PLAIN.classify(half.with_facts(facts))
+            assert status(result) == OPEN
+
+    def test_an_officer_whom_an_agreement_may_cover(self):
+        made = component(
+            2000,
+            **{**_STATE, "section_218_coverage": UNKNOWN},
+            **_OFFICER,
+            mixed_work_in_job="covered_half_or_more",
+        )
+        result = PLAIN.classify(made)
+        assert status(result) == OPEN
+        assert ReasonCode.FACTS_CONTRADICT not in codes(result)
+
+    def test_a_prior_beside_a_split(self):
+        """410(b) rules out what a prior for students counts, and leaves
+        the limit on an exempt employer's pay."""
+        made = component(
+            2020,
+            1_200_00,
+            **_NURSE_FOR_PART,
+            mixed_work_in_job="covered_half_or_more",
+            statutory_homeworker=UNKNOWN,
+            common_law_employee=False,
+        )
+        cheap = replace(made, amount_cents=80_00)
+        cell = {"government_level": "private"}
+        for included, applied in (
+            (("homework_pay",), True),
+            (("homework_pay", "student_nurses"), False),
+        ):
+            result = classifier(prior(included=included, cell=cell)).classify(
+                cheap
+            )
+            assert (ReasonCode.PRIOR_APPLIED in codes(result)) is applied
+            assert ReasonCode.COVERAGE_ESTABLISHED in codes(result)
+        # The whole $1,200 reaches the home worker's limit, and no prior says
+        # how much of it is for home work.
+        homework = prior(included=("homework_pay",), cell=cell)
+        assert codes(classifier(homework).classify(made)) >= {
+            ReasonCode.FACT_MISSING,
+            ReasonCode.MIXED_WORK,
+        }
+        assert status(classifier(homework).classify(made)) == OPEN
+
+
+class TestContractsUnder3508:
+    """410(q) applies 26 U.S.C. 3508 whatever the status under 410(j) is."""
+
+    @pytest.mark.parametrize("age", [17, 19])
+    @pytest.mark.parametrize("work", ["fixed_price_vendor", "none"])
+    def test_a_direct_seller(self, age, work):
+        """The route for newspapers from 1996 stands beside the general
+        one, which a seller of magazines can still meet."""
+        made = component(
+            2022,
+            1_200_00,
+            newspaper_service_arrangement=work,
+            age=age,
+            direct_seller_contract=True,
+        )
+        assert status(PLAIN.classify(made)) == SELF
+        unsaid = made.with_facts({"direct_seller_contract": UNKNOWN})
+        adult_vendor = (age, work) == (19, "fixed_price_vendor")
+        # An adult vendor is self-employed with or without a contract.
+        assert status(PLAIN.classify(unsaid)) == (
+            SELF if adult_vendor else OPEN
+        )
+
+    @pytest.mark.parametrize("work", ["delivery", "fixed_price_vendor"])
+    def test_newspapers_under_the_general_route_before_1996(self, work):
+        """Whether they were consumer products then isn't settled."""
+        made = component(
+            1990,
+            newspaper_service_arrangement=work,
+            age=17,
+            direct_seller_contract=True,
+        )
+        result = PLAIN.classify(made)
+        assert status(result) == OPEN
+        assert ReasonCode.LAW_OPEN in codes(result)
+        assert ReasonCode.FACT_MISSING not in codes(result)
+
+    def test_a_contract_that_cannot_matter_isnt_asked_for(self):
+        made = component(
+            1990,
+            direct_seller_contract=UNKNOWN,
+            newspaper_distributor_contract=UNKNOWN,
+        )
+        result = PLAIN.classify(made)
+        assert status(result) == OPEN
+        assert result.reasons[0].facts == ("direct_seller_contract",)
+
+
 class TestWorkThatIsCoveredOrNotDespiteTheExclusions:
     """Cases in which an exclusion's own words don't have the last word."""
 
@@ -1043,6 +2019,7 @@ class TestWorkThatIsCoveredOrNotDespiteTheExclusions:
         [
             {
                 "agricultural_service": "other_agricultural_labor",
+                "farm_employer_payroll_cents": 20_000_00,
                 "temporary_farm_admission": "temporary_admission",
                 "visa_status": "h2",
                 "citizenship": "not_us_citizen",
@@ -1058,7 +2035,7 @@ class TestWorkThatIsCoveredOrNotDespiteTheExclusions:
                 "statutory_student_service": True,
             },
             {
-                "college_club_service": "student_club",
+                "college_club_service": "local_club_or_chapter",
                 "enrollment": "regularly_attending",
             },
         ],
@@ -1175,8 +2152,9 @@ OPEN_WORKERS = {
             place_of_work="outside_united_states",
         ),
     ),
-    "fishing_before_1989": (
-        component(1985, fishing_catch_share_arrangement="meets_former_test"),
+    "fishing_shares_of_1976_treated_as_fica": (
+        component(1976, **_BOAT, payor_treated_as_fica=True),
+        component(1976, months=(3,), **_BOAT, payor_treated_as_fica=True),
     ),
     "legislative_staff": (
         component(
@@ -1186,9 +2164,15 @@ OPEN_WORKERS = {
             federal_pre1984_link="continuous_since_1983",
         ),
     ),
-    "sect_exemption_1986_to_1989": tuple(
-        own_business(year, sect_exemption_1402g=True)
-        for year in range(1986, 1990)
+    "excluded_work_for_the_district_of_columbia": (
+        # A student nurse at the District's hospital: 410(a)(7)(D)(ii).
+        component(
+            1990,
+            government_level="district_of_columbia",
+            occupation="nurse",
+        ),
+        component(1970, government_level="district_of_columbia"),
+        component(2020, government_level="district_of_columbia"),
     ),
     "electing_church_and_electing_order": (
         component(
@@ -1198,6 +2182,17 @@ OPEN_WORKERS = {
             order_coverage_election="in_effect",
             electing_church_service="electing_church_ministry",
         ),
+    ),
+    "uniformed_pay_other_than_basic_pay": (
+        component(2020, **_FEDERAL, federal_service_kind="other_uniformed"),
+    ),
+    "mixed_work_outside_410b": (
+        component(
+            2020,
+            mixed_work_in_job="with_railroad_work",
+            railroad_covered_service=UNKNOWN,
+        ),
+        component(2020, mixed_work_in_job="no_pay_period_of_31_days"),
     ),
 }
 
@@ -1214,12 +2209,28 @@ class TestLeftOpen:
                 assert status(result) == OPEN, name
                 assert ReasonCode.FACTS_CONTRADICT not in codes(result), name
 
+    def test_a_catch_share_of_1989_to_1994_whatever_the_payor_did(self):
+        """A share under the former test isn't wages, whether or not the
+        payor withheld FICA tax. Under the current test alone, it matters."""
+        former = component(1994, **_BOAT, payor_treated_as_fica=UNKNOWN)
+        assert status(PLAIN.classify(former)) == SELF
+        current = former.with_facts(
+            {"fishing_catch_share_arrangement": "meets_current_test_only"}
+        )
+        for treated, expected in (
+            (True, WAGE),
+            (False, SELF),
+            (UNKNOWN, OPEN),
+        ):
+            made = current.with_facts({"payor_treated_as_fica": treated})
+            assert status(PLAIN.classify(made)) == expected
+
     def test_the_years_beside_them_are_settled(self):
-        boat = {"fishing_catch_share_arrangement": "meets_former_test"}
-        assert status(PLAIN.classify(component(1989, **boat))) == SELF
-        for year in (1983, 1990):
-            sect = own_business(year, sect_exemption_1402g=True)
-            assert status(PLAIN.classify(sect)) == NOT
+        for year, expected in ((1975, WAGE), (1977, SELF)):
+            made = component(year, **_BOAT, payor_treated_as_fica=True)
+            assert status(PLAIN.classify(made)) == expected
+        made = component(1976, **_BOAT, payor_treated_as_fica=False)
+        assert status(PLAIN.classify(made)) == SELF
 
 
 class TestUnrecordedMix:
@@ -1257,10 +2268,20 @@ class TestUnrecordedMix:
             )
         ]
         assert unrecorded_mix(results) == UnrecordedMix(
-            results=5, settled=3, resting=2
+            results=5, settled=3, resting=2, sure_amounts_resting=0
         )
         assert unrecorded_mix(iter(())) == UnrecordedMix(
-            results=0, settled=0, resting=0
+            results=0, settled=0, resting=0, sure_amounts_resting=0
+        )
+
+    def test_a_sure_amount_that_rests_on_the_reading_is_counted_apart(self):
+        """$300 in tips: at least $80.11 is in months of $20 or more."""
+        tips = component(2024, 300_00, tip_income=True)
+        unsaid = tips.with_facts({"mixed_work_in_job": UNKNOWN})
+        results = [PLAIN.classify(made) for made in (tips, unsaid)]
+        assert [r.covered_in_any_case_cents for r in results] == [80_11] * 2
+        assert unrecorded_mix(results) == UnrecordedMix(
+            results=2, settled=0, resting=0, sure_amounts_resting=1
         )
 
     def test_a_prior_s_result_carries_it_too(self):
@@ -1276,19 +2297,20 @@ class TestSureAmount:
         [
             (
                 component(1975, 1_000_00, work_setting="other_nonbusiness"),
-                850_00,
+                850_03,
             ),
-            (component(1975, 200_00, work_setting="other_nonbusiness"), 50_00),
-            (component(1975, 199_99, work_setting="other_nonbusiness"), 0),
-            # Three short quarters can each hold $95.08 of domestic pay.
-            (component(1980, 1_000_00, **_HOME), 714_76),
-            (component(1980, 380_32, **_HOME), 95_08),
-            (component(1980, 380_31, **_HOME), 0),
+            # Four quarters of $49.99 make $199.96.
+            (component(1975, 199_97, work_setting="other_nonbusiness"), 50_00),
+            (component(1975, 199_96, work_setting="other_nonbusiness"), 0),
+            (component(1980, 1_000_00, **_HOME), 850_03),
+            (component(1980, 199_97, **_HOME), 50_00),
+            (component(1980, 199_96, **_HOME), 0),
             (component(1980, 1_000_00, **_HOME, single=False), 0),
-            (component(1980, 1_000_00, **_HOME, age=UNKNOWN), 714_76),
-            (component(2000, 1_000_00, tip_income=True), 780_00),
-            (component(2000, 240_00, tip_income=True), 20_00),
-            (component(2000, 239_99, tip_income=True), 0),
+            (component(1980, 1_000_00, **_HOME, age=UNKNOWN), 850_03),
+            # Eleven months of $19.99 make $219.89.
+            (component(2000, 1_000_00, tip_income=True), 780_11),
+            (component(2000, 239_89, tip_income=True), 20_00),
+            (component(2000, 239_88, tip_income=True), 0),
             # Another question is open too.
             (component(1980, 1_000_00, **_HOME, tip_income=UNKNOWN), 0),
             (
@@ -1298,7 +2320,7 @@ class TestSureAmount:
                 0,
             ),
             (component(1980, 1_000_00, **_HOME, place_of_work=UNKNOWN), 0),
-            (component(1980, 1_000_00, **_HOME, employee_status=UNKNOWN), 0),
+            (component(1980, 1_000_00, **_HOME, **_STATUS_UNSAID), 0),
             (component(1980, 1_000_00, **_HOME, pay_form=UNKNOWN), 0),
         ],
     )
@@ -1353,6 +2375,7 @@ SMALL_SETS = {
                 "no_exclusion",
                 "statutory_amount",
                 "lower_amount",
+                "none",
             ),
         },
     ),
@@ -1371,6 +2394,7 @@ SMALL_SETS = {
                 "continuous_since_1983",
                 "annuitant_with_offset_waiver",
                 "first_hired_after_1983",
+                "none",
             ),
             "enrollment": ("regularly_attending", "not_enrolled"),
         },
@@ -1477,7 +2501,7 @@ SMALL_SETS = {
         },
     ),
     "direct_sellers": (
-        (1980, 1990),
+        (1980, 1990, 2000),
         20_000_00,
         {},
         {
@@ -1487,11 +2511,100 @@ SMALL_SETS = {
             "newspaper_service_arrangement": ("delivery", "none"),
         },
     ),
+    "officers": (
+        (1980, 2000),
+        20_000_00,
+        {},
+        {
+            "government_level": ("private", "state", "federal"),
+            "section_218_coverage": ("covered", "not_covered"),
+            "employee_status": ("employee", "not_employee"),
+            "trade_or_business": ("own_business", "neither"),
+        },
+    ),
+    "council_members": (
+        (2010, 2020),
+        20_000_00,
+        {
+            "government_level": "tribal",
+            "tribal_council_service": "member",
+            "tribal_federal_recognition": True,
+            "pay_form": "noncash",
+        },
+        {
+            "tribal_coverage_agreement": ("in_effect", "none"),
+            "employee_status": ("employee", "not_employee"),
+            "trade_or_business": ("own_business", "neither"),
+            "tip_income": (True, False),
+        },
+    ),
+    "contracts_beside_clauses": (
+        (1980, 2000),
+        20_000_00,
+        {},
+        {
+            "federal_service_kind": (
+                "uniformed_active_duty",
+                "other_civilian",
+            ),
+            "government_level": ("private", "federal"),
+            "real_estate_agent_contract": (True, False),
+            "employee_status": ("employee", "not_employee"),
+        },
+    ),
+    "low_federal_pay": (
+        (1990, 2000),
+        50_00,
+        {"government_level": "federal"},
+        {
+            "federal_service_kind": (
+                "uniformed_active_duty",
+                "peace_corps_volunteer",
+                "other_civilian",
+            ),
+            "employer_exempt_status": ("other_501a", "not_exempt"),
+            "tip_income": (True, False),
+            "pay_form": ("cash", "noncash"),
+        },
+    ),
+    "two_kinds": (
+        (1990, 2000, 2024),
+        80_00,
+        {"farm_employer_payroll_cents": 5_000_00},
+        {
+            "agricultural_service": ("other_agricultural_labor", "none"),
+            "statutory_homeworker": (True, False),
+            "common_law_employee": (True, False),
+            "work_setting": (
+                "employer_business",
+                "private_home_domestic",
+                "farm_nonbusiness",
+            ),
+            "election_work": (True, False),
+        },
+    ),
+    "tips": (
+        (1975, 1994, 2022),
+        80_00,
+        {"farm_employer_payroll_cents": 5_000_00},
+        {
+            "tip_income": (True, False),
+            "pay_form": ("cash", "noncash"),
+            "work_setting": (
+                "employer_business",
+                "private_home_domestic",
+                "other_nonbusiness",
+            ),
+            "agricultural_service": ("seasonal_hand_harvest", "none"),
+            "employer_exempt_status": ("other_501a", "not_exempt"),
+        },
+    ),
     "home": (
         (1980, 1994, 2000),
         1_500_00,
-        {},
+        {"farm_employer_payroll_cents": 2_500_00},
         {
+            "agricultural_service": ("other_agricultural_labor", "none"),
             "work_setting": (
                 "private_home_domestic",
                 "farm_home_domestic",
@@ -1503,9 +2616,9 @@ SMALL_SETS = {
         },
     ),
     "farm": (
-        (1980, 1990, 2000),
+        (1980, 1990, 1995, 2000),
         120_00,
-        {},
+        {"cash_equivalent_transfer_date": UNKNOWN},
         {
             "agricultural_service": (
                 "seasonal_hand_harvest",
@@ -1533,23 +2646,22 @@ SMALL_SETS = {
                 "deemed_certificate",
                 "none",
             ),
-            "nonprofit_employee_concurrence": (
-                "reached",
-                "unlisted_hire_before_filing",
-            ),
+            "nonprofit_employee_concurrence": ("reached", "not_reached"),
         },
     ),
     "boats": (
         (1980, 1990, 2000),
         20_000_00,
-        {},
+        {"craft_service": "american_craft"},
         {
             "fishing_catch_share_arrangement": (
                 "meets_former_test",
+                "meets_former_test_only",
                 "meets_current_test_only",
                 "none",
             ),
             "payor_treated_as_fica": (True, False),
+            "incorporation": ("corporation", "not_corporation"),
             "family_relationship": ("child", "none"),
             "age": (17, 40),
         },
@@ -1663,7 +2775,7 @@ SMALL_SETS = {
     "fishing_rights": (
         (1980, 2000),
         20_000_00,
-        {},
+        {"craft_service": "american_craft"},
         {
             "fishing_rights_income": (
                 "exempt",
@@ -1717,17 +2829,21 @@ STEP_8_SETS = {
     "another_country",
     "church",
     "clergy",
+    "contracts_beside_clauses",
+    "council_members",
     "direct_sellers",
     "fees",
     "fishing_rights",
     "foreign",
     "newspapers",
+    "officers",
     "visas",
 }
 
 
 def small_component(kind, year, cents, base, single, months, facts):
     given_status = "employee" if kind == "wage" else "not_employee"
+    facts = {"common_law_employee": UNKNOWN, **facts}
     return component(
         year,
         cents,
@@ -1861,7 +2977,107 @@ JOINED = (
         "work_setting",
         "pay_form",
     ),
+    (
+        "employee_status",
+        "common_law_employee",
+        "section_218_coverage",
+        "government_level",
+        "tribal_council_service",
+        "tribal_coverage_agreement",
+        "tribal_federal_recognition",
+        "public_office_functions",
+        "trade_or_business",
+    ),
+    (
+        "election_work",
+        "election_worker_agreement_term",
+        "section_218_coverage",
+        "public_retirement_system_participation",
+        "government_level",
+        "public_office_fee_basis",
+    ),
+    (
+        "direct_seller_contract",
+        "newspaper_distributor_contract",
+        "real_estate_agent_contract",
+        "newspaper_service_arrangement",
+        "employee_status",
+        "common_law_employee",
+        "federal_service_kind",
+        "government_level",
+    ),
+    (
+        "pay_form",
+        "cash_equivalent_transfer_date",
+        "agricultural_service",
+        "work_setting",
+        "statutory_homeworker",
+        "common_law_employee",
+        "agricultural_share_arrangement",
+        "tip_income",
+    ),
+    (
+        "mixed_work_in_job",
+        "student_nurse_service",
+        "enrollment",
+        "government_level",
+        "section_218_coverage",
+        "agricultural_share_arrangement",
+        "railroad_covered_service",
+        "employer_exempt_status",
+    ),
+    (
+        "federal_service_kind",
+        "government_level",
+        "employer_exempt_status",
+        "section_218_coverage",
+        "enrollment",
+        "employer_school_nexus",
+        "statutory_student_service",
+        "tip_income",
+    ),
+    (
+        "fishing_catch_share_arrangement",
+        "payor_treated_as_fica",
+        "family_relationship",
+        "incorporation",
+        "craft_service",
+        "place_of_work",
+    ),
+    (
+        "country_of_residence",
+        "place_of_work",
+        "nonresident_alien_status",
+        "citizenship",
+        "visa_status",
+        "visa_purpose_service",
+        "ministerial_service",
+        "foreign_government_service",
+    ),
+    (
+        "sect_exemption_1402g",
+        "electing_church_service",
+        "employer_exempt_status",
+        "work_setting",
+        "agricultural_service",
+        "pay_form",
+        "tip_income",
+    ),
 )
+
+
+def fillings(made, unknown):
+    """The component with every value of the unknown facts.
+
+    An unrecorded mix of work is read as one kind and nothing else, as the
+    result says.
+    """
+    choices = [
+        ("one_kind",) if n == "mixed_work_in_job" else FACTS[n].domain()
+        for n in unknown
+    ]
+    for values in itertools.product(*choices):
+        yield made.with_facts(dict(zip(unknown, values, strict=True)))
 
 
 @st.composite
@@ -1877,8 +3093,15 @@ def partly_recorded(draw):
         st.lists(st.sampled_from(names), min_size=1, max_size=2, unique=True)
     )
     made = component(
-        draw(st.sampled_from([1976, 1980, 1985, 1991, 1994, 2000, 2020])),
-        draw(st.sampled_from([24_00, 130_00, 900_00, 20_000_00])),
+        draw(
+            st.sampled_from(
+                [
+                    *(1976, 1980, 1985, 1986, 1987, 1991, 1994, 1995),
+                    *(1999, 2000, 2020, 2024),
+                ]
+            )
+        ),
+        draw(st.sampled_from([24_00, 99_99, 130_00, 900_00, 20_000_00])),
         months=draw(st.sampled_from([(3,), (11,)])),
         **{**facts, **dict.fromkeys(unknown, UNKNOWN)},
     )
@@ -1913,7 +3136,9 @@ def components(draw):
         amount_cents=draw(
             st.sampled_from([0, 40_00, 99_99, 150_00, 700_00, 20_000_00])
         ),
-        single_employer=draw(st.sampled_from([True, False, UNKNOWN])),
+        all_counted_pay_of_one_employer=draw(
+            st.sampled_from([True, False, UNKNOWN])
+        ),
         job_months=draw(st.sampled_from([UNKNOWN, (1, 2), (4,), (7,), (12,)])),
         facts=facts,
     )
@@ -1952,19 +3177,94 @@ class TestProperties:
     @settings(max_examples=300, deadline=None)
     @given(partly_recorded())
     def test_no_filling_of_joined_facts_changes_a_status(self, case):
-        """Some filling is possible, and all that are give the status."""
+        """Every filling that is possible gives the status.
+
+        None may be. The next test has such a record.
+        """
         made, unknown = case
         result = PLAIN.classify(made)
         if contradictory(result) or status(result) == OPEN:
             return
         found = set()
-        for values in itertools.product(*(FACTS[n].domain() for n in unknown)):
-            filled = PLAIN.classify(
-                made.with_facts(dict(zip(unknown, values, strict=True)))
-            )
+        for each in fillings(made, unknown):
+            filled = PLAIN.classify(each)
             if not contradictory(filled):
                 found.add(status(filled))
-        assert found == {status(result)}
+        assert found <= {status(result)}
+
+    @settings(max_examples=300, deadline=None)
+    @given(partly_recorded())
+    def test_a_mark_on_credit_and_tax_holds_in_every_filling(self, case):
+        """It does for as long as the pay can be covered as wages.
+
+        An exemption of a sect's member that nobody recorded isn't read. Nor
+        does the mark that leaves the tax open deny a filling that settles
+        it.
+        """
+        made, unknown = case
+        result = PLAIN.classify(made)
+        mark = result.credit_and_tax
+        if contradictory(result):
+            assert mark is CreditAndTax.NOT_ESTABLISHED
+        if mark is CreditAndTax.NOT_ESTABLISHED:
+            return
+        kept = {mark}
+        if mark is CreditAndTax.NOT_CREDITED_TAX_NOT_ESTABLISHED:
+            kept.add(CreditAndTax.TAXED_NOT_CREDITED)
+        sect = made.fact("sect_exemption_1402g")
+        for each in fillings(made, unknown):
+            filled = PLAIN.classify(each)
+            answer = None if contradictory(filled) else status(filled)
+            if answer in (WAGE, OPEN) and sect in (
+                each.fact("sect_exemption_1402g"),
+                True,
+            ):
+                assert filled.credit_and_tax in kept
+
+    def test_an_impossible_record_that_only_its_fillings_show(self):
+        """An agreement can't cover a minister. The rows for ministers wait
+        for the worker's place in an order, and every place excludes one."""
+        made = component(
+            1985,
+            900_00,
+            government_level="northern_mariana_islands",
+            section_218_coverage="covered",
+            ministerial_service="minister",
+            order_coverage_election="retroactive_condition_failed",
+            religious_order_service=UNKNOWN,
+        )
+        assert status(PLAIN.classify(made)) == WAGE
+        for each in fillings(made, ["religious_order_service"]):
+            assert contradictory(PLAIN.classify(each))
+
+    @settings(max_examples=300, deadline=None)
+    @given(partly_recorded(), st.sampled_from([0, 147]))
+    def test_a_prior_stands_in_only_for_facts(self, case, share):
+        """No filling leaves a question that a prior can't answer, and a
+        share is noncovered only if no filling is self-employment."""
+        made, unknown = case
+        result = PLAIN.classify(made)
+        waiting = {reason.exclusion_id for reason in result.reasons} - {None}
+        if contradictory(result) or status(result) != OPEN or not waiting:
+            return
+        applied = classifier(
+            prior(share, included=waiting, cell={"age": made.fact("age")})
+        ).classify(made)
+        if ReasonCode.PRIOR_APPLIED not in codes(applied):
+            assert status(applied) == OPEN
+            return
+        filled = [PLAIN.classify(each) for each in fillings(made, unknown)]
+        kept = [each for each in filled if not contradictory(each)]
+        never = UNRESOLVED_REASONS - {
+            ReasonCode.FACT_MISSING,
+            ReasonCode.EXCLUSION_NOT_RULED_OUT,
+            ReasonCode.CASE_NOT_EXPRESSED,
+            ReasonCode.NO_PRIOR_FITS,
+            ReasonCode.SELF_EMPLOYMENT_FACTS_MISSING,
+        }
+        assert not [each for each in kept if codes(each) & never]
+        if applied.numerators.noncovered:
+            assert SELF not in {status(each) for each in kept}
 
     @settings(max_examples=150, deadline=None)
     @given(components(), st.randoms(use_true_random=False))
@@ -1981,6 +3281,8 @@ class TestProperties:
         )
         assert set(other.reasons) == set(usual.reasons)
 
+    # The Northern Mariana Islands are inside the United States from 1987.
+    @example(component(1987, place_of_work="northern_mariana_islands"))
     @settings(max_examples=200, deadline=None)
     @given(components())
     def test_every_result_has_a_reason_that_fits_it(self, made):
@@ -1989,13 +3291,47 @@ class TestProperties:
         answer = status(result)
         assert (answer == OPEN) is bool(codes(result) & UNRESOLVED_REASONS)
         if answer == WAGE:
+            inside = {"united_states", "guam"}
+            if made.income_year >= 1987:
+                inside.add("northern_mariana_islands")
+            assert made.fact("place_of_work") in inside
+        if ReasonCode.NO_EXCLUSION_APPLIES in codes(result):
             standings = {f.standing for f in PLAIN.findings(made).values()}
             assert standings == {Standing.RULED_OUT}
-            assert made.fact("employee_status") == "employee"
-            assert made.fact("place_of_work") in ("united_states", "guam")
+            # The status is recorded, or the other facts leave no other.
+            if made.fact("employee_status") != "employee":
+                other = made.with_facts({"employee_status": "not_employee"})
+                assert contradictory(PLAIN.classify(other))
+        elif answer == WAGE:
+            # A clause, or the split of a mixed job, counts the work in.
+            assert ReasonCode.COVERAGE_ESTABLISHED in codes(result)
         if result.covered_in_any_case_cents:
-            assert ReasonCode.QUARTERLY_PAY_UNKNOWN in codes(result)
-            assert len(result.reasons) == 1
+            (left,) = codes(result) & UNRESOLVED_REASONS
+            assert left is ReasonCode.QUARTERLY_PAY_UNKNOWN
+
+    @pytest.mark.parametrize(
+        "facts",
+        [
+            {"common_law_employee": True},
+            {"common_law_employee": False, "statutory_homeworker": True},
+            {
+                "common_law_employee": UNKNOWN,
+                "religious_order_service": "third_party",
+            },
+        ],
+    )
+    @pytest.mark.parametrize("cents", [0, 20_000_00])
+    def test_an_employee_whose_status_nobody_recorded(self, facts, cents):
+        """410(j)(2) and (3)(C) make the first two employees. The third is
+        a member of an order in ordinary employment outside it."""
+        made = component(1968, cents, employee_status=UNKNOWN, **facts)
+        low = cents == 0 and "statutory_homeworker" in facts
+        home = cents and "statutory_homeworker" in facts
+        # To 1977 a home worker's limit was one for each quarter.
+        expected = NOT if low else OPEN if home else WAGE
+        assert status(PLAIN.classify(made)) == expected
+        later = replace(made, income_year=2000)
+        assert status(PLAIN.classify(later)) == (NOT if low else WAGE)
 
     @settings(max_examples=100, deadline=None)
     @given(components())
@@ -2111,22 +3447,168 @@ class TestPriors:
         unsaid = made.with_facts({"railroad_covered_service": UNKNOWN})
         assert code not in codes(self.classify(unsaid, included=both))
         # So is an exclusion that a clause sets aside.
-        soldier = {
-            **_CADET,
+        councillor = {
+            **_COUNCIL,
+            **_AT_SCHOOL,
+            "tribal_coverage_agreement": "in_effect",
             "enrollment": UNKNOWN,
-            "tip_income": UNKNOWN,
-            "occupation": "armed_forces",
+            "statutory_homeworker": UNKNOWN,
+            "common_law_employee": False,
         }
-        cell = {"government_level": "federal"}
+        cell = {"government_level": "tribal"}
         for included, applied in (
-            (("tips_pay",), True),
-            (("tips_pay", "students"), False),
+            (("homework_pay",), True),
+            (("homework_pay", "students"), False),
         ):
             result = self.classify(
-                component(2000, **soldier), included=included, cell=cell
+                component(2020, 80_00, **councillor),
+                included=included,
+                cell=cell,
             )
             assert (ReasonCode.PRIOR_APPLIED in codes(result)) is applied
             assert (code in codes(result)) is not applied
+
+    @pytest.mark.parametrize(
+        ("made", "included", "code"),
+        [
+            # 409(a)(14) on a cooperative exempt under 521 is an open
+            # question. The exemption isn't recorded.
+            (
+                component(2022, 99_99, employer_exempt_status=UNKNOWN),
+                "nonprofit_pay",
+                ReasonCode.LAW_OPEN,
+            ),
+            # Tips of $240 can be spread over months of $20.
+            (
+                component(2023, 240_00, tip_income=UNKNOWN),
+                "tips_pay",
+                ReasonCode.QUARTERLY_PAY_UNKNOWN,
+            ),
+            # The form of the pay is missing, and so is the quarter's pay.
+            (
+                component(1980, 60_00, **_HOME, pay_form=UNKNOWN),
+                "domestic_pay",
+                ReasonCode.QUARTERLY_PAY_UNKNOWN,
+            ),
+            (
+                component(2022, 50_00, single=UNKNOWN, **_SMALL),
+                "nonprofit_pay",
+                ReasonCode.EMPLOYER_PAY_INCOMPLETE,
+            ),
+            # Domestic pay of 1994 counts by the quarter too.
+            (
+                component(1994, 150_00, work_setting=UNKNOWN),
+                "domestic_pay",
+                ReasonCode.QUARTERLY_PAY_UNKNOWN,
+            ),
+            # A State worker who's no member is excluded to 1 July 1991.
+            (
+                component(
+                    1991,
+                    **_STATE,
+                    public_retirement_system_participation=UNKNOWN,
+                    section_218_coverage=UNKNOWN,
+                ),
+                "state_local",
+                ReasonCode.MIDYEAR_RULES_DISAGREE,
+            ),
+            # A practitioner whom somebody employs.
+            (
+                component(2022, ministerial_service=UNKNOWN),
+                "ministers_and_orders",
+                ReasonCode.LAW_OPEN,
+            ),
+            # Fees that the 1968 election may have taken out of 411(c)(2)(E).
+            (
+                component(
+                    2000,
+                    **_FEES,
+                    public_office_1968_exemption_election=UNKNOWN,
+                ),
+                "state_local",
+                ReasonCode.LAW_OPEN,
+            ),
+            # Whether an agreement reaches a student who is a minister.
+            (
+                component(
+                    2000,
+                    **{**_STATE, **_COVERED},
+                    enrollment="regularly_attending",
+                    agricultural_share_arrangement=UNKNOWN,
+                ),
+                "share_farmers",
+                ReasonCode.LAW_OPEN,
+            ),
+            # What 410(r) means beside another exclusion.
+            (
+                component(
+                    2000, **_TRANSFER, agricultural_share_arrangement=UNKNOWN
+                ),
+                "share_farmers",
+                ReasonCode.LAW_OPEN,
+            ),
+        ],
+    )
+    def test_no_prior_covers_a_question_that_the_facts_would_reach(
+        self, made, included, code
+    ):
+        result = self.classify(
+            made, included=(included,), cell={"age": made.fact("age")}
+        )
+        assert status(result) == OPEN
+        assert code in codes(result)
+        assert ReasonCode.PRIOR_APPLIED not in codes(result)
+
+    def test_a_date_that_changes_nothing_blocks_no_prior(self):
+        """The two rows of 1983 say the same of a State's workers."""
+        made = component(1983, **{**_STATE, "section_218_coverage": UNKNOWN})
+        assert self.classify(made).numerators.noncovered == self.P
+
+    @pytest.mark.parametrize("share", [0, 147, PROBABILITY_DENOMINATOR])
+    def test_a_share_that_step_8_would_cover_stays_open(self, share):
+        """A share farmer under a State agreement. 418(c)(6)(D) lets the
+        agreement cover farm labor, 409(a)(7)(B) asks for the farm's
+        spending, and 411(c)(2)(B) counts a share farmer as in business."""
+        made = component(
+            2020,
+            149_99,
+            **{**_STATE, **_COVERED, **_MEMBER},
+            agricultural_service="other_agricultural_labor",
+            agricultural_share_arrangement=True,
+            farm_employer_payroll_cents=UNKNOWN,
+        )
+        for payroll, expected in ((150_00, SELF), (2_500_00, WAGE)):
+            told = made.with_facts({"farm_employer_payroll_cents": payroll})
+            assert status(PLAIN.classify(told)) == expected
+        result = classifier(prior(share, included=("farm_pay",))).classify(
+            made
+        )
+        numbers = result.numerators
+        assert numbers.covered_wage == PROBABILITY_DENOMINATOR - share
+        assert numbers.unresolved == share
+        assert (ReasonCode.PRIOR_SHARE_OPEN in codes(result)) is (share > 0)
+
+    @pytest.mark.parametrize(
+        ("facts", "included"),
+        [({}, ("students",)), (_MEMBER, ("students", "state_local"))],
+    )
+    def test_a_state_schools_student_has_no_second_doubt(
+        self, facts, included
+    ):
+        """The students' rows ask about the agreement for such a school, so
+        an excluded student is one whom no agreement covers."""
+        made = component(
+            2000,
+            1_200_00,
+            **{**_STATE, **_AT_SCHOOL, "section_218_coverage": UNKNOWN},
+            **facts,
+        )
+        for agreement, expected in (("covered", WAGE), ("not_covered", NOT)):
+            told = made.with_facts({"section_218_coverage": agreement})
+            assert status(PLAIN.classify(told)) == expected
+        result = self.classify(made, included=included)
+        assert result.numerators.noncovered == self.P
+        assert result.numerators.unresolved == 0
 
     def test_a_clause_that_may_apply_keeps_its_share_open(self):
         """An agreement would cover a student whom the prior counts as
@@ -2268,6 +3750,7 @@ class TestRareExclusions:
             rule=RareExclusionRule.negligible(Fraction(1, 100)),
         ).classify(made)
         assert ReasonCode.PRIOR_APPLIED in codes(result)
+        assert ReasonCode.EXCLUSION_NEGLIGIBLE in codes(result)
         assert ReasonCode.PRIOR_INCLUDES_RULED_OUT not in codes(result)
 
     def test_an_exclusion_set_aside_doesnt_return_in_step_8(self):
