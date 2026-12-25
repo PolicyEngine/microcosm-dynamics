@@ -7,13 +7,22 @@ over the 84 months to 67 for births from 1962 on, 42 U.S.C. 402(q)(1).
 
 from __future__ import annotations
 
+from dataclasses import replace
+from functools import partial
+from types import SimpleNamespace
+
 import pandas as pd
 import pytest
 from from_2024_figures import InventedTables, recovery_rates
 from test_from_2024_runner import project
 from test_from_2024_start_invented import LAW, benefits, reader_rows
 
+from populace_dynamics.engine.di_entitlement_rates import (
+    load_di_entitlement_rates,
+)
+from populace_dynamics.from_2024.deaths import death_step, disabled_chances
 from populace_dynamics.from_2024.start_invented import first_table
+from populace_dynamics.from_2024.yearly_tables import YearlyTables
 
 FLAT = {2024: 0.0, 2025: 0.0, 2026: 0.0}
 KINDS = ("retirement", "disability", "survivors", "dependents")
@@ -262,3 +271,82 @@ def test_two_amounts_on_other_records_are_not_added(
     counts = done.left_out.set_index(["line", "year"])["people"]
     both = counts["paid as a survivor and as a dependent at once"]
     assert both.tolist() == [1, 0, 0, 0]
+
+
+# Recovery beside death ----------------------------------------------------
+
+
+def published(rates=None) -> dict:
+    """The published figures and the run's own step for deaths."""
+    tables = YearlyTables.published(
+        SimpleNamespace(wage_base={}, pe_us_revision="none")
+    )
+    rates = rates or load_di_entitlement_rates()
+    step = partial(death_step, tables=tables, rates=rates)
+    return {"tables": tables, "di_rates": rates, "death_step": step}
+
+
+@pytest.mark.filterwarnings("ignore:.*expected deaths:RuntimeWarning")
+def test_a_death_takes_no_second_share_of_the_recoveries():
+    """A man of 50 dies with a chance of 0.0279371, by the published figures.
+
+    He recovers with one of 0.00816725, deaths counted. Among survivors that
+    is 0.00816725 / (1 - 0.0279371) = 0.00840197. His draw is 0.00821252, so
+    he recovers, and it would not be enough for the chance as published.
+    """
+    disabled = {"age": 50, "female": False, "disability": 1000.0}
+    other = {"age": 50, "female": False, "household_id": 2}
+    first = opening(disabled, other)
+    first["weight"] = [1.0, 10.0]
+    done = project(first, seed=11868, last=2025, **published())
+    assert cell(done, 1, 2025, "di_event") == "recovery"
+    assert paid(done, 1) == [1000, 0]
+
+
+def test_a_recovery_and_a_death_that_exceed_1_are_refused():
+    """Every man of 50 recovers, and some of them die."""
+    rates = load_di_entitlement_rates()
+    sure = rates.recovery_attained.copy()
+    sure[1, 50] = 1.0
+    figures = published(replace(rates, recovery_attained=sure))
+    first = opening({"age": 50, "female": False, "disability": 1000.0})
+    with pytest.raises(ValueError, match="2025, male, 50: .* more than 1"):
+        project(first, **figures)
+    # With no deaths at that age the two add up to 1, which is allowed.
+    none = rates.death_attained.copy()
+    none[1, 50] = 0.0
+    figures = published(
+        replace(rates, recovery_attained=sure, death_attained=none)
+    )
+    done = project(first, **figures)
+    assert cell(done, 1, 2025, "di_event") == "recovery"
+    # Nobody else is there, so other pairs don't matter.
+    project(
+        opening({"age": 51, "female": False, "disability": 1000.0}),
+        **published(replace(rates, recovery_attained=sure)),
+    )
+
+
+@pytest.mark.filterwarnings("ignore:.*expected deaths:RuntimeWarning")
+def test_the_chance_among_survivors_is_the_deaths_steps_own():
+    """What the deaths step logs for the dead is what the run divides by."""
+    figures, deaths = published(), {}
+    step = partial(figures["death_step"], death_log=deaths)
+    seen = {}
+    rows = [
+        {"age": 25 + n % 40, "female": n % 2 == 0, "disability": 900.0}
+        | {"household_id": n + 1}
+        for n in range(3000)
+    ]
+    project(opening(*rows), **(figures | {"death_step": step}))
+    for year, log in deaths.items():
+        chance = disabled_chances(year, figures["tables"], figures["di_rates"])
+        for row in log[log["di_entitled"]].itertuples():
+            sex = int(row.sex == "male")
+            seen[year, sex, row.start_age] = row.q_applied
+            assert chance[sex, row.start_age] == pytest.approx(
+                row.q_applied, rel=1e-12
+            )
+    assert len(seen) > 50
+    first = disabled_chances(2025, figures["tables"], figures["di_rates"])
+    assert first[1, 50] == pytest.approx(0.0279371, abs=5e-8)
