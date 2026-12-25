@@ -86,6 +86,13 @@ Two helpers may work on branches that stand on each other. The one above merges 
 
 **AE. The same fault in a sister module (issue 782).** Pull request 724 repaired it in `cola_track_a/benefits.py`: a spouse's or widow's amount that only the changed law makes payable was dropped. `fra68_track/benefits.py` has the same two lines. Repair it there in the same way, as a draft pull request of its own on the main branch: the old behaviour stays the default under a name that says what it does, and nothing that older runs computed moves by a byte. Then count, on the project's made-up people only, how many people each of the two comparisons drops and by how much the average moves, and write that into the pull request.
 
+**AT. Do the repairs repair what they say? Hold them against the known answers.** Pull request 790 sends invented people through whole projections and compares 161 results with answers worked out beforehand; 53 fail as expected, each with a named fault. The open repairs are 754, 755, 756, 761, 764, 766, 767, 768, 769, 770 and 771. One helper, one repair after the other, on scratch branches of your own that nobody merges:
+1. Merge 790 and the repair on the newest main branch and run `tests/known_answers`. Strict marks that turn red as "passes unexpectedly" are the repair at work.
+2. Write a table: the repair, the checks whose fault its description claims to repair, the checks that turned, and the checks that should have turned and didn't, or turned without a reason. For each of the last two kinds, read the code and say why. **An answer or a tolerance never changes.** If you think an answer is wrong, say so and leave it.
+3. Where a repair renames or replaces what `feed.py` calls, adapt `feed.py` on that scratch branch, and only the feeding: the helper may never supply what the model should work out itself.
+4. Then merge all repairs together in the order 756, 754, 755, 761, 766, 767, 768, 764, 769, 770, 771, solve the conflicts, and run once more. Which checks are still red with everything merged? That list is the result that matters most.
+Push the changes to `feed.py` and the marks as one draft pull request on top of 790, with the table in its description, titled "Take off the marks that the repairs earn". A repair that doesn't do what it says gets a comment on its own pull request with the check's name and both numbers, and its sweep helper or the next one repairs it.
+
 **A sweep of drafts before their first outside reading:** `SWEEP.md`, one helper for each line.
 - **AF.** 783, 784 and 785.
 - **AG.** 786 and 787.
