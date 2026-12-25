@@ -21,13 +21,15 @@ Funds and rates follow the law:
 
 A month's benefit is paid in the next month, so year Y holds December Y-1 to
 November Y. 42 U.S.C. 909(a) can bring December's payment forward into
-December, which this leaves out. Contributions and tax stand in the year for
-which they're owed. Also left out are administrative costs, the railroad
-exchange, death payments, interest and nonresidents' tax. The refused share
-depends on whom the caller lists: families known to be paid nothing lower it.
-Read ``earnings_unresolved`` beside it, because earnings of unknown coverage
-bring no contributions and aren't refusals. The table claims no national
-total.
+December. For the trust fund ratio 909(c) counts it on its regular day, and so
+does this table. 415(g) rounds after the Medicare premium is taken off, and
+this table before it, which is less than $1 a payment either way.
+Contributions and tax stand in the year for which they're owed. Left out are
+administrative costs, the railroad exchange, death payments, interest and
+nonresidents' tax. The refused share depends on whom the caller lists:
+families known to be paid nothing lower it. Read ``earnings_unresolved``
+beside it, because earnings of unknown coverage bring no contributions and
+aren't refusals. The table claims no national total.
 
 Money is in integer cents a row. Weights and sums are exact fractions.
 """
@@ -149,8 +151,11 @@ class FamilyMonth:
     """Hold a family's payments for a month, or the reason for none.
 
     No payments and no refusal say that the family is known to be paid
-    nothing. ``weight`` counts months and refusals; amounts take the weights
-    of the payments.
+    nothing. ``weight`` is the weight by which a month counts as answered or
+    refused: the sum of the weights of the people on the record. It's never
+    the worker's alone, who may be dead or have no weight. Amounts take the
+    weights of the payments, so a month of weight 0 can't pay anybody who has
+    one.
     """
 
     family_id: str
@@ -172,6 +177,10 @@ class FamilyMonth:
             _text(self.refusal, "refusal")
             if self.payments:
                 raise InvalidRowError("a refused month can't hold payments")
+        if not self.weight and any(p.weight for p in self.payments):
+            raise InvalidRowError(
+                "a month without weight pays somebody with weight"
+            )
 
 
 @dataclass(frozen=True)
@@ -311,7 +320,7 @@ def family_month(
     outcome: g.FamilyOutcome,
     worker_ids: Mapping[str, str],
     own_withheld: Mapping[str, Fraction],
-    weights: Mapping[str, Fraction],
+    person_weights: Mapping[str, Fraction],
 ) -> FamilyMonth:
     """Read the payment rules' outcome for one household and month.
 
@@ -321,8 +330,17 @@ def family_month(
     ``worker_benefit`` still includes them. Each payment is rounded down to a
     whole dollar (42 U.S.C. 415(g)), before the Medicare premium.
 
-    ``weights`` holds the weight of everybody who is paid, by person ID. The
-    outcome's own weight goes to the family's month.
+    ``person_weights`` maps exactly the people whom the outcome pays to their
+    weights, also somebody whose payment comes to $0. It isn't read for a
+    refused outcome.
+
+    The outcome's own weight goes to the month, never to a payment. It's the
+    weight by which a month counts as answered or refused: the sum of the
+    weights of the people on the record. It's never the worker's alone, who
+    may be dead or have no weight.
+
+    A refused outcome holds neither a month nor people, so nothing here can
+    check that it's the one for ``benefit_month``.
 
     A row's ``own_benefit`` is never added, because that person's own record
     pays it. So that record must be among the household's.
@@ -339,8 +357,6 @@ def family_month(
         or set(worker_ids) != set(own_withheld)
     ):
         raise InvalidRowError("the two mappings must share the record keys")
-    if not isinstance(weights, Mapping):
-        raise InvalidRowError("weights must be a mapping by person ID")
     for worker in worker_ids.values():
         _text(worker, "worker_id")
     if len(set(worker_ids.values())) != len(worker_ids):
@@ -367,31 +383,31 @@ def family_month(
         worker_ids[key]: record.worker_benefit
         for key, record in records.items()
     }
-    payments = []
-
-    def pay(person: str, worker: str, kind: str, dollars: int) -> None:
-        if person not in weights:
-            raise InvalidRowError("somebody who is paid has no weight")
-        payments.append(
-            Payment(person, worker, kind, 100 * dollars, weights[person])
-        )
-
+    paid: list[tuple[str, str, str, int]] = []
     for key, record in sorted(records.items()):
         worker, kind = worker_ids[key], record.kind.value
         if withheld[key] > (record.worker_benefit or 0):
             raise InvalidRowError("more is withheld than the worker is due")
         if record.worker_benefit is not None:
             dollars = g.whole_dollars(record.worker_benefit - withheld[key])
-            pay(worker, worker, kind, dollars)
+            paid.append((worker, worker, kind, 100 * dollars))
         for row in record.beneficiaries:
             person = row.beneficiary_id
             if row.own_benefit and paid_own.get(person) != row.own_benefit:
                 raise OwnRecordMissingError(
                     "no given record pays a person's own benefit"
                 )
-            pay(person, worker, kind, row.whole_dollar_auxiliary)
+            cents = 100 * row.whole_dollar_auxiliary
+            paid.append((person, worker, kind, cents))
+    if not isinstance(person_weights, Mapping) or set(person_weights) != {
+        person for person, *_ in paid
+    }:
+        raise InvalidRowError(
+            "person_weights must name exactly the people whom the outcome pays"
+        )
+    payments = tuple(Payment(*row, person_weights[row[0]]) for row in paid)
     return FamilyMonth(
-        family_id, benefit_month, outcome.weight, tuple(payments), None
+        family_id, benefit_month, outcome.weight, payments, None
     )
 
 
@@ -426,13 +442,15 @@ def _ordinal(month: g.YearMonth) -> int:
 def _check_families(
     rows: tuple[FamilyMonth, ...], years: tuple[int, ...]
 ) -> None:
-    """Require one record a worker, no skipped month and whole years."""
+    """Require one record a worker, one weight a person, no skipped month
+    and whole years."""
     _unique(
         ((row.family_id, _ordinal(row.benefit_month)) for row in rows),
         "a family's month",
     )
     family_of: dict[tuple[int, str], tuple[str, str]] = {}
     months: dict[str, list[int]] = defaultdict(list)
+    weights: dict[str, Fraction] = {}
     for row in rows:
         month = _ordinal(row.benefit_month)
         months[row.family_id].append(month)
@@ -451,10 +469,13 @@ def _check_families(
                 )
             if kind != payment.record_kind:
                 raise InvalidRowError("a worker's record has two kinds")
-    for held in months.values():
-        if max(held) - min(held) + 1 != len(held):
+            held = weights.setdefault(payment.person_id, payment.weight)
+            if held != payment.weight:
+                raise InvalidRowError("a person has two weights")
+    for ordinals in months.values():
+        if max(ordinals) - min(ordinals) + 1 != len(ordinals):
             raise FamilyGapError("a family skips a month")
-    present = {month for held in months.values() for month in held}
+    present = {month for ordinals in months.values() for month in ordinals}
     for year in years:
         # December of the year before to November.
         if not present.issuperset(range(12 * year - 1, 12 * year + 11)):

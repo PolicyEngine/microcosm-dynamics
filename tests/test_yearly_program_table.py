@@ -284,15 +284,22 @@ def test_a_widow_counts_beside_a_late_worker_of_weight_0():
 
 
 def test_a_member_of_weight_0_takes_nothing_from_the_family():
-    row = replace(
-        _families()[0],
-        payments=(
-            _pay("R", "R", "retirement", 1500, 2),
-            _pay("S", "R", "retirement", 700, 0),
-        ),
-    )
-    (table,) = _build(family_months=[row, *_families()[1:]])
-    assert _dollars(table.paid_oasi) == 57_300 - 2 * 700
+    families = [
+        (
+            replace(
+                row,
+                payments=(
+                    _pay("R", "R", "retirement", 1500, 2),
+                    _pay("S", "R", "retirement", 700, 0),
+                ),
+            )
+            if row.family_id == "retired"
+            else row
+        )
+        for row in _families()
+    ]
+    (table,) = _build(family_months=families)
+    assert _dollars(table.paid_oasi) == 57_300 - 12 * 2 * 700
 
 
 def test_tax_stands_in_full_beside_refused_benefits():
