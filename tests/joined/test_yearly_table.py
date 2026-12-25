@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import calendar
+import random
+
 import pandas as pd
 import pytest
 
@@ -13,7 +16,10 @@ from populace_dynamics.joined.yearly_table import (
     TABLES,
     WORDS,
     check_rows,
+    check_step,
+    check_year,
     empty_rows,
+    roster_from_2024,
 )
 
 
@@ -117,3 +123,640 @@ def test_wrong_columns():
     check_rows("events", good[good.columns[::-1]])
     refused("UNKNOWN_TABLE", check_rows, "people", good)
     refused("UNKNOWN_TABLE", empty_rows, "people")
+
+
+# The village. Everybody was born on the 2nd.
+VILLAGE = pd.DataFrame(
+    [
+        (1, 1, 1950, 3, "female", 1234.56, "married", 2, "file", 792),
+        (2, 1, 1948, 5, "male", 1234.56, "married", 1, "file", 744),
+        (3, 2, 1955, 1, "male", 900, "married", None, "file", 792),
+        (4, 3, 1960, 9, "female", 500, "widowed", None, "drawn", 780),
+        (5, 3, 1990, 6, "female", 500, "never_married", None, None, None),
+        (6, 3, 2015, 10, "male", 500, "never_married", None, None, None),
+        (7, 4, 1962, 2, "male", 750, "divorced", None, "drawn", 756),
+        (8, 4, 1950, 12, "male", 750, "divorced", None, "never", None),
+    ],
+    columns=[
+        *("person_id", "household_id", "birth_year", "birth_month", "sex"),
+        *("weight", "marital_status", "spouse_person_id"),
+        *("claim_plan", "claim_age_months"),
+    ],
+)
+COLUMNS = {c: k for group in ROSTER.values() for c, k in group.items()}
+# The years of the plans' months.
+CLAIM_YEARS = {1: 2016, 2: 2010, 3: 2021, 4: 2025, 7: 2025}
+
+
+def typed(cells, columns=COLUMNS):
+    kinds = {
+        name: "object" if kind.startswith("text") else kind
+        for name, kind in columns.items()
+    }
+    return cells[list(columns)].astype(kinds)
+
+
+def village(year=2024):
+    out = VILLAGE.reindex(columns=list(COLUMNS))
+    out = out.astype(
+        {"no_link_reason": "object", "source_person_id": "object"}
+    )
+    ids = out["person_id"]
+    out["year"], out["birth_day"] = year, 2
+    out["birth_date_drawn"] = False
+    out["age"] = year - out["birth_year"]
+    out["entry_kind"], out["source_person_id"] = "incumbent", ids.map(str)
+    out["source_year"], out["support_clone_index"] = 2024, 0
+    out.loc[ids == 3, "no_link_reason"] = "separated"
+    out.loc[ids == 6, "parent_person_id"] = 5
+    out["di_entitled"] = ids == 7
+    out["di_converted"], out["di_event"] = False, "none"
+    out.loc[ids == 7, ["di_award_year", "di_award_age"]] = [2019, 57]
+    out.loc[ids == 7, "di_event"] = "continuing"
+    out["claim_year"] = ids.map(CLAIM_YEARS)
+    out["claimed"] = ids.isin([1, 2, 3] + [4] * (year == 2025))
+    out["claim_at_fra"] = out["claim_plan"].map(
+        {"file": False, "drawn": False}
+    )
+    out["earnings"] = 0.0
+    return typed(out)
+
+
+def changed(roster, person, **cells):
+    out = roster.copy()
+    for name, cell in cells.items():
+        out.loc[out["person_id"] == person, name] = cell
+    return out
+
+
+DAUGHTER = {
+    **{"person_id": 9, "year": 2025, "birth_year": 2025, "birth_month": 8},
+    **{"birth_day": 2, "birth_date_drawn": True, "age": 0, "sex": "female"},
+    **{"weight": 500.0, "household_id": 3, "entry_kind": "maternal_birth"},
+    **{"marital_status": "never_married", "parent_person_id": 5},
+    **{"di_entitled": False, "di_converted": False, "di_event": "none"},
+    **{"claimed": False, "earnings": 0.0},
+}
+
+
+def village_2025():
+    """Number 2 has died, and number 5 has a daughter."""
+    out = changed(
+        village(2025),
+        1,
+        marital_status="widowed",
+        spouse_person_id=pd.NA,
+        widowhood_year=2025,
+        late_spouse_person_id=2,
+    )
+    out = out[out["person_id"] != 2]
+    new = typed(pd.DataFrame([DAUGHTER]).reindex(columns=list(COLUMNS)))
+    return pd.concat([out, new], ignore_index=True)
+
+
+def happened(*events, year=2025):
+    return rows(
+        "events",
+        *(
+            (year, None, kind, who, whom, "given")
+            for kind, who, whom in events
+        ),
+    )
+
+
+BIRTH, DEATH = ("birth", 9, 5), ("death", 2, None)
+
+
+def check(roster, year=2024, groups=STAGE_1):
+    check_year(roster, year, groups=groups)
+
+
+def test_the_village_passes_both_years_and_the_step():
+    before, after = village(), village_2025()
+    check(before)
+    check(after, 2025)
+    assert (len(before), len(after)) == (8, 8)
+    check_step(before, after, happened(BIRTH, DEATH))
+    claimed = after.set_index("person_id")["claimed"]
+    assert claimed[4]
+    assert not claimed[7]
+    assert not before.set_index("person_id")["claimed"][4]
+
+
+def test_the_order_and_labels_of_rows_do_not_matter():
+    before = village().sample(frac=1, random_state=1)
+    after = village_2025().sample(frac=1, random_state=2)
+    after.index = [0] * len(after)
+    check(before)
+    check(after, 2025)
+    check_step(before, after, happened(BIRTH, DEATH))
+
+
+def test_every_group_can_be_left_out_but_the_ones_that_others_need():
+    core = village()[list(ROSTER["core"])]
+    check(core, groups=("core",))
+    refused("WRONG_COLUMNS", check, core)
+    refused("UNKNOWN_GROUP", check, core, groups=("core", "health"))
+    refused("GROUP_MISSING", check, core, groups=("marriage",))
+    refused("GROUP_MISSING", check, core, groups=("core", "claims"))
+
+
+NONE = pd.NA
+
+
+@pytest.mark.parametrize(
+    ("code", "person", "cells"),
+    [
+        ("LINK_TO_NOBODY", 1, {"spouse_person_id": 99}),
+        ("MARRIED_WITHOUT_LINK_OR_REASON", 3, {"no_link_reason": None}),
+        ("LINK_OR_REASON_OF_AN_UNMARRIED", 3, {"marital_status": "widowed"}),
+        ("LINK_AND_REASON", 1, {"no_link_reason": "abroad"}),
+        ("LINK_TO_SELF", 1, {"spouse_person_id": 1}),
+        ("WIDOWHOOD_DISAGREES", 4, {"widowhood_year": 2025}),
+        ("WIDOWHOOD_DISAGREES", 8, {"widowhood_year": 2024}),
+        ("WRONG_AGE", 5, {"age": 35}),
+        ("NOT_A_BIRTH_DATE", 4, {"birth_month": 0}),
+        ("NOT_A_BIRTH_DATE", 4, {"birth_day": 31}),
+        ("BAD_WEIGHT", 8, {"weight": 0.0}),
+        ("BAD_WEIGHT", 8, {"weight": float("nan")}),
+        ("BAD_WEIGHT", 8, {"weight": float("inf")}),
+        ("WRONG_YEAR", 8, {"year": 2025, "age": 75}),
+        ("CLAIMED_DISAGREES", 4, {"claimed": True}),
+        ("CLAIMED_DISAGREES", 4, {"claim_year": NONE}),
+        ("CLAIMED_DISAGREES", 4, {"claim_age_months": -1}),
+        ("CLAIMED_DISAGREES", 8, {"claim_age_months": 840}),
+        ("CLAIMED_DISAGREES", 1, {"di_conversion_year": 2016}),
+        ("DRAWN_PLAN_WITHOUT_MONTH", 4, {"claim_age_months": NONE}),
+        ("BAD_WORD", 8, {"claim_plan": "waits"}),
+        ("BAD_WORD", 8, {"marital_status": None}),
+    ],
+)
+def test_one_change_in_2024(code, person, cells):
+    message = refused(code, check, changed(village(), person, **cells))
+    assert code in message
+
+
+def test_a_link_in_one_direction_only():
+    roster = changed(village(), 1, spouse_person_id=3)
+    roster = changed(
+        roster, 2, spouse_person_id=NONE, no_link_reason="link_missing"
+    )
+    message = refused("ONE_SIDED_LINK", check, roster)
+    assert message == "ONE_SIDED_LINK: ONE_SIDED_LINK in 1 row(s)"
+
+
+def test_a_widow_whose_year_nobody_knows_passes():
+    roster = village().set_index("person_id")
+    assert roster["widowhood_year"].isna()[4]
+    assert roster["claim_age_months"].isna()[8]
+    check(village())
+
+
+def test_wrong_columns_and_repeated_people():
+    good = village()
+    message = refused(
+        "WRONG_COLUMNS", check, good.assign(monthly_retirement=0)
+    )
+    assert "monthly_retirement" in message
+    refused("WRONG_COLUMNS", check, good.astype({"person_id": "Int64"}))
+    six = good[good["person_id"] == 6]
+    refused("REPEATED_PERSON", check, pd.concat([good, six]))
+
+
+def test_a_type_that_the_first_birth_changes():
+    wrong = village_2025().astype({"person_id": "Int64"})
+    assert "person_id" in refused("WRONG_COLUMNS", check, wrong, 2025)
+    events = happened(BIRTH, DEATH)
+    refused("WRONG_COLUMNS", check_step, village(), wrong, events)
+
+
+def test_all_broken_rules_of_a_round_are_named_and_no_person():
+    roster = changed(village(), 8, weight=-1.0, sex="other")
+    message = refused("WRONG_AGE", check, changed(roster, 5, age=35))
+    for named in ("WRONG_AGE in 1 row", "BAD_WEIGHT in 1", "BAD_WORD (sex)"):
+        assert named in message
+
+
+WIDOWED_3 = {"marital_status": "widowed", "no_link_reason": None}
+
+
+@pytest.mark.parametrize(
+    ("code", "person", "cells", "events"),
+    [
+        ("PERSON_APPEARED", 9, {}, [DEATH]),
+        ("PERSON_LOST", 9, {}, [BIRTH]),
+        ("FIXED_FACT_CHANGED", 3, {"weight": 901.0}, [BIRTH, DEATH]),
+        ("FIXED_FACT_CHANGED", 6, {"parent_person_id": NONE}, [BIRTH, DEATH]),
+        ("FIXED_FACT_CHANGED", 6, {"source_person_id": None}, [BIRTH, DEATH]),
+        (
+            "DEATH_WITHOUT_A_WIDOW",
+            1,
+            {
+                "marital_status": "married",
+                "no_link_reason": "link_missing",
+                "widowhood_year": NONE,
+                "late_spouse_person_id": NONE,
+            },
+            [BIRTH, DEATH],
+        ),
+        ("WIDOWED_WITHOUT_A_DEATH", 3, WIDOWED_3, [BIRTH, DEATH]),
+        (
+            "DEATH_WITHOUT_A_WIDOW",
+            3,
+            {},
+            [BIRTH, DEATH, ("partner_death", 3, None)],
+        ),
+        (
+            "DIVORCED_WITHOUT_AN_EVENT",
+            3,
+            {"marital_status": "divorced", "no_link_reason": None},
+            [BIRTH, DEATH],
+        ),
+        (
+            "MARRIED_WITHOUT_AN_EVENT",
+            8,
+            {"marital_status": "married", "no_link_reason": "abroad"},
+            [BIRTH, DEATH],
+        ),
+        (
+            "LEFT_AND_STILL_THERE",
+            9,
+            {},
+            [BIRTH, DEATH, ("death", 7, None)],
+        ),
+        ("LEAVER_NOT_THERE", 9, {}, [BIRTH, DEATH, ("death", 77, None)]),
+        ("LEFT_TWICE", 9, {}, [BIRTH, DEATH, ("departure", 2, None)]),
+    ],
+)
+def test_one_change_in_the_step(code, person, cells, events):
+    after = changed(village_2025(), person, **cells)
+    refused(code, check_step, village(), after, happened(*events))
+
+
+def test_a_partner_without_a_row_dies():
+    after = changed(village_2025(), 3, **WIDOWED_3)
+    check_step(
+        village(), after, happened(BIRTH, DEATH, ("partner_death", 3, None))
+    )
+
+
+def test_the_years_of_a_step():
+    before, after = village(), village_2025()
+    refused(
+        "EVENT_OF_ANOTHER_YEAR",
+        *(check_step, before, after),
+        happened(BIRTH, DEATH, year=2024),
+    )
+    events = happened(BIRTH, DEATH)
+    refused("WRONG_YEAR", check_step, before.assign(year=2023), after, events)
+    twice = pd.concat([after, after.tail(1)])
+    refused("REPEATED_PERSON", check_step, before, twice, events)
+
+
+def test_the_last_one_dies_and_the_first_ones_arrive():
+    nobody = village().iloc[:0]
+    one = village()[lambda t: t["person_id"] == 8]
+    check(nobody)
+    check_step(one, nobody, happened(("death", 8, None)))
+    refused("PERSON_LOST", check_step, one, nobody, happened())
+    refused(
+        "EVENT_OF_ANOTHER_YEAR",
+        *(check_step, one, nobody),
+        happened(("death", 8, None), year=2026),
+    )
+    check_step(nobody, one, happened(("arrival", 8, None), year=2024))
+
+
+def test_born_and_gone_in_the_same_year():
+    lived = happened(BIRTH, DEATH, ("birth", 10, 5), ("death", 10, None))
+    check_step(village(), village_2025(), lived)
+    refused(
+        "PERSON_LOST",
+        *(check_step, village(), village_2025()),
+        happened(BIRTH, DEATH, ("birth", 10, 5)),
+    )
+
+
+def couple(roster, one, other):
+    out = changed(
+        roster, one, marital_status="married", spouse_person_id=other
+    )
+    return changed(out, other, marital_status="married", spouse_person_id=one)
+
+
+def test_weddings_and_divorces():
+    before = village()
+    events = [BIRTH, DEATH, ("wedding", 8, 4)]
+    check_step(before, couple(village_2025(), 4, 8), happened(*events))
+    # Number 1 marries again in the year of the death.
+    again = changed(couple(village_2025(), 1, 8), 1, widowhood_year=NONE)
+    events = [BIRTH, DEATH, ("wedding", 1, 8)]
+    check(again, 2025)
+    check_step(before, again, happened(*events))
+    # The wedding was with somebody else, or with nobody.
+    for wrong in ([("wedding", 1, 7)], []):
+        refused(
+            "MARRIED_WITHOUT_AN_EVENT" if wrong else "DEATH_WITHOUT_A_WIDOW",
+            *(check_step, before, again),
+            happened(BIRTH, DEATH, *wrong),
+        )
+    # A former husband's death leaves no widow.
+    apart = changed(
+        village_2025(),
+        1,
+        marital_status="divorced",
+        widowhood_year=NONE,
+        late_spouse_person_id=NONE,
+    )
+    check_step(before, apart, happened(BIRTH, DEATH, ("divorce", 2, 1)))
+
+
+def test_somebody_marries_and_is_widowed_in_the_same_year():
+    before = village()
+    after = village_2025()
+    after = changed(
+        after[after["person_id"] != 7], 8, marital_status="widowed"
+    )
+    after = changed(after, 8, widowhood_year=2025, late_spouse_person_id=7)
+    check(after, 2025)
+    events = [BIRTH, DEATH, ("wedding", 7, 8), ("death", 7, None)]
+    check_step(before, after, happened(*events))
+    still = changed(after, 8, marital_status="married", widowhood_year=NONE)
+    still = changed(still, 8, no_link_reason="link_missing")
+    refused(
+        "DEATH_WITHOUT_A_WIDOW", check_step, before, still, happened(*events)
+    )
+
+
+# A table of the projection from 2024, and the facts that it lacks.
+FROM_2024 = {
+    "person_id": "int64",
+    "year": "int64",
+    "birth_year": "int64",
+    "age": "int64",
+    "sex": "text",
+    "weight": "float64",
+    "household_id": "int64",
+    "source_year": "int64",
+    "support_clone_index": "int64",
+    "marital_status": "text",
+    "spouse_person_id": "Int64",
+    "no_link_reason": "text?",
+    "partner_died_year": "Int64",
+    "late_spouse_person_id": "Int64",
+    **ROSTER["disability"],
+    "monthly_retirement": "float64",
+    "earnings": "float64",
+}
+
+
+def three_people():
+    table = pd.DataFrame(
+        [
+            (11, 2025, 1955, 70, "female", 100.5, 1, 2023, 0, "widowed"),
+            (12, 2025, 1962, 63, "male", 200.0, 2, 2023, 1, "married"),
+            (13, 2025, 2012, 13, "male", 200.0, 2, 2022, 0, "never_married"),
+        ],
+        columns=list(FROM_2024)[:10],
+    ).reindex(columns=list(FROM_2024))
+    table = table.astype({"no_link_reason": "object"})
+    table["partner_died_year"] = [2025, None, None]
+    table["late_spouse_person_id"] = [14, None, None]
+    table["no_link_reason"] = [None, "separated", None]
+    table["di_entitled"] = [False, True, False]
+    table["di_converted"], table["di_event"] = False, "none"
+    table["di_award_year"] = [None, 2020, None]
+    table["monthly_retirement"], table["earnings"] = 1000.0, 5.0
+    facts = rows(
+        "facts",
+        (11, 7, 2, False, "a", None, None, None, None, "file", 744, False, 0),
+        (12, 2, 28, True, "b", *[None] * 2, 2019, 57, "drawn", 756, None, 1.5),
+        (13, 1, 1, False, None, 12, None, *[None] * 5, 0),
+        (14, 1, 1, False, None, *[None] * 7, 0),
+    )
+    return typed(table, FROM_2024), facts
+
+
+def test_the_roster_from_2024():
+    table, facts = three_people()
+    roster = roster_from_2024(table, facts)
+    check(roster, 2025)
+    assert list(roster) == list(COLUMNS)
+    got = roster.astype("object").where(roster.notna(), None)
+    got = got.set_index("person_id")
+    asked = {
+        "widowhood_year": [2025, None, None],
+        "late_spouse_person_id": [14, None, None],
+        "di_award_year": [None, 2020, None],
+        "di_award_age": [None, 57, None],
+        "claim_plan": ["file", "drawn", None],
+        "claim_year": [2017, 2025, None],
+        "claimed": [True, False, False],
+        "parent_person_id": [None, None, 12],
+        "source_person_id": ["a", "b", None],
+        "source_year": [2023, 2023, 2022],
+        "earnings": [0, 1.5, 0],
+        "entry_kind": ["incumbent"] * 3,
+        "birth_day": [2, 28, 1],
+    }
+    for name, cells in asked.items():
+        assert got[name].to_list() == cells, name
+
+
+def test_shuffled_rows_give_the_same_people():
+    table, facts = three_people()
+    expected = roster_from_2024(table, facts)
+    for seed in range(5):
+        again = roster_from_2024(
+            table.sample(frac=1, random_state=seed),
+            facts.sample(frac=1, random_state=seed + 1),
+        )
+        pd.testing.assert_frame_equal(again, expected)
+
+
+def test_what_a_roster_from_2024_needs():
+    table, facts = three_people()
+    message = refused("FACTS_MISSING", roster_from_2024, table, facts[1:])
+    assert "in 1 row(s)" in message
+    wrong = table.drop(columns="partner_died_year")
+    refused("WRONG_COLUMNS", roster_from_2024, wrong, facts)
+    refused("WRONG_COLUMNS", roster_from_2024, table, facts.assign(more=1))
+    refused(
+        "REPEATED_PERSON", roster_from_2024, pd.concat([table, table]), facts
+    )
+    facts.loc[facts["person_id"] == 12, "birth_day"] = 30
+    refused("NOT_A_BIRTH_DATE", roster_from_2024, table, facts)
+
+
+# The rules once more, one person at a time and without the module's help.
+def expected_codes(roster, year):
+    people = roster.astype("object").where(roster.notna(), None)
+    people = people.to_dict("records")
+    ids = [p["person_id"] for p in people]
+    if len(set(ids)) < len(ids):
+        return {"REPEATED_PERSON"}
+    codes = set()
+    for p in people:
+        y, m, d = p["birth_year"], p["birth_month"], p["birth_day"]
+        real = 1 <= y <= 9998 and 1 <= m <= 12
+        if not real or not 1 <= d <= calendar.monthrange(y, m)[1]:
+            codes.add("NOT_A_BIRTH_DATE")
+        if p["year"] != year:
+            codes.add("WRONG_YEAR")
+        if p["age"] != p["year"] - y or not 0 <= p["age"] <= 120:
+            codes.add("WRONG_AGE")
+        if p["weight"] is None or not 0 < p["weight"] < float("inf"):
+            codes.add("BAD_WEIGHT")
+        for name, words in WORDS["roster"].items():
+            can_be_missing = COLUMNS[name] == "text?"
+            if p[name] not in words and not (
+                p[name] is None and can_be_missing
+            ):
+                codes.add("BAD_WORD")
+        if p["source_person_id"] == "":
+            codes.add("BAD_WORD")
+    if codes:
+        return codes
+    spouses = {p["person_id"]: p["spouse_person_id"] for p in people}
+    for p in people:
+        link, reason = p["spouse_person_id"], p["no_link_reason"]
+        if p["marital_status"] == "married":
+            if link is None and reason is None:
+                codes.add("MARRIED_WITHOUT_LINK_OR_REASON")
+            if link is not None and reason is not None:
+                codes.add("LINK_AND_REASON")
+        elif link is not None or reason is not None:
+            codes.add("LINK_OR_REASON_OF_AN_UNMARRIED")
+        if link is not None:
+            if link == p["person_id"]:
+                codes.add("LINK_TO_SELF")
+            elif link not in spouses:
+                codes.add("LINK_TO_NOBODY")
+            elif spouses[link] != p["person_id"]:
+                codes.add("ONE_SIDED_LINK")
+        since = p["widowhood_year"]
+        if since is not None and (
+            since > year
+            or (since == year and p["marital_status"] != "widowed")
+        ):
+            codes.add("WIDOWHOOD_DISAGREES")
+        plan, age = p["claim_plan"], p["claim_age_months"]
+        if plan == "drawn" and age is None:
+            codes.add("DRAWN_PLAN_WITHOUT_MONTH")
+            continue
+        when = None
+        if plan in ("file", "drawn") and age is not None:
+            if not 0 <= age <= 1440:
+                codes.add("CLAIMED_DISAGREES")
+                continue
+            # Birth years and months later, and a day earlier.
+            years, month = divmod(p["birth_month"] - 1 + age, 12)
+            when = p["birth_year"] + years
+            if month == 0 and p["birth_day"] == 1:
+                when -= 1
+        elif age is not None:
+            codes.add("CLAIMED_DISAGREES")
+        has = plan == "file" or (plan == "drawn" and when <= year)
+        if p["di_entitled"] or p["di_conversion_year"] is not None:
+            has = False
+        if p["claimed"] != has or p["claim_year"] != when:
+            codes.add("CLAIMED_DISAGREES")
+    return codes
+
+
+def drawn_roster(draw, year):
+    size = draw.randint(1, 12)
+    ids = draw.sample(range(1, 60), size)
+    pool = ids[:]
+    people = []
+    links = {}
+    while len(pool) > 1 and draw.random() < 0.6:
+        one, other = pool.pop(), pool.pop()
+        links[one], links[other] = other, one
+    for person in ids:
+        age, month = draw.randint(0, 100), draw.randint(1, 12)
+        day = draw.randint(1, 28)
+        status = (
+            "married"
+            if person in links
+            else draw.choice(WORDS["roster"]["marital_status"])
+        )
+        plan = draw.choice([None, "file", "drawn", "never", "no_month_left"])
+        months = None
+        if plan in ("file", "drawn"):
+            months = draw.randint(744, 840)
+        when = None
+        if months is not None:
+            index = 12 * (year - age) + month - 1 + months - (day == 1)
+            when = index // 12
+        disabled = draw.random() < 0.2
+        converted = year - 1 if draw.random() < 0.1 else None
+        counts = not disabled and converted is None
+        claimed = plan == "file" or (plan == "drawn" and when <= year)
+        since = None
+        if draw.random() < 0.3:
+            since = year - draw.randint(status != "widowed", 9)
+        people.append(
+            {
+                **{"person_id": person, "year": year, "age": age},
+                **{"birth_year": year - age, "birth_month": month},
+                **{"birth_day": day, "birth_date_drawn": True},
+                **{"sex": draw.choice(["female", "male"])},
+                **{"weight": draw.uniform(1, 2000), "household_id": 1},
+                **{"entry_kind": "incumbent", "marital_status": status},
+                **{"spouse_person_id": links.get(person)},
+                "no_link_reason": (
+                    draw.choice(WORDS["roster"]["no_link_reason"])
+                    if status == "married" and person not in links
+                    else None
+                ),
+                **{"widowhood_year": since, "di_entitled": disabled},
+                **{"di_conversion_year": converted, "di_event": "none"},
+                **{"di_converted": converted is not None},
+                **{"claim_plan": plan, "claim_age_months": months},
+                **{"claimed": claimed and counts, "claim_year": when},
+                "earnings": 0.0,
+            }
+        )
+    cells = pd.DataFrame(people).reindex(columns=list(COLUMNS))
+    return typed(cells)
+
+
+def another_cell(draw, roster, name):
+    kind = COLUMNS[name]
+    if kind == "bool":
+        return draw.choice([True, False])
+    if kind == "boolean":
+        return draw.choice([True, False, pd.NA])
+    if kind == "float64":
+        return draw.choice([0.0, -1.0, 7.5, float("nan"), float("inf")])
+    if kind.startswith("text"):
+        words = WORDS["roster"].get(name, ("a", ""))
+        return draw.choice([*words, "nonsense", None])
+    numbers = [0, 1, 13, 31, 744, 2024, 2025, 2026, *roster["person_id"]]
+    return draw.choice(numbers + [pd.NA] * 3 * (kind == "Int64"))
+
+
+def test_drawn_rosters_and_one_changed_cell():
+    draw = random.Random(4)
+    seen = set()
+    for _ in range(300):
+        roster = drawn_roster(draw, 2025)
+        assert expected_codes(roster, 2025) == set()
+        check(roster, 2025)
+        for _ in range(10):
+            wrong = roster.copy()
+            name = draw.choice(list(COLUMNS))
+            row = draw.choice(list(wrong.index))
+            wrong.loc[row, name] = another_cell(draw, roster, name)
+            codes = expected_codes(wrong, 2025)
+            if not codes:
+                check(wrong, 2025)
+                continue
+            with pytest.raises(JoinedRunError) as caught:
+                check(wrong, 2025)
+            told = caught.value.detail.split("; ")
+            assert {rule.split()[0] for rule in told} == codes
+            assert caught.value.code == told[0].split()[0]
+            seen |= codes
+    assert len(seen) >= 14
