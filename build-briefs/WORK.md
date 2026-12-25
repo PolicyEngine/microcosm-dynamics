@@ -41,6 +41,6 @@ Two helpers may work on branches that stand on each other. The one above merges 
 
 **M. Pull requests 745, 747, 748 and 749:** four measures and scores. The outside review asked for changes in all four. One helper, 749 first. Pages: `REPAIR.md`, `answers/745-747-748-749-review.md`.
 
-**N. Pull requests 757 and 760:** cells of the population and birth gates. The outside review asked for changes in both. One helper. Pages: `REPAIR.md`, `answers/757-760-review.md`.
+**N. Pull requests 757 and 760** are taken by the owner. Leave their branches alone.
 
 **O. Pull requests 727, 729 and 763:** starting facts about people. The outside review asked for changes in 727 and 763 and made three points on 729. One helper. Pages: `REPAIR.md`, `answers/727-729-763-review.md`.
