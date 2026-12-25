@@ -174,11 +174,15 @@ class Entrant:
     ``entry_year`` is the projection's, not the survey's. ``birth_dates``
     holds every date that is still possible, all in one year. ``blind`` is
     blindness as the law defines it. ``pay`` starts in the entry year, and a
-    year missing from it is unknown. Projected pay counts as ``OBSERVED``, so
-    the caller records which years those are. A projection gives ``qc_count``
-    by its own quarter amounts, because the rule holds amounts only to 2027.
-    ``months`` maps each test to the first days of all months that need it.
-    Fix them before asking: whoever is refused in one of them isn't settled.
+    year missing from it is unknown. A year in which some quarters are sure
+    and another is only possible is unknown here too. ``insured_career.py``
+    asks such a year twice. Whoever needs that for an entrant gives two of
+    them, with the fewest and the most quarters, and takes an answer that both
+    share. Projected pay counts as ``OBSERVED``, so the caller records which
+    years those are. A projection gives ``qc_count`` by its own quarter
+    amounts, because the rule holds amounts only to 2027. ``months`` maps each
+    test to the first days of all months that need it. Fix them before asking:
+    whoever is refused in one of them isn't settled.
     """
 
     person_id: int
