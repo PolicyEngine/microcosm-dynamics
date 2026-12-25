@@ -2,7 +2,8 @@
 
 ``claim_chances`` turns the shares of one year's new claimants by age into
 a chance for each month of age: the month's share divided by its own and
-all later shares. ``claim_month`` looks at each person in one month, finds
+all later shares. ``chances_from_rows`` does so for one person whose years of
+age begin in different years of the table. ``claim_month`` looks at each person in one month, finds
 out whether they could claim, and draws whether they do.
 
 Every result carries two labels, for two things that the shares can't show:
@@ -47,6 +48,7 @@ __all__ = [
     "ClaimingInputError",
     "PersonMonth",
     "age_in_months",
+    "chances_from_rows",
     "claim_chances",
     "claim_month",
     "draws_claim",
@@ -150,8 +152,12 @@ def age_in_months(birth_date: date, month: date) -> int:
 class ClaimChances:
     """The chance of claiming at each month of age, for people still waiting.
 
-    ``chances`` runs from ``first_age`` without a gap to the last month
-    with a share, where the chance is 1.
+    ``first_age`` is the person's first possible month of age, and
+    ``entry_age`` the one in which they enter the run, which is the same
+    unless it's given. ``chances`` runs from ``entry_age`` without a gap to
+    the last month with a share, where the chance is 1. It's empty for
+    somebody who enters after that. ``last_row`` is the last year of the
+    table that was read, if the chances come from several.
     """
 
     first_age: int
@@ -159,22 +165,28 @@ class ClaimChances:
     shares_source: str
     weights_source: str
     labels: tuple[str, ...] = _LABELS
+    entry_age: int | None = None
+    last_row: int | None = None
 
     def __post_init__(self) -> None:
         _check_first_age(self.first_age)
+        entry_age = _entry_age(self.entry_age, self.first_age)
+        object.__setattr__(self, "entry_age", entry_age)
         _require(
-            isinstance(self.chances, Mapping) and len(self.chances) > 0,
+            isinstance(self.chances, Mapping)
+            and (len(self.chances) > 0 or entry_age > self.first_age),
             "chances must map months of age to Fractions",
         )
-        ages = range(self.first_age, self.first_age + len(self.chances))
+        ages = range(entry_age, entry_age + len(self.chances))
         _require(
             list(self.chances) == list(ages),
-            "chances must run from first_age without a gap",
+            "chances must run from entry_age without a gap",
         )
         for chance in self.chances.values():
             _check_chance(chance)
         _require(
-            self.chances[ages[-1]] == 1, "the last month's chance must be 1"
+            not ages or self.chances[ages[-1]] == 1,
+            "the last month's chance must be 1",
         )
         for source in (self.shares_source, self.weights_source):
             _require(
@@ -192,6 +204,17 @@ def _check_first_age(first_age: int) -> None:
         type(first_age) is int and first_age in (_AGE_62, _AGE_62 + 1),
         f"first_age must be 744 or 745, not {first_age!r}",
     )
+
+
+def _entry_age(entry_age: int | None, first_age: int) -> int:
+    if entry_age is None:
+        return first_age
+    _require(
+        type(entry_age) is int and entry_age >= first_age,
+        f"entry_age must be a month of age from {first_age} on, "
+        f"not {entry_age!r}",
+    )
+    return entry_age
 
 
 def _check_ages(table: Mapping[int, object], last: int, name: str) -> None:
@@ -242,6 +265,7 @@ def claim_chances(
     first_age: int,
     shares_source: str,
     weights_source: str,
+    entry_age: int | None = None,
 ) -> ClaimChances:
     """The monthly chances that give back one year's shares by age.
 
@@ -251,8 +275,13 @@ def claim_chances(
     the first month. ``first_age`` is the person's first possible month of
     age: 744 for births on the 2nd of a month and 745 for all others, for
     whom the share of month 744 moves to 745.
+
+    Somebody who is past that month when the run starts enters at
+    ``entry_age``, their month of age then. Months that are past get no
+    chance, and their shares go to nobody.
     """
     _check_first_age(first_age)
+    entry_age = _entry_age(entry_age, first_age)
     shares = _exact_shares(age_shares)
     _check_weights(month_weights)
     months = dict.fromkeys(range(first_age, _AGE_70 + 1), Fraction(0))
@@ -272,9 +301,75 @@ def claim_chances(
             for month, share, waiting in zip(
                 range(first_age, last + 1), kept, left, strict=True
             )
+            if month >= entry_age
         },
         shares_source=shares_source,
         weights_source=weights_source,
+        entry_age=entry_age,
+    )
+
+
+def chances_from_rows(
+    rows: Mapping[
+        int,
+        tuple[
+            Mapping[int, int | float | Fraction],
+            Mapping[int, Sequence[Fraction]],
+        ],
+    ],
+    *,
+    birth_date: date,
+    run_start: date,
+    last_row: int,
+    shares_source: str,
+    weights_source: str,
+) -> ClaimChances:
+    """One person's chances, with a row of the table for each year of age.
+
+    ``rows`` maps calendar years to the ``age_shares`` and ``month_weights``
+    of ``claim_chances``, for the person's sex and own full retirement age.
+    A month's chance comes from the row of the calendar year in which that
+    year of age begins, or of ``last_row`` if that's earlier. Somebody who
+    is past the first possible month at ``run_start`` enters at their month
+    of age then.
+    """
+    _require(isinstance(rows, Mapping), "rows must be a mapping by year")
+    _require(type(last_row) is int, "last_row must be a year")
+    first_age = age_in_months(birth_date, first_claim_month(birth_date))
+    entry_age = max(first_age, age_in_months(birth_date, run_start))
+    tables: dict[int, ClaimChances] = {}
+    chances: dict[int, Fraction] = {}
+    for month in range(entry_age, _AGE_70 + 1):
+        begins = _attainment_index(birth_date, month // 12 * 12) // 12
+        year = min(begins, last_row)
+        if year not in tables:
+            _require(year in rows, f"there's no row for {year}")
+            row = rows[year]
+            _require(
+                isinstance(row, tuple) and len(row) == 2,
+                f"the row for {year} must hold shares and weights",
+            )
+            tables[year] = claim_chances(
+                *row,
+                first_age=first_age,
+                shares_source=shares_source,
+                weights_source=weights_source,
+            )
+        chance = tables[year].chances.get(month)
+        _require(
+            chance is not None,
+            f"the row for {year} has no share from month {month} on",
+        )
+        chances[month] = chance
+        if chance == 1:
+            break
+    return ClaimChances(
+        first_age=first_age,
+        chances=chances,
+        shares_source=shares_source,
+        weights_source=weights_source,
+        entry_age=entry_age,
+        last_row=last_row,
     )
 
 
@@ -371,6 +466,11 @@ def _check_person(person: PersonMonth, month: date) -> None:
             f"{who}: chances start at {chances.first_age}, "
             f"the person at {first_age}",
         )
+        age = age_in_months(person.birth_date, month)
+        _require(
+            chances.entry_age == first_age or age >= chances.entry_age,
+            f"{who} enters at {chances.entry_age} and is only {age}",
+        )
 
     insured = person.insured
     if insured is not None:
@@ -425,8 +525,8 @@ def _answer(person: PersonMonth, month: date, seed: int) -> ClaimRow:
         return told(ClaimState.NOT_INSURED)
     if person.chances is None:
         return refused(ClaimRefusal.CHANCES_MISSING)
-    # The person's first month is the table's first, so only its end can lie
-    # behind them.
+    # Nobody is asked about before they enter, so only the table's end can
+    # lie behind them.
     chance = person.chances.chances.get(
         age_in_months(person.birth_date, month)
     )

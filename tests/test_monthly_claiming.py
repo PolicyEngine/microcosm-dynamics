@@ -21,13 +21,14 @@ FIRST = dict.fromkeys(range(62, 70), m.FIRST_MONTH_ONLY)
 State, Reason = m.ClaimState, m.ClaimRefusal
 
 
-def chances(shares=SHARES, weights=EVEN, first_age=745):
+def chances(shares=SHARES, weights=EVEN, first_age=745, **entry):
     return m.claim_chances(
         shares,
         weights,
         first_age=first_age,
         shares_source="invented shares",
         weights_source="invented months",
+        **entry,
     )
 
 
@@ -183,6 +184,166 @@ def test_walking_through_the_chances_gives_the_shares_back():
 def test_a_published_row_fits():
     row = claim_pmf_2026_supplement()["male", 2020]
     assert chances(row).chances[840] == 1
+
+
+def test_somebody_past_the_first_month_enters_at_their_age():
+    late = chances(entry_age=804)
+    assert (late.first_age, late.entry_age) == (745, 804)
+    assert CHANCES.entry_age == 745
+    # 36 of 100 lie in months that are past: 2 of the other 64 come now.
+    assert list(late.chances) == list(range(804, 841))
+    assert late.chances[804] == Fraction(1, 32)
+    assert late.chances[805] == Fraction(1, 31)
+    waiting = Fraction(1)
+    for month in range(804, 816):
+        waiting *= 1 - late.chances[month]
+    assert waiting == Fraction(40, 64)
+    # Born on 3 May 1959, somebody is 67 years and 1 month old in July 2026.
+    born = date(1959, 5, 3)
+    row = person(1, birth_date=born, chances=chances(entry_age=806))
+    assert m.age_in_months(born, JULY) == 806
+    assert one(row).chance == Fraction(1, 30)
+    too_late = replace(row, chances=chances(entry_age=807))
+    with pytest.raises(m.ClaimingInputError, match="enters"):
+        one(too_late)
+
+
+def test_nobody_past_the_last_share_has_a_chance():
+    assert not chances(entry_age=841).chances
+    assert not chances(SHARES | {70: 0}, entry_age=816).chances
+    assert chances(entry_age=840).chances == {840: 1}
+    born = date(1955, 6, 3)
+    row = person(1, birth_date=born, chances=chances(entry_age=853))
+    assert one(row).reason is Reason.NO_SHARE_LEFT
+
+
+@pytest.mark.parametrize("entry_age", [744, 804.0, True])
+def test_refused_entry_ages(entry_age):
+    with pytest.raises(m.ClaimingInputError):
+        chances(entry_age=entry_age)
+
+
+ROW_2027 = dict.fromkeys(range(62, 71), 0) | {62: 5, 63: 5, 67: 30, 70: 60}
+ROWS = {2026: (SHARES, EVEN), 2027: (ROW_2027, EVEN)}
+
+
+def from_rows(rows=ROWS, **values):
+    given = {
+        "birth_date": BORN,
+        "run_start": date(2026, 1, 1),
+        "last_row": 2027,
+        "shares_source": "invented shares",
+        "weights_source": "invented months",
+    } | values
+    return m.chances_from_rows(rows, **given)
+
+
+def test_each_year_of_age_reads_the_row_of_the_year_it_begins_in():
+    # 62 begins in June 2026, 63 in June 2027 and 67 in June 2031.
+    table = from_rows()
+    assert (table.first_age, table.entry_age) == (745, 745)
+    assert (table.last_row, CHANCES.last_row) == (2027, None)
+    assert table.chances[745] == Fraction(3, 50)
+    # January to May 2027 still belong to the year that began in 2026.
+    assert table.chances[755] == CHANCES.chances[755] == Fraction(3, 67)
+    assert table.chances[756] == Fraction(5, 12) / 95
+    assert table.chances[804] == Fraction(30, 12) / 90
+    assert table.chances[840] == 1
+    assert list(table.chances) == list(range(745, 841))
+
+
+def test_the_last_row_stands_for_later_years():
+    first = from_rows(last_row=2026)
+    assert first.chances == CHANCES.chances
+    assert first.last_row == 2026
+    # Rows after last_row aren't read, and rows before the entry not needed.
+    assert from_rows({2026: ROWS[2026]}, last_row=2026) == first
+    started = from_rows(
+        {2027: ROWS[2027]}, run_start=date(2027, 6, 1), last_row=2027
+    )
+    assert started.entry_age == 756
+    assert started.chances == {
+        month: chance
+        for month, chance in from_rows().chances.items()
+        if month >= 756
+    }
+
+
+def test_a_year_of_age_begins_the_day_before_the_birthday():
+    # Born on 1 January, somebody attains 62 on 31 December 2026.
+    new_year = from_rows(birth_date=date(1965, 1, 1))
+    assert new_year.first_age == 745
+    assert new_year.chances[745] == Fraction(3, 50)
+    second = from_rows(birth_date=date(1965, 1, 2))
+    assert second.first_age == 744
+    assert second.chances[744] == Fraction(5, 12) / 100
+
+
+def test_somebody_past_70_at_the_start_has_no_chance():
+    old = from_rows(birth_date=date(1950, 6, 3))
+    assert old.entry_age == 906 + 1 and not old.chances
+
+
+def test_refused_rows():
+    error = m.ClaimingInputError
+    with pytest.raises(error, match="2027"):
+        from_rows({2026: ROWS[2026]})
+    with pytest.raises(error, match="2026"):
+        from_rows({2027: ROWS[2027]})
+    # The row of 2027 ends at 62, yet people are still waiting at 63.
+    ended = dict.fromkeys(range(62, 71), 0) | {62: 1}
+    with pytest.raises(error, match="756"):
+        from_rows({2026: ROWS[2026], 2027: (ended, EVEN)})
+    for values in (
+        {"last_row": 2027.0},
+        {"run_start": date(2026, 1, 2)},
+        {"birth_date": "1964-06-03"},
+        {"rows": {2026: SHARES, 2027: SHARES}},
+        {"rows": [ROWS[2026]]},
+    ):
+        with pytest.raises(error):
+            from_rows(**values)
+
+
+def test_chances_from_rows_against_a_walk_through_the_rows():
+    rng = random.Random(728)
+    for _ in range(60):
+        rows = {
+            year: (
+                {age: rng.randint(1, 30) for age in range(62, 71)},
+                {
+                    age: tuple(
+                        Fraction(n, 78) for n in rng.sample(range(1, 13), 12)
+                    )
+                    for age in range(62, 70)
+                },
+            )
+            for year in range(2009, 2021)
+        }
+        born = date(1948, 1, 1) + timedelta(days=rng.randrange(3650))
+        start = date(rng.randint(2010, 2016), rng.randint(1, 12), 1)
+        last_row = rng.choice([2019, 2020])
+        table = from_rows(
+            rows, birth_date=born, run_start=start, last_row=last_row
+        )
+        turned = born - timedelta(days=1)
+        first = 744 if born.day == 2 else 745
+        now = (start.year - turned.year) * 12 + start.month - turned.month
+        assert list(table.chances) == list(range(max(first, now), 841))
+        for month, chance in table.chances.items():
+            age = month // 12
+            shares, weights = rows[min(turned.year + age, last_row)]
+            own = (
+                shares[70]
+                if age == 70
+                else shares[age] * weights[age][month % 12]
+            )
+            if month == first == 745:
+                own += shares[62] * weights[62][0]
+            later = sum(shares[a] for a in range(age + 1, 71))
+            if age < 70:
+                later += shares[age] * sum(weights[age][month % 12 + 1 :])
+            assert chance == Fraction(own) / (own + later)
 
 
 def test_six_people_in_july_2026():
