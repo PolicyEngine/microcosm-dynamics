@@ -93,6 +93,11 @@ class CareerSet:
     each person and year: ``person_id``, ``year``, ``age``, ``sex``
     ("female" or "male"), ``earnings`` in that year's dollars (missing if
     unknown, 0 for no pay) and ``weight``.
+
+    In a set of drawn careers, one survey respondent can stand behind many
+    people. The further column ``source_person_id`` then names each row's
+    respondent, and a pair takes that of its start row. Without the column,
+    every ``person_id`` is a respondent.
     """
 
     name: str
@@ -115,7 +120,7 @@ class ScoreSettings:
 
     ``start_years`` and ``age_bands`` are given in increasing order; a band
     such as ``(25, 34)`` holds both its ends, by the age in the start year.
-    A cell with fewer than ``min_people`` different people is refused.
+    A cell with fewer than ``min_people`` different respondents is refused.
     """
 
     start_years: tuple[int, ...]
@@ -156,9 +161,10 @@ class CareerChangeScore:
 
     ``cells`` has a line for each band, sex and measure. A refused side is
     NaN and has its reason in ``refusal_reference`` or
-    ``refusal_candidate``. ``counts`` has a line for each set, band, sex and
-    class, and for each set and sex the rows outside all bands and in years
-    that aren't start years.
+    ``refusal_candidate``. ``people_reference`` and ``people_candidate``
+    count different respondents, not drawn people. ``counts`` has a line for
+    each set, band, sex and class, and for each set and sex the rows outside
+    all bands and in years that aren't start years.
     """
 
     reference_name: str
@@ -253,9 +259,16 @@ def _checked_rows(rows: pd.DataFrame) -> pd.DataFrame:
         raise ValueError(f"the career rows lack the column(s) {absent}")
     if rows["person_id"].isna().any():
         raise ValueError("every career row needs a person_id")
+    # Copies of one respondent's career are no evidence of many careers.
+    respondent = "person_id"
+    if "source_person_id" in rows.columns:
+        respondent = "source_person_id"
+        if rows[respondent].isna().any():
+            raise ValueError("every career row needs a source_person_id")
     checked = pd.DataFrame(
         {
             "person": pd.factorize(rows["person_id"])[0],
+            "respondent": pd.factorize(rows[respondent])[0],
             "year": _numbers(rows, "year"),
             "age": _numbers(rows, "age"),
             "sex": rows["sex"].to_numpy(dtype=object),
@@ -336,7 +349,7 @@ def _classified(
 
     return pd.DataFrame(
         {
-            "person": person,
+            "respondent": rows["respondent"],
             "sex": rows["sex"],
             "weight": rows["weight"],
             "band": band,
@@ -419,7 +432,7 @@ def _cells(
 
 
 class _Measured(NamedTuple):
-    """A measure's value, the people behind it and why it's refused, if so."""
+    """A measure's value, its respondents and why it's refused, if so."""
 
     value: float
     people: int
@@ -429,7 +442,7 @@ class _Measured(NamedTuple):
 def _measured(rows: pd.DataFrame, measure: str, min_people: int) -> _Measured:
     classes = MEASURES[measure]
     rows = rows[rows["class"].isin(classes)]
-    people = rows["person"].nunique()
+    people = rows["respondent"].nunique()
     too_few_pairs = (
         measure == "rank_persistence" and len(rows) < _FEWEST_RANKED_PAIRS
     )

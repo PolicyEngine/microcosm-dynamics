@@ -34,6 +34,7 @@ MEASURES = [
     "persistence",
     "rank_persistence",
 ]
+SIDES = ["reference", "candidate"]
 UNKNOWN = float("nan")
 LN2 = math.log(2)
 
@@ -300,6 +301,65 @@ def test_too_few_people_refuses_one_side_only():
     assert (men["refusal_reference"] == "too_few_people").all()
     assert (men["people_reference"] == 0).all()
     assert men["reference"].isna().all()
+
+
+def drawn_careers(respondents):
+    """Forty rows: 20 drawn women, two years each, from the respondents."""
+    pay = [(100 + 7 * n % 50, 100 + 11 * n % 60) for n in range(19)]
+    rows = pd.DataFrame(pairs(*pay, (0, 50)), columns=COLUMNS)
+    rows["source_person_id"] = [
+        f"respondent {person % respondents}" for person in rows["person_id"]
+    ]
+    assert len(rows) == 40
+    return rows
+
+
+def test_copies_of_a_respondent_are_one_person():
+    rows = drawn_careers(respondents=4)
+    plain = CareerSet("a set", "labor income", rows[COLUMNS])
+    drawn = CareerSet("a set", "labor income", rows)
+    result = score(plain, drawn, min_people=10)
+    for measure in MEASURES:
+        found = cell(result, measure)
+        if measure == "start":  # one woman starts without pay
+            assert found["people_reference"] == found["people_candidate"] == 1
+            continue
+        assert found["people_reference"] == 19
+        assert found["refusal_reference"] == ""
+        assert math.isfinite(found["reference"])
+        assert found["people_candidate"] == 4
+        assert_refused(found, "too_few_people", side="candidate")
+
+
+def test_the_respondents_change_no_statistic_and_no_count():
+    rows = drawn_careers(respondents=4)
+    plain = CareerSet("a set", "labor income", rows[COLUMNS])
+    drawn = CareerSet("a set", "labor income", rows)
+    result = score(plain, drawn, min_people=1)
+    women = result.cells[result.cells["sex"] == "female"]
+    assert list(women["reference"]) == list(women["candidate"])
+    assert (women["refusal_candidate"] == "").all()
+    counts = result.counts.drop(columns="set")
+    old, new = (counts[result.counts["set"] == side] for side in SIDES)
+    assert old.reset_index(drop=True).equals(new.reset_index(drop=True))
+
+
+def test_as_many_respondents_as_min_people_are_enough():
+    drawn = CareerSet("a set", "labor income", drawn_careers(respondents=10))
+    found = cell(score(drawn, min_people=10), "persistence")
+    assert found["people_reference"] == 10
+    assert found["refusal_reference"] == ""
+    found = cell(score(drawn, min_people=11), "persistence")
+    assert_refused(found, "too_few_people")
+
+
+@pytest.mark.parametrize("missing", [None, UNKNOWN, pd.NA])
+def test_a_missing_respondent_is_refused(missing):
+    rows = drawn_careers(respondents=4)
+    rows["source_person_id"] = rows["source_person_id"].astype(object)
+    rows.loc[3, "source_person_id"] = missing
+    with pytest.raises(ValueError, match="needs a source_person_id"):
+        CareerSet("a set", "labor income", rows)
 
 
 def test_rank_persistence_needs_three_pairs():
