@@ -570,6 +570,15 @@ def test_a_wage_index_of_nothing_is_refused(steady):
         _refused("REPORT_LACKS_YEAR", announced_baseline, report)
 
 
+def test_a_year_without_an_increase_keeps_the_maximum(steady):
+    """Section 230(a), in the parameters of the baseline alone too."""
+    still = replace(steady, percent={**steady.percent, 2030: 0.0})
+    held = announced_baseline(still).ssa_parameters(_params())
+    assert held.wage_base[2031] == held.wage_base[2030]
+    assert held.wage_base[2030] > held.wage_base[2029]
+    assert held.wage_base[2032] > held.wage_base[2031]
+
+
 @pytest.mark.parametrize("missing", [1984, 2050, LAST])
 @pytest.mark.parametrize("given", ["absent", float("nan"), None, -100.0])
 def test_a_year_without_price_growth_is_refused(steady, missing, given):
