@@ -1,0 +1,1162 @@
+{
+ "part": 4,
+ "title": "Families",
+ "module": "tests/known_answers/test_families.py",
+ "status_words": {
+  "pass": "today's code should give the answer",
+  "fail": "today's code gives another answer: mark the test as an expected failure with the fault's number",
+  "waits": "nothing can take the check yet, or another check shows the same: skip it with the reason"
+ },
+ "shared": {
+  "wage_index": {"1976": 9226.48, "1977": 9779.44, "1978 and later": 86928},
+  "taxable_maximum": 120000,
+  "increases": 0,
+  "bend_points": {"benefit": [1600, 9644], "family_maximum": [2044, 2951, 3849]},
+  "pay_table": {
+   "columns": ["pay_a_year", "monthly_average", "pia", "family_maximum", "family_maximum_disabled"],
+   "rows": [
+    [4800, 400, 360, 540, null],
+    [9000, 750, 675, 1012.5, null],
+    [9600, 800, 720, 1080, 720],
+    [25200, 2100, 1600, 2400, null],
+    [26700, 2225, 1640, 2460, null],
+    [28800, 2400, 1696, 2544, 2040],
+    [40200, 3350, 2000, 3000, null],
+    [55200, 4600, 2400, 4034.3, null],
+    [85200, 7100, 3200, 5866.7, null]
+   ]
+  },
+  "pay_years": "every year from the one of 22 to the one of 61, or to the year before death or disability; nothing after",
+  "birthdays": "the 2nd of a month, so an age holds for the whole birth month",
+  "applications": "in the month that the case names, or else in the first month for which the benefit can be paid",
+  "deaths": "nobody dies whose death isn't named",
+  "counting": "by the month a benefit is for; whole dollars at the very end; no lump sum",
+  "parts": "a spouse's or survivor's benefit is the part on top of the person's own benefit",
+  "sums": "over people, over families and by kind of benefit must agree",
+  "dates": "don't move them",
+  "how_to_read_periods": "for each month from 'from' to 'to' (null: to the end of the expected table) build one WorkerRecord for each record and one Beneficiary for each row; somebody who has a retirement record and a row on another record gets own_benefit, with the PIA of that month (in 4.9 after increase_by_colas); own_benefit_first is true if the own record starts no later than the row; base_with_credits is original_benefit_basis, reduced_benefit_he_took is rib_lim_benefit; average is the aime of a disability record, and that record's first month is first_dib_entitlement; the worker of a survivor record is fully insured; a divorced wife or widow beside a child on the record: attest child_in_care=False; leave SavingsClauseGuard out"
+ },
+ "cases": [
+  {
+   "id": "4.1",
+   "name": "a_death_in_every_month_of_the_year",
+   "title": "A death in every month of the year",
+   "people": {
+    "each_couple": {
+     "columns": ["person", "sex", "born", "pay_a_year", "pia", "claims_in"],
+     "rows": [["he", "male", "1965-01-02", 40200, 2000, "2032-01"], ["she", "female", "1965-01-02", 9600, 720, "2032-01"]]
+    },
+    "married": 1990
+   },
+   "events": {
+    "set_a": "12 couples: in couple k he dies in month k of 2035; she lives to the end of 2041",
+    "set_b": "144 couples, one for each pair (j, k): he dies in month j and she in month k of 2035"
+   },
+   "periods": {
+    "rule": "he: retirement record from 2032-01 to the month before he dies, survivor record after it. She: spouse as long as both live, widow (0 months early) from the month of his death. Nobody has a month from the own month of death on",
+    "example_couple_9_of_set_a": {
+     "records": {
+      "columns": ["record", "kind", "from", "to", "pia", "year_of_the_formula", "born", "reduction_months", "credit_months", "average", "reduced_benefit_he_took"],
+      "rows": [
+       ["he", "retirement", "2032-01", "2035-08", 2000, 2027, 1965, 0, 0, null, null],
+       ["she", "retirement", "2032-01", "2041-12", 720, 2027, 1965, 0, 0, null, null],
+       ["he", "survivor", "2035-09", "2041-12", 2000, 2027, 1965, 0, 0, null, null]
+      ]
+     },
+     "beneficiaries": {
+      "columns": ["person", "record", "role", "from", "to", "reduction_months", "reduction_period", "base_with_credits"],
+      "rows": [
+       ["she", "he", "spouse", "2032-01", "2035-08", 0, null, null],
+       ["she", "he", "widow", "2035-09", "2041-12", 0, 84, null]
+      ]
+     }
+    }
+   },
+   "expected": {
+    "set_a_2035": {
+     "he": [0, 2000, 4000, 6000, 8000, 10000, 12000, 14000, 16000, 18000, 20000, 22000],
+     "she": [24000, 23000, 22000, 21000, 20000, 19000, 18000, 17000, 16000, 15000, 14000, 13000],
+     "couple": [24000, 25000, 26000, 27000, 28000, 29000, 30000, 31000, 32000, 33000, 34000, 35000],
+     "sum": 354000,
+     "by_kind": {"his_own": 132000, "her_own": 103680, "wife's_part": 18480, "widow's_part": 99840}
+    },
+    "set_a_2034": 432000,
+    "set_a_2036": 288000,
+    "set_b_2035": {
+     "couple": "3,000 (min(j, k) - 1) + 2,000 |j - k|",
+     "sum": 2662000,
+     "by_kind": {"his_own": 1584000, "her_own": 570240, "wife's_part": 141680, "widow's_part": 366080}
+    },
+    "set_b_2036": 0,
+    "widows_in_the_12_couples_who_die_in_one_month": 0
+   },
+   "tolerance": "exact, couple by couple",
+   "checks": [
+    {
+     "id": "4.1a",
+     "step": 1,
+     "compares": "every couple's year 2035, and the sums by kind",
+     "feed": "months: track_b.gross_benefits.household_benefits, one call for each month of the periods",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "the module has every kind of benefit that the case needs"
+    },
+    {
+     "id": "4.1b",
+     "step": null,
+     "compares": "the same from one run with deaths by month",
+     "feed": null,
+     "today": "waits",
+     "fault": [],
+     "new": [],
+     "because": "no step turns a run's events into months; a year gives 288,000 for set a",
+     "gives_today": {"set_a_2035": 288000}
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "he is paid for the month he dies in", "gives": {"set_a_2035": 378000}},
+    {"mistake": "the whole change one month late", "gives": {"set_a_2035": 366000}},
+    {"mistake": "the widow's part starts a month late, the wife's has stopped", "gives": {"set_a_2035": 338640}},
+    {"mistake": "the widow's part waits for January", "gives": {"set_a_2035": [254160, 276000]}}
+   ],
+   "misses": "reductions for age, since everyone claims at 67",
+   "why": "Together 2,000 + 720 + 280 = 3,000 a month; once widowed she has his 2,000: 720 of her own and 1,280 on top, without applying. If she dies first he keeps his 2,000.",
+   "law": ["42 USC 402(a), (b), (e)(1), (e)(1)(C)(ii)(I), (e)(2)(A), (k)(3)(A)", "20 CFR 404.311(b), 404.332(b)(5)"],
+   "corrected": ["set a: the wives live to the end of 2041, which the one-run total needs (the page says 'past 2036')", "nobody dies whose death isn't named"]
+  },
+  {
+   "id": "4.2",
+   "name": "four_couples_four_ways_to_claim",
+   "title": "Four couples, four ways to claim",
+   "people": {
+    "columns": ["couple", "he_is_born", "she_is_born", "his_pia", "her_pia", "he_claims", "she_claims"],
+    "rows": [
+     ["2a", "1965-04-02", "1965-04-02", 2000, 720, "2035-04", "2027-04"],
+     ["2b", "1965-04-02", "1965-04-02", 2000, 720, "2027-04", "2027-04"],
+     ["2c", "1965-04-02", "1968-04-02", 2000, 720, "2032-04", "2030-04"],
+     ["2d", "1965-04-02", "1965-04-02", 2000, 675, "2032-04", "2035-04"]
+    ]
+   },
+   "events": {"married": 1995, "he_dies": "2038-09", "she_dies": "2040-03"},
+   "periods": {
+    "2a": {
+     "records": {
+      "columns": ["record", "kind", "from", "to", "pia", "year_of_the_formula", "born", "reduction_months", "credit_months", "average", "reduced_benefit_he_took"],
+      "rows": [
+       ["he", "retirement", "2035-04", "2038-08", 2000, 2027, 1965, 0, 36, null, null],
+       ["she", "retirement", "2027-04", "2040-02", 720, 2027, 1965, 60, 0, null, null],
+       ["he", "survivor", "2038-09", "2040-02", 2000, 2027, 1965, 0, 0, null, null]
+      ]
+     },
+     "beneficiaries": {
+      "columns": ["person", "record", "role", "from", "to", "reduction_months", "reduction_period", "base_with_credits"],
+      "rows": [
+       ["she", "he", "spouse", "2035-04", "2038-08", 0, null, null],
+       ["she", "he", "widow", "2038-09", "2040-02", 0, 84, 2480]
+      ]
+     }
+    },
+    "2b": {
+     "records": {
+      "columns": ["record", "kind", "from", "to", "pia", "year_of_the_formula", "born", "reduction_months", "credit_months", "average", "reduced_benefit_he_took"],
+      "rows": [
+       ["he", "retirement", "2027-04", "2038-08", 2000, 2027, 1965, 60, 0, null, null],
+       ["she", "retirement", "2027-04", "2040-02", 720, 2027, 1965, 60, 0, null, null],
+       ["he", "survivor", "2038-09", "2040-02", 2000, 2027, 1965, 0, 0, null, 1400]
+      ]
+     },
+     "beneficiaries": {
+      "columns": ["person", "record", "role", "from", "to", "reduction_months", "reduction_period", "base_with_credits"],
+      "rows": [
+       ["she", "he", "spouse", "2027-04", "2038-08", 60, null, null],
+       ["she", "he", "widow", "2038-09", "2040-02", 0, 84, null]
+      ]
+     }
+    },
+    "2c": {
+     "records": {
+      "columns": ["record", "kind", "from", "to", "pia", "year_of_the_formula", "born", "reduction_months", "credit_months", "average", "reduced_benefit_he_took"],
+      "rows": [
+       ["he", "retirement", "2032-04", "2038-08", 2000, 2027, 1965, 0, 0, null, null],
+       ["she", "retirement", "2030-04", "2040-02", 720, 2030, 1968, 60, 0, null, null],
+       ["he", "survivor", "2038-09", "2040-02", 2000, 2027, 1965, 0, 0, null, null]
+      ]
+     },
+     "beneficiaries": {
+      "columns": ["person", "record", "role", "from", "to", "reduction_months", "reduction_period", "base_with_credits"],
+      "rows": [
+       ["she", "he", "spouse", "2032-04", "2038-08", 36, null, null],
+       ["she", "he", "widow", "2038-09", "2040-02", 0, 84, null]
+      ]
+     }
+    },
+    "2d": {
+     "records": {
+      "columns": ["record", "kind", "from", "to", "pia", "year_of_the_formula", "born", "reduction_months", "credit_months", "average", "reduced_benefit_he_took"],
+      "rows": [
+       ["he", "retirement", "2032-04", "2038-08", 2000, 2027, 1965, 0, 0, null, null],
+       ["she", "retirement", "2035-04", "2040-02", 675, 2027, 1965, 0, 36, null, null],
+       ["he", "survivor", "2038-09", "2040-02", 2000, 2027, 1965, 0, 0, null, null]
+      ]
+     },
+     "beneficiaries": {
+      "columns": ["person", "record", "role", "from", "to", "reduction_months", "reduction_period", "base_with_credits"],
+      "rows": [
+       ["she", "he", "spouse", "2035-04", "2038-08", 0, null, null],
+       ["she", "he", "widow", "2038-09", "2040-02", 0, 84, null]
+      ]
+     }
+    }
+   },
+   "expected": {
+    "by_month": {
+     "columns": ["couple", "from", "to", "he", "she"],
+     "rows": [
+      ["2a", "2027-04", "2035-03", 0, 504],
+      ["2a", "2035-04", "2038-08", 2480, 784],
+      ["2a", "2038-09", "2040-02", 0, 2480],
+      ["2b", "2027-04", "2038-08", 1400, 686],
+      ["2b", "2038-09", "2040-02", 0, 1650],
+      ["2c", "2030-04", "2032-03", 0, 504],
+      ["2c", "2032-04", "2038-08", 2000, 714],
+      ["2c", "2038-09", "2040-02", 0, 2000],
+      ["2d", "2032-04", "2035-03", 2000, 0],
+      ["2d", "2035-04", "2038-08", 2000, 1000],
+      ["2d", "2038-09", "2040-02", 0, 2000]
+     ]
+    },
+    "by_year_he_and_she": {
+     "columns": ["year", "2a", "2b", "2c", "2d"],
+     "rows": [
+      [2027, [0, 4536], [12600, 6174], [0, 0], [0, 0]],
+      [2028, [0, 6048], [16800, 8232], [0, 0], [0, 0]],
+      [2029, [0, 6048], [16800, 8232], [0, 0], [0, 0]],
+      [2030, [0, 6048], [16800, 8232], [0, 4536], [0, 0]],
+      [2031, [0, 6048], [16800, 8232], [0, 6048], [0, 0]],
+      [2032, [0, 6048], [16800, 8232], [18000, 7938], [18000, 0]],
+      [2033, [0, 6048], [16800, 8232], [24000, 8568], [24000, 0]],
+      [2034, [0, 6048], [16800, 8232], [24000, 8568], [24000, 0]],
+      [2035, [22320, 8568], [16800, 8232], [24000, 8568], [24000, 9000]],
+      [2036, [29760, 9408], [16800, 8232], [24000, 8568], [24000, 12000]],
+      [2037, [29760, 9408], [16800, 8232], [24000, 8568], [24000, 12000]],
+      [2038, [19840, 16192], [11200, 12088], [16000, 13712], [16000, 16000]],
+      [2039, [0, 29760], [0, 19800], [0, 24000], [0, 24000]],
+      [2040, [0, 4960], [0, 3300], [0, 4000], [0, 4000]]
+     ]
+    },
+    "sexes_swapped_or_rows_in_another_order": "every number stays"
+   },
+   "tolerance": "exact",
+   "checks": [
+    {
+     "id": "4.2a",
+     "step": 1,
+     "compares": "all four couples by month and year",
+     "feed": "months: track_b.gross_benefits.household_benefits, one call for each month of the periods",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "read, not run"
+    },
+    {
+     "id": "4.2b",
+     "step": 1,
+     "compares": "2d in 2036 and 2037, years without an event",
+     "feed": "yearly reader: cola_track_a.benefits.reference_benefit_rows",
+     "today": "fail",
+     "fault": [14],
+     "new": [],
+     "because": "837 + 325 = 1,162 a month for her, not 1,000",
+     "only": ["2d"],
+     "gives_today": {"she": 1162}
+    },
+    {
+     "id": "4.2c",
+     "step": 1,
+     "compares": "2a, 2b and 2c in the same years",
+     "feed": "yearly reader: cola_track_a.benefits.reference_benefit_rows",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "whole years give the same",
+     "only": ["2a", "2b", "2c"]
+    },
+    {
+     "id": "4.2d",
+     "step": null,
+     "compares": "every year from a run",
+     "feed": null,
+     "today": "waits",
+     "fault": [],
+     "new": [],
+     "because": "no step turns a run's events into months"
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "a wife's part of half his actual benefit", "gives": {"2a": 1024}},
+    {"mistake": "her whole benefit worked out again at the later date", "gives": {"2a": 1000}},
+    {"mistake": "the first claim's 65 percent on a part that starts later", "gives": {"2a": 686, "2c": 686}},
+    {"mistake": "the larger of two instead of the sum", "gives": {"2b": 650}},
+    {"mistake": "the widow gets his reduced benefit, or all of the PIA", "gives": {"2b": [1400, 2000]}},
+    {"mistake": "her own late credits ignored", "gives": {"2d": 1162}}
+   ],
+   "misses": "wives without pay of their own; a widow younger than 67 (4.3 has her)",
+   "why": "Her part is half his PIA less her own PIA, 280, cut for age from the month in which it starts, and less her own late credits: 1,000 - 837 = 163 in 2d. 2b: the larger of his 1,400 and 82.5 percent of 2,000.",
+   "law": ["42 USC 402(b)(1), (e)(2)(C), (e)(2)(D), (k)(3)(A), (q), (r)", "20 CFR 404.410, 404.411"]
+  },
+  {
+   "id": "4.3",
+   "name": "eighteen_widows_of_one_pay_record",
+   "title": "Eighteen widows of the same pay record",
+   "people": {
+    "husbands": {
+     "columns": ["row", "born", "pia", "claims_in", "dies_in", "wives_born (60; 63 and 6 months; 67 at his death)"],
+     "rows": [
+      ["a", "1965-01-02", 2000, "2027-01", "2036-07", ["1976-07-02", "1973-01-02", "1969-07-02"]],
+      ["b", "1965-01-02", 2000, "2030-07", "2036-07", ["1976-07-02", "1973-01-02", "1969-07-02"]],
+      ["c", "1965-01-02", 2000, "2032-01", "2036-07", ["1976-07-02", "1973-01-02", "1969-07-02"]],
+      ["d", "1965-01-02", 2000, "never", "2029-07", ["1969-07-02", "1966-01-02", "1962-07-02"]],
+      ["e", "1965-01-02", 2000, "never", "2034-07", ["1974-07-02", "1971-01-02", "1967-07-02"]],
+      ["f", "1965-01-02", 2000, "2035-01", "2036-07", ["1976-07-02", "1973-01-02", "1969-07-02"]]
+     ]
+    },
+    "widows": "no pay of their own, married more than ten years, no children under 18; each applies in the month he dies"
+   },
+   "periods": {
+    "records": {
+     "columns": ["row", "kind", "from", "pia", "year_of_the_formula", "reduced_benefit_he_took", "base_with_credits"],
+     "rows": [
+      ["a", "survivor", "2036-07", 2000, 2027, 1400, null],
+      ["b", "survivor", "2036-07", 2000, 2027, 1800, null],
+      ["c", "survivor", "2036-07", 2000, 2027, null, null],
+      ["d", "survivor", "2029-07", 2000, 2027, null, null],
+      ["e", "survivor", "2034-07", 2000, 2027, null, 2400],
+      ["f", "survivor", "2036-07", 2000, 2027, null, 2480]
+     ]
+    },
+    "widow_months_early": {"60": 84, "63_and_6_months": 42, "67": 0},
+    "reduction_period": 84
+   },
+   "expected": {
+    "a_month": {
+     "columns": ["row", "60", "63_and_6_months", "67"],
+     "rows": [
+      ["a", 1430, 1650, 1650],
+      ["b", 1430, 1715, 1800],
+      ["c", 1430, 1715, 2000],
+      ["d", 1430, 1715, 2000],
+      ["e", 1716, 2058, 2400],
+      ["f", 1773, 2126, 2480]
+     ]
+    },
+    "sum_a_month": 32518,
+    "a_year_from_2037": 390216,
+    "months_in_the_year_of_death": 6
+   },
+   "tolerance": "exact",
+   "checks": [
+    {
+     "id": "4.3a",
+     "step": 1,
+     "compares": "all eighteen",
+     "feed": "months: track_b.gross_benefits.household_benefits, one call for each month of the periods",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "the caller hands in the base with his credits and his reduced benefit"
+    },
+    {
+     "id": "4.3b",
+     "step": 1,
+     "compares": "row e at 67: his credits reach the widow",
+     "feed": "yearly reader: cola_track_a.benefits.reference_benefit_rows",
+     "today": "fail",
+     "fault": [15],
+     "new": [],
+     "because": "2,000",
+     "gives_today": {"e_67": 2000},
+     "accept": [2400, 2320],
+     "note": "2,320 is right for a reader that counts whole years (24 credits)"
+    },
+    {
+     "id": "4.3c",
+     "step": null,
+     "compares": "all eighteen from a run",
+     "feed": null,
+     "today": "waits",
+     "fault": [],
+     "new": [],
+     "because": "no step turns a run's events into months"
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "82.5 percent as a floor under everybody", "gives": {"a_60": 1650}},
+    {"mistake": "the cap before the reduction for age", "gives": {"a_60": 1179, "a_63_and_6_months": 1414}},
+    {"mistake": "no cap", "gives": {"a_67": 2000}},
+    {"mistake": "no credits for a man who never claimed", "gives": {"e_67": 2000}}
+   ],
+   "misses": "widows under 60 and disabled widows; a widow with pay of her own (4.2 and 4.8)",
+   "why": "First his PIA plus his credits, then her reduction for age, then, only if he took a reduced benefit, the cap: the larger of that benefit and 1,650. Row e has 30 credits, January 2032 to June 2034.",
+   "law": ["42 USC 402(e)(2)(C), (e)(2)(D), (q)(1)", "20 CFR 404.338, 404.410(c)(1)"]
+  },
+  {
+   "id": "4.4",
+   "name": "a_father_dies_the_maximum_as_children_grow_up",
+   "title": "A father dies: the family maximum as the children grow up",
+   "people": {
+    "columns": ["person", "born", "note"],
+    "rows": [
+     ["father", "1985-05-02", "dies in 2030-05; PIA 2,000 in family A (pay 40,200), 3,200 in family B (pay 85,200)"],
+     ["mother", "1986-08-02", "no pay, doesn't remarry, applies in 2046-08"],
+     ["child_1", "2014-03-02", "18 in 2032-03"],
+     ["child_2", "2017-09-02", "18 in 2035-09"],
+     ["child_3", "2021-06-02", "16 in 2037-06, 18 in 2039-06"]
+    ]
+   },
+   "periods": {
+    "A": {
+     "records": {
+      "columns": ["record", "kind", "from", "to", "pia", "year_of_the_formula", "born", "reduction_months", "credit_months", "average", "reduced_benefit_he_took"],
+      "rows": [["father", "survivor", "2030-05", null, 2000, 2030, 1985, 0, 0, null, null]]
+     },
+     "beneficiaries": {
+      "columns": ["person", "record", "role", "from", "to", "reduction_months", "reduction_period", "base_with_credits"],
+      "rows": [
+       ["mother", "father", "mother_father", "2030-05", "2037-05", 0, null, null],
+       ["child_1", "father", "child", "2030-05", "2032-02", 0, null, null],
+       ["child_2", "father", "child", "2030-05", "2035-08", 0, null, null],
+       ["child_3", "father", "child", "2030-05", "2039-05", 0, null, null],
+       ["mother", "father", "widow", "2046-08", null, 84, 84, null]
+      ]
+     }
+    },
+    "B": "as A with a PIA of 3,200"
+   },
+   "expected": {
+    "by_month": {
+     "columns": ["from", "to", "entitled", "A_each", "A_family", "B_each", "B_family"],
+     "rows": [
+      ["2030-05", "2032-02", 4, 750, 3000, 1466, 5864],
+      ["2032-03", "2035-08", 3, 1000, 3000, 1955, 5865],
+      ["2035-09", "2037-05", 2, 1500, 3000, 2400, 4800],
+      ["2037-06", "2039-05", 1, 1500, 1500, 2400, 2400],
+      ["2039-06", "2046-07", 0, 0, 0, 0, 0],
+      ["2046-08", null, 1, 1430, 1430, 2288, 2288]
+     ]
+    },
+    "by_year": {
+     "years": [2030, 2031, 2032, 2033, 2034, 2035, 2036, 2037, 2038, 2039, 2040, 2041, 2042, 2043, 2044, 2045, 2046, 2047],
+     "A": [24000, 36000, 36000, 36000, 36000, 36000, 36000, 25500, 18000, 7500, 0, 0, 0, 0, 0, 0, 7150, 17160],
+     "B": [46912, 70368, 70378, 70380, 70380, 66120, 57600, 40800, 28800, 12000, 0, 0, 0, 0, 0, 0, 11440, 27456]
+    },
+    "A_in_2032": {"mother": 11500, "child_1": 1500, "child_2": 11500, "child_3": 11500},
+    "maximum": {"A": 3000, "B": 5866.7}
+   },
+   "tolerance": "exact",
+   "checks": [
+    {
+     "id": "4.4a",
+     "step": 1,
+     "compares": "both families by month and year",
+     "feed": "months: track_b.gross_benefits.household_benefits, one call for each month of the periods",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "read, not run"
+    },
+    {
+     "id": "4.4b",
+     "step": null,
+     "compares": "the same from a run",
+     "feed": null,
+     "today": "waits",
+     "fault": [],
+     "new": [],
+     "because": "the yearly reader pays no mother, no child and has no maximum"
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "a child's share isn't handed on", "gives": {"A_each_from_2032_03": 750}},
+    {"mistake": "no maximum", "gives": {"A_family": 6000}}
+   ],
+   "misses": "students and disabled children; children with two insured parents; a widow's PIA worked out again with later wages, since wages are flat",
+   "why": "Each would have 75 percent of his PIA; the maximum is 1.5 x 2,000 in A and 1.5 x 2,044 + 2.72 x 907 + 1.34 x 249 in B, and it cuts all in one proportion. A child's last month is the one before the 18th birthday month, the mother's ends when no child under 16 is left, and her widow's benefit starts at 60.",
+   "law": ["42 USC 402(d), (e), (g), 403(a)(1), (a)(4), 415(b)(2)", "20 CFR 404.341, 404.342, 404.352, 404.353"],
+   "corrected": ["the mother applies in August 2046, the month she is 60"]
+  },
+  {
+   "id": "4.5",
+   "name": "a_living_workers_family_at_the_maximum",
+   "title": "A living worker's family at the maximum",
+   "people": {
+    "columns": ["family", "person", "born", "pay_a_year", "pia", "note"],
+    "rows": [
+     ["5a", "he", "1965-01-02", 40200, 2000, "claims in 2027-01"],
+     ["5a", "wife", "1980-01-02", 0, null, "has the child with her"],
+     ["5a", "child", "2015-01-02", 0, null, ""],
+     ["5b", "he", "1965-01-02", 40200, 2000, "claims in 2032-01"],
+     ["5b", "wife", "1965-01-02", 4800, 360, "claims in 2032-01"],
+     ["5b", "child", "2020-01-02", 0, null, ""],
+     ["5c", "he", "1985-01-02", 28800, 1696, "unmarried; disabled, first benefit 2030-01; dies in 2033-07"],
+     ["5c", "older", "2018-01-02", 0, null, ""],
+     ["5c", "younger", "2020-01-02", 0, null, ""],
+     ["5c low", "he", "1985-01-02", 9600, 720, "as 5c, two children as 5c"]
+    ]
+   },
+   "periods": {
+    "5a": {
+     "records": {
+      "columns": ["record", "kind", "from", "to", "pia", "year_of_the_formula", "born", "reduction_months", "credit_months", "average", "reduced_benefit_he_took"],
+      "rows": [["he", "retirement", "2027-01", null, 2000, 2027, 1965, 60, 0, null, null]]
+     },
+     "beneficiaries": {
+      "columns": ["person", "record", "role", "from", "to", "reduction_months", "reduction_period", "base_with_credits"],
+      "rows": [
+       ["wife", "he", "spouse_child_in_care", "2027-01", "2030-12", 0, null, null],
+       ["child", "he", "child", "2027-01", "2032-12", 0, null, null]
+      ]
+     }
+    },
+    "5b": {
+     "records": {
+      "columns": ["record", "kind", "from", "to", "pia", "year_of_the_formula", "born", "reduction_months", "credit_months", "average", "reduced_benefit_he_took"],
+      "rows": [
+       ["he", "retirement", "2032-01", null, 2000, 2027, 1965, 0, 0, null, null],
+       ["wife", "retirement", "2032-01", null, 360, 2027, 1965, 0, 0, null, null]
+      ]
+     },
+     "beneficiaries": {
+      "columns": ["person", "record", "role", "from", "to", "reduction_months", "reduction_period", "base_with_credits"],
+      "rows": [
+       ["wife", "he", "spouse", "2032-01", null, 0, null, null],
+       ["child", "he", "child", "2032-01", "2037-12", 0, null, null]
+      ]
+     }
+    },
+    "5c": {
+     "records": {
+      "columns": ["record", "kind", "from", "to", "pia", "year_of_the_formula", "born", "reduction_months", "credit_months", "average", "reduced_benefit_he_took"],
+      "rows": [
+       ["he", "disability", "2030-01", "2033-06", 1696, 2030, 1985, 0, 0, 2400, null],
+       ["he", "survivor", "2033-07", "2037-12", 1696, 2030, 1985, 0, 0, null, null]
+      ]
+     },
+     "beneficiaries": {
+      "columns": ["person", "record", "role", "from", "to", "reduction_months", "reduction_period", "base_with_credits"],
+      "rows": [
+       ["older", "he", "child", "2030-01", "2035-12", 0, null, null],
+       ["younger", "he", "child", "2030-01", "2037-12", 0, null, null]
+      ]
+     }
+    },
+    "5c low": "as 5c with a PIA of 720 and an average of 800"
+   },
+   "expected": {
+    "by_month": {
+     "columns": ["family", "from", "to", "he", "wife_own", "wife_part", "each_child", "family_sum"],
+     "rows": [
+      ["5a", "2027-01", "2030-12", 1400, 0, 500, 500, 2400],
+      ["5a", "2031-01", "2032-12", 1400, 0, 0, 1000, 2400],
+      ["5a", "2033-01", null, 1400, 0, 0, 0, 1400],
+      ["5b", "2032-01", "2037-12", 2000, 360, 140, 860, 3360],
+      ["5b", "2038-01", null, 2000, 360, 640, 0, 3000],
+      ["5c", "2030-01", "2033-06", 1696, 0, 0, 172, 2040],
+      ["5c", "2033-07", "2035-12", 0, 0, 0, 1272, 2544],
+      ["5c", "2036-01", "2037-12", 0, 0, 0, 1272, 1272],
+      ["5c low", "2030-01", "2033-06", 720, 0, 0, 0, 720],
+      ["5c low", "2033-07", "2035-12", 0, 0, 0, 540, 1080],
+      ["5c low", "2036-01", "2037-12", 0, 0, 0, 540, 540]
+     ]
+    },
+    "by_year": {
+     "5a from 2027": [28800, 28800, 28800, 28800, 28800, 28800, 16800],
+     "5b from 2032": [40320, 40320, 40320, 40320, 40320, 40320, 36000],
+     "5c from 2030": [24480, 24480, 24480, 27504, 30528, 30528, 15264, 15264],
+     "5c low from 2030": [8640, 8640, 8640, 10800, 12960, 12960, 6480, 6480]
+    },
+    "maximum": {"5a": 3000, "5b": 3000, "5c alive": 2040, "5c dead": 2544, "5c low alive": 720, "5c low dead": 1080}
+   },
+   "tolerance": "exact",
+   "checks": [
+    {
+     "id": "4.5a",
+     "step": 1,
+     "compares": "all four families by month and year",
+     "feed": "months: track_b.gross_benefits.household_benefits, one call for each month of the periods",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "read, not run"
+    },
+    {
+     "id": "4.5b",
+     "step": null,
+     "compares": "the same from a run",
+     "feed": null,
+     "today": "waits",
+     "fault": [],
+     "new": [],
+     "because": "the yearly reader pays no child, no young wife and has no maximum"
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "the room worked out from his reduced 1,400", "gives": {"5a_each": 800}},
+    {"mistake": "the wife's 360 isn't handed on", "gives": {"5b_child": 500}},
+    {"mistake": "the retirement formula for a disabled worker", "gives": {"5c_each": 424}}
+   ],
+   "misses": "the order of the maximum and the reduction for age for a wife over 62 without a child",
+   "why": "The maximum is compared with the full PIA, and only the wife and children are cut. 5b: the room of 1,000 gives 500 each, her 500 falls by her own 360 to 140, and the 360 goes to the child. 5c: while he lives the larger of 85 percent of the average and the PIA, at most 150 percent of the PIA; after his death the ordinary formula with the bend points of the year he became disabled.",
+   "law": ["42 USC 403(a)(1), (a)(2)(D), (a)(4), (a)(6)", "20 CFR 404.402(b)(1)(ii), 404.403(a)(5) examples 1 and 2"]
+  },
+  {
+   "id": "4.6",
+   "name": "four_widows_and_remarriage",
+   "title": "Four widows, and what remarriage does",
+   "people": {
+    "women": {
+     "columns": ["woman", "born", "second_marriage", "how_it_ends"],
+     "rows": [
+      ["A", "1976-07-02", null, null],
+      ["B", "1976-07-02", "2036-02", "he dies in 2040-01"],
+      ["C", "1976-07-02", "2036-08", "he dies in 2040-01"],
+      ["D", "1976-07-02", "2035-07", "divorced on 15 December 2039; he lives on"]
+     ]
+    },
+    "first_husbands": "born 1965-01-02, PIA 2,000, claim in 2032-01, die in 2034-07; married over ten years",
+    "second_husbands": "born 1970-01-02, PIA 2,400, claim in 2037-01",
+    "applications": "A and C in 2036-07, B and D for the wife's benefit in 2038-07, D as a widow in 2040-01"
+   },
+   "periods": {
+    "A": {
+     "records": {
+      "columns": ["record", "kind", "from", "to", "pia", "year_of_the_formula", "born", "reduction_months", "credit_months", "average", "reduced_benefit_he_took"],
+      "rows": [
+       ["first_husband", "retirement", "2032-01", "2034-06", 2000, 2027, 1965, 0, 0, null, null],
+       ["first_husband", "survivor", "2034-07", null, 2000, 2027, 1965, 0, 0, null, null]
+      ]
+     },
+     "beneficiaries": {
+      "columns": ["person", "record", "role", "from", "to", "reduction_months", "reduction_period", "base_with_credits"],
+      "rows": [["A", "first_husband", "widow", "2036-07", null, 84, 84, null]]
+     }
+    },
+    "B": {
+     "records": {
+      "columns": ["record", "kind", "from", "to", "pia", "year_of_the_formula", "born", "reduction_months", "credit_months", "average", "reduced_benefit_he_took"],
+      "rows": [
+       ["first_husband", "retirement", "2032-01", "2034-06", 2000, 2027, 1965, 0, 0, null, null],
+       ["first_husband", "survivor", "2034-07", null, 2000, 2027, 1965, 0, 0, null, null],
+       ["second_husband", "retirement", "2037-01", "2039-12", 2400, 2032, 1970, 0, 0, null, null],
+       ["second_husband", "survivor", "2040-01", null, 2400, 2032, 1970, 0, 0, null, null]
+      ]
+     },
+     "beneficiaries": {
+      "columns": ["person", "record", "role", "from", "to", "reduction_months", "reduction_period", "base_with_credits"],
+      "rows": [
+       ["B", "second_husband", "spouse", "2038-07", "2039-12", 60, null, null],
+       ["B", "second_husband", "widow", "2040-01", null, 42, 84, null]
+      ]
+     }
+    },
+    "C": {
+     "records": {
+      "columns": ["record", "kind", "from", "to", "pia", "year_of_the_formula", "born", "reduction_months", "credit_months", "average", "reduced_benefit_he_took"],
+      "rows": [
+       ["first_husband", "retirement", "2032-01", "2034-06", 2000, 2027, 1965, 0, 0, null, null],
+       ["first_husband", "survivor", "2034-07", null, 2000, 2027, 1965, 0, 0, null, null],
+       ["second_husband", "retirement", "2037-01", "2039-12", 2400, 2032, 1970, 0, 0, null, null],
+       ["second_husband", "survivor", "2040-01", null, 2400, 2032, 1970, 0, 0, null, null]
+      ]
+     },
+     "beneficiaries": {
+      "columns": ["person", "record", "role", "from", "to", "reduction_months", "reduction_period", "base_with_credits"],
+      "rows": [
+       ["C", "first_husband", "widow", "2036-07", "2039-12", 84, 84, null],
+       ["C", "second_husband", "widow", "2040-01", null, 42, 84, null]
+      ]
+     }
+    },
+    "D": {
+     "records": {
+      "columns": ["record", "kind", "from", "to", "pia", "year_of_the_formula", "born", "reduction_months", "credit_months", "average", "reduced_benefit_he_took"],
+      "rows": [
+       ["first_husband", "retirement", "2032-01", "2034-06", 2000, 2027, 1965, 0, 0, null, null],
+       ["first_husband", "survivor", "2034-07", null, 2000, 2027, 1965, 0, 0, null, null],
+       ["second_husband", "retirement", "2037-01", null, 2400, 2032, 1970, 0, 0, null, null]
+      ]
+     },
+     "beneficiaries": {
+      "columns": ["person", "record", "role", "from", "to", "reduction_months", "reduction_period", "base_with_credits"],
+      "rows": [
+       ["D", "second_husband", "spouse", "2038-07", "2039-11", 60, null, null],
+       ["D", "first_husband", "widow", "2040-01", null, 42, 84, null]
+      ]
+     }
+    }
+   },
+   "expected": {
+    "by_month": {
+     "columns": ["woman", "from", "to", "a_month"],
+     "rows": [
+      ["A", "2036-07", null, 1430],
+      ["B", "2036-07", "2038-06", 0],
+      ["B", "2038-07", "2039-12", 780],
+      ["B", "2040-01", null, 2058],
+      ["C", "2036-07", "2039-12", 1430],
+      ["C", "2040-01", null, 2058],
+      ["D", "2036-07", "2038-06", 0],
+      ["D", "2038-07", "2039-11", 780],
+      ["D", "2039-12", "2039-12", 0],
+      ["D", "2040-01", null, 1715]
+     ]
+    },
+    "by_year": {
+     "columns": ["year", "A", "B", "C", "D", "together"],
+     "rows": [
+      [2036, 8580, 0, 8580, 0, 17160],
+      [2037, 17160, 0, 17160, 0, 34320],
+      [2038, 17160, 4680, 17160, 4680, 43680],
+      [2039, 17160, 9360, 17160, 8580, 52260],
+      [2040, 17160, 24696, 24696, 20580, 87132]
+     ]
+    },
+    "first_husbands_a_month": "4 x 2,000 from 2032-01 to 2034-06",
+    "second_husbands_a_month": "2,400 each from 2037-01; B's and C's until 2039-12"
+   },
+   "tolerance": "exact",
+   "checks": [
+    {
+     "id": "4.6a",
+     "step": 1,
+     "compares": "all four, the caller handing in only the larger of two benefits (as in periods)",
+     "feed": "months: track_b.gross_benefits.household_benefits, one call for each month of the periods",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "one record for each person and month"
+    },
+    {
+     "id": "4.6b",
+     "step": 1,
+     "compares": "C from 2038-07 and B and C from 2040-01, both records handed in",
+     "feed": "months: track_b.gross_benefits.household_benefits, one call for each month of the periods",
+     "today": "fail",
+     "fault": [],
+     "new": ["two-records-one-person"],
+     "because": "the module refuses a person with a benefit on two records; settled since: the payment code picks the larger",
+     "raises": "FamilyConfigurationUnsupported",
+     "add_to_periods": {
+      "columns": ["person", "record", "role", "from", "to", "reduction_months", "reduction_period", "base_with_credits"],
+      "rows": [
+       ["C", "second_husband", "spouse", "2038-07", "2039-12", 60, null, null],
+       ["C", "first_husband", "widow", "2040-01", null, 84, 84, null],
+       ["B", "first_husband", "widow", "2040-01", null, 42, 84, null]
+      ]
+     }
+    },
+    {
+     "id": "4.6c",
+     "step": null,
+     "compares": "all four from a run",
+     "feed": null,
+     "today": "waits",
+     "fault": [],
+     "new": [],
+     "because": "one spouse link for each person, no list of past spouses, no months"
+    }
+   ],
+   "wrong_models": [{"mistake": "two benefits added up", "gives": {"C": 2210}}],
+   "misses": "a model that always pays the best record of all is right for A and C, so look at each woman alone",
+   "why": "B and D married before 60, so the first record is closed while they are married; C married after 60, which counts as if it hadn't happened. Wife at 62: 1,200 x 65 percent. Widow at 63 and 6 months: 85.75 percent of 2,400 or of 2,000. D's four years aren't the ten that a divorced wife needs, and her wife's benefit ends the month before the divorce.",
+   "law": ["42 USC 402(e)(1)(A), (e)(3), (k)(3)(B)", "20 CFR 404.332(b)(2), 404.407(e)"],
+   "corrected": ["A and C apply in July 2036"]
+  },
+  {
+   "id": "4.7",
+   "name": "one_man_four_marriages_one_record",
+   "title": "One man, four marriages, one record",
+   "people": {
+    "columns": ["person", "born", "married_to_him", "later"],
+    "rows": [
+     ["he", "1965-01-02", null, "PIA 2,000, claims in 2032-01, dies in 2035-07"],
+     ["first", "1965-01-02", [1985, 1996], "single; claims in 2032-01"],
+     [
+      "second",
+      "1965-01-02",
+      [1997, 2008],
+      "claims in 2032-01, marries a man without a benefit in 2033-03, applies again in 2035-07"
+     ],
+     ["third", "1965-01-02", [2009, 2016], "single; applies in 2032-01"],
+     ["fourth", "1980-01-02", [2018, null], "has their child with her; applies as a widow in 2040-01"],
+     ["child", "2022-01-02", null, "16 in 2038-01, 18 in 2040-01"]
+    ]
+   },
+   "periods": {
+    "records": {
+     "columns": ["record", "kind", "from", "to", "pia", "year_of_the_formula", "born", "reduction_months", "credit_months", "average", "reduced_benefit_he_took"],
+     "rows": [
+      ["he", "retirement", "2032-01", "2035-06", 2000, 2027, 1965, 0, 0, null, null],
+      ["he", "survivor", "2035-07", null, 2000, 2027, 1965, 0, 0, null, null]
+     ]
+    },
+    "beneficiaries": {
+     "columns": ["person", "record", "role", "from", "to", "reduction_months", "reduction_period", "base_with_credits"],
+     "rows": [
+      ["first", "he", "divorced_spouse", "2032-01", "2035-06", 0, null, null],
+      ["first", "he", "surviving_divorced_spouse", "2035-07", null, 0, 84, null],
+      ["second", "he", "divorced_spouse", "2032-01", "2033-02", 0, null, null],
+      ["second", "he", "surviving_divorced_spouse", "2035-07", null, 0, 84, null],
+      ["fourth", "he", "spouse_child_in_care", "2032-01", "2035-06", 0, null, null],
+      ["fourth", "he", "mother_father", "2035-07", "2037-12", 0, null, null],
+      ["fourth", "he", "widow", "2040-01", null, 84, 84, null],
+      ["child", "he", "child", "2032-01", "2039-12", 0, null, null]
+     ]
+    }
+   },
+   "expected": {
+    "by_month": {
+     "columns": ["from", "to", "he", "first", "second", "third", "fourth", "child", "on_his_record"],
+     "rows": [
+      ["2032-01", "2033-02", 2000, 1000, 1000, 0, 500, 500, 5000],
+      ["2033-03", "2035-06", 2000, 1000, 0, 0, 500, 500, 4000],
+      ["2035-07", "2037-12", 0, 2000, 2000, 0, 1500, 1500, 7000],
+      ["2038-01", "2039-12", 0, 2000, 2000, 0, 0, 1500, 5500],
+      ["2040-01", null, 0, 2000, 2000, 0, 1430, 0, 5430]
+     ]
+    },
+    "on_his_record_by_year": {
+     "years": [2032, 2033, 2034, 2035, 2036, 2037, 2038, 2039, 2040],
+     "amount": [60000, 50000, 48000, 66000, 84000, 84000, 66000, 66000, 65160]
+    },
+    "maximum": 3000
+   },
+   "tolerance": "exact",
+   "checks": [
+    {
+     "id": "4.7a",
+     "step": 1,
+     "compares": "everybody by month and year",
+     "feed": "months: track_b.gross_benefits.household_benefits, one call for each month of the periods; attest child_in_care=False for the divorced wives",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "divorced wives stay outside the maximum"
+    },
+    {
+     "id": "4.7b",
+     "step": null,
+     "compares": "the same from a run",
+     "feed": null,
+     "today": "waits",
+     "fault": [],
+     "new": [],
+     "because": "nothing for divorced wives, a wife under 60 or a child in the yearly reader"
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "divorced wives inside the maximum", "gives": "less than 500 each for the fourth wife and the child"},
+    {"mistake": "ten years not checked", "gives": "a benefit for the third wife"}
+   ],
+   "misses": "a divorced wife who claims before he does",
+   "why": "The second wife loses the divorced wife's benefit when she marries, but her marriage at 68 doesn't count against a survivor's. The third never had ten years. Fourth wife and child have 1,500 each, together the maximum.",
+   "law": ["42 USC 402(b)(1)(H), (e)(3), 403(a)(3)(C)", "20 CFR 404.331, 404.336, 404.403(a)(3)"],
+   "corrected": ["the second wife applies again in July 2035, the fourth in January 2040"]
+  },
+  {
+   "id": "4.8",
+   "name": "a_widow_has_a_retirement_age_of_her_own",
+   "title": "A widow has a retirement age of her own",
+   "people": {
+    "columns": ["person", "born", "pia", "own_benefit_from", "widow's_benefit_from"],
+    "rows": [["W", "1961-12-02", 1600, "2031-12", "2027-12"], ["V", "1961-12-02", 1600, "2023-12", "2028-10"]]
+   },
+   "events": {"husbands": "born 1961-12-02, PIA 1,640, never claim, die in 2027-12"},
+   "periods": {
+    "W": {
+     "records": {
+      "columns": ["record", "kind", "from", "to", "pia", "year_of_the_formula", "born", "reduction_months", "credit_months", "average", "reduced_benefit_he_took"],
+      "rows": [
+       ["he", "survivor", "2027-12", "2031-11", 1640, 2023, 1961, 0, 0, null, null],
+       ["W", "retirement", "2031-12", null, 1600, 2023, 1961, 0, 36, null, null]
+      ]
+     },
+     "beneficiaries": {
+      "columns": ["person", "record", "role", "from", "to", "reduction_months", "reduction_period", "base_with_credits"],
+      "rows": [["W", "he", "widow", "2027-12", "2031-11", 10, 82, null]]
+     }
+    },
+    "V": {
+     "records": {
+      "columns": ["record", "kind", "from", "to", "pia", "year_of_the_formula", "born", "reduction_months", "credit_months", "average", "reduced_benefit_he_took"],
+      "rows": [
+       ["he", "survivor", "2027-12", null, 1640, 2023, 1961, 0, 0, null, null],
+       ["V", "retirement", "2023-12", null, 1600, 2023, 1961, 60, 0, null, null]
+      ]
+     },
+     "beneficiaries": {
+      "columns": ["person", "record", "role", "from", "to", "reduction_months", "reduction_period", "base_with_credits"],
+      "rows": [["V", "he", "widow", "2028-10", null, 0, 82, null]]
+     }
+    }
+   },
+   "expected": {
+    "by_month": {
+     "columns": ["person", "from", "to", "a_month"],
+     "rows": [
+      ["W", "2027-12", "2031-11", 1583],
+      ["W", "2031-12", null, 1984],
+      ["V", "2023-12", "2028-09", 1120],
+      ["V", "2028-10", null, 1640]
+     ]
+    },
+    "by_year": {"W from 2027": [1583, 18996, 18996, 18996, 19397, 23808], "V from 2027": [13440, 15000, 19680]},
+    "full_age": {"widow's": "66 years and 10 months, 82 months from 60", "own": "67"}
+   },
+   "tolerance": "exact",
+   "checks": [
+    {
+     "id": "4.8a",
+     "step": 1,
+     "compares": "both by month and year",
+     "feed": "months: track_b.gross_benefits.household_benefits, one call for each month of the periods",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "it takes the 82 months as an input"
+    },
+    {
+     "id": "4.8b",
+     "step": 1,
+     "compares": "W in 2028",
+     "feed": "yearly reader: cola_track_a.benefits.reference_benefit_rows",
+     "today": "fail",
+     "fault": [24],
+     "new": [],
+     "because": "84 months for everybody: 1,573",
+     "only": ["W"],
+     "gives_today": {"W": 1573}
+    },
+    {
+     "id": "4.8c",
+     "step": null,
+     "compares": "both from a run",
+     "feed": null,
+     "today": "waits",
+     "fault": [],
+     "new": [],
+     "because": "no claim month of its own for the widow's benefit"
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "one retirement age for both benefits", "gives": {"W": 1573, "V": 1628}},
+    {"mistake": "claiming one means claiming both", "gives": {"W": 1493}}
+   ],
+   "misses": "every birth year from 1962 on: don't move the dates",
+   "why": "Born in 1961 she turned 60 in 2021 and 62 in 2023, so the two ages differ. W: 1,640 x 28.5 percent x 10/82 = 57 off; 1,600 x 124 percent at 70. V: 1,120 of her own and 520 on top.",
+   "law": ["42 USC 416(l)(1)(D), (l)(1)(E), (l)(2)", "20 CFR 404.409(a), (b), 404.411(c)(1)"]
+  },
+  {
+   "id": "4.9",
+   "name": "increases_before_and_after_a_death",
+   "title": "Increases before and after a death",
+   "people": {
+    "9a": "both born 1965-01-02, PIAs 2,000 and 720, both claim in 2027-01, he dies in 2032-07",
+    "9b": "family A of 4.4",
+    "9c": "he: born 1965-01-02, PIA 2,000, claims in 2032-01; she: born 1971-01-02, PIA 720, claims in 2033-01"
+   },
+   "tables": {"increases_percent_by_december": {"2031": 10, "2032": 10}, "other_years": 0, "wages": "flat"},
+   "periods": {
+    "9a": {
+     "records": {
+      "columns": ["record", "kind", "from", "to", "pia", "year_of_the_formula", "born", "reduction_months", "credit_months", "average", "reduced_benefit_he_took"],
+      "rows": [
+       ["he", "retirement", "2027-01", "2032-06", 2000, 2027, 1965, 60, 0, null, null],
+       ["she", "retirement", "2027-01", null, 720, 2027, 1965, 60, 0, null, null],
+       ["he", "survivor", "2032-07", null, 2000, 2027, 1965, 0, 0, null, 1400]
+      ]
+     },
+     "beneficiaries": {
+      "columns": ["person", "record", "role", "from", "to", "reduction_months", "reduction_period", "base_with_credits"],
+      "rows": [
+       ["she", "he", "spouse", "2027-01", "2032-06", 60, null, null],
+       ["she", "he", "widow", "2032-07", null, 0, 84, null]
+      ]
+     }
+    },
+    "9b": "as family A of 4.4",
+    "9c": {
+     "records": {
+      "columns": ["record", "kind", "from", "to", "pia", "year_of_the_formula", "born", "reduction_months", "credit_months", "average", "reduced_benefit_he_took"],
+      "rows": [
+       ["he", "retirement", "2032-01", null, 2000, 2027, 1965, 0, 0, null, null],
+       ["she", "retirement", "2033-01", null, 720, 2033, 1971, 60, 0, null, null]
+      ]
+     },
+     "beneficiaries": {
+      "columns": ["person", "record", "role", "from", "to", "reduction_months", "reduction_period", "base_with_credits"],
+      "rows": [["she", "he", "spouse", "2033-01", null, 60, null, null]]
+     }
+    }
+   },
+   "expected": {
+    "9a": {
+     "columns": ["from", "to", "he", "she"],
+     "rows": [
+      ["2027-01", "2031-11", 1400, 686],
+      ["2031-12", "2032-06", 1540, 754],
+      ["2032-07", "2032-11", 0, 1815],
+      ["2032-12", null, 0, 1996]
+     ]
+    },
+    "9b": {
+     "columns": ["from", "to", "each", "family"],
+     "rows": [
+      ["2030-05", "2031-11", 750, 3000],
+      ["2031-12", "2032-02", 825, 3300],
+      ["2032-03", "2032-11", 1100, 3300],
+      ["2032-12", "2035-08", 1210, 3630],
+      ["2035-09", "2037-05", 1815, 3630]
+     ]
+    },
+    "9c": {
+     "columns": ["from", "to", "he", "she"],
+     "rows": [["2032-01", "2032-11", 2200, 0], ["2032-12", "2032-12", 2420, 0], ["2033-01", null, 2420, 822]]
+    },
+    "by_year": {
+     "9a from 2030": [25032, 25240, 24835, 23952],
+     "9b from 2030": [24000, 36300, 39930, 43560, 43560, 43560],
+     "9c from 2032": [26620, 38904]
+    }
+   },
+   "tolerance": {
+    "she_in_9a_and_9c": "1 a month lower is right too, if the module rounds the own part and the part on top separately; so 12 a year",
+    "all_others": 0
+   },
+   "checks": [
+    {
+     "id": "4.9a",
+     "step": 1,
+     "compares": "all three by month and year",
+     "feed": "months: track_b.gross_benefits.household_benefits, one call for each month of the periods, increases as percents through applicable_cola_percents",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "read, not run"
+    },
+    {
+     "id": "4.9b",
+     "step": null,
+     "compares": "the same from a run",
+     "feed": null,
+     "today": "waits",
+     "fault": [],
+     "new": [],
+     "because": "no months, no children"
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "a widow's amount frozen at the death", "gives": {"9a_from_december_2032": 1815}},
+    {"mistake": "the PIA without the increases", "gives": {"9a_from_july_2032": 1650}},
+    {"mistake": "an increase given again at the change", "gives": {"9a_from_july_2032": 1996}},
+    {"mistake": "a maximum that doesn't rise", "gives": {"9b_family": 3000}},
+    {"mistake": "her PIA raised with his", "gives": {"9c_she": [830, 829]}}
+   ],
+   "misses": "an increase that both counts and is paid a year late: compare December with November",
+   "why": "The PIA and the maximum rise with December from the year in which the worker turns 62, becomes disabled or dies; the factors for age apply to the raised PIA. 9a: 82.5 percent of 2,420 is 1,996.50. 9c: she turns 62 in 2033, so her own PIA has had no increase.",
+   "law": ["42 USC 415(i)(2)(A)", "20 CFR 404.413(c)"],
+   "corrected": ["her PIA raised with his gives 830 when the sum is rounded at the end, 829 when the two parts are rounded apart; the page has 829 alone"]
+  },
+  {
+   "id": "4.10",
+   "name": "drawn_deaths_summed_three_ways",
+   "title": "Twenty thousand couples with drawn deaths, summed three ways",
+   "people": {
+    "groups": [
+     {
+      "families": 20000,
+      "members": {
+       "columns": ["role", "sex", "born", "pia", "claims_in"],
+       "rows": [["husband", "male", "1965-01-02", 2000, "2032-01"], ["wife", "female", "1965-01-02", 720, "2032-01"]]
+      },
+      "note": "no children, no remarriage; all alive on 1 January 2032"
+     }
+    ]
+   },
+   "tables": {
+    "q": [{"sex": "both", "year": [2032, 2036], "ages": [0, 120], "q": 0.1}],
+    "months": "each month of the year equally likely, husband and wife independent"
+   },
+   "expected": {
+    "rule": "20,000 x (45,400 S - 10,745.139 S^2), S = 0.9^(year - 2032)",
+    "by_year": {"2032": 693097222, "2033": 643128750, "2034": 594482288, "2035": 547723853, "2036": 503230201},
+    "five_years": {"husbands_own": 1859175400, "wives_own": 669303144, "wives_part": 206272776, "widows_part": 246910993},
+    "widowed_at_the_end_of_2036": 9672.5,
+    "exact_in_every_run": ["for each month: the sum over people = over couples = by record", "wives' parts of 280 = couples with both alive; widows' parts of 1,280 = women alive whose husbands are dead", "nobody has an amount outside 0, 720 + 280 and 2,000"]
+   },
+   "tolerance": {
+    "by_year": {"2032": 2124000, "2033": 4165000, "2034": 5473000, "2035": 6428000, "2036": 7133000},
+    "five_years": {"husbands_own": 24506000, "wives_own": 8822000, "wives_part": 3801000, "widows_part": 13657000},
+    "widowed_at_the_end_of_2036": 312,
+    "comparisons": 10
+   },
+   "size": {"use": 20000, "unit": "families", "divide_by": 1},
+   "checks": [
+    {
+     "id": "4.10a",
+     "step": null,
+     "compares": "the ten totals and the three exact rules",
+     "feed": null,
+     "today": "waits",
+     "fault": [],
+     "new": [],
+     "because": "the draws can run, the months can't"
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "the month of death paid to both", "gives": "4,200,000 more in 2032"},
+    {"mistake": "one draw for both spouses", "gives": "12,097,222 less in 2032"},
+    {"mistake": "widows wait for January, the wife's part runs on", "gives": "12,097,222 less in 2032"},
+    {"mistake": "widows wait for January, the wife's part stops", "gives": "15,484,444 less in 2032"}
+   ],
+   "misses": "widows who start a month late: 1,891,667 less if the wife's part runs on, 2,421,333 if it stops (4.1 sees both); a constant rate within the year, 439,510 less",
+   "why": "With p the chance that one person is still paid for a month, a couple expects 4,000 p - 1,000 p^2; p = 0.9^t (1 - m/120) in month m, since nobody is paid for the month of death.",
+   "law": ["42 USC 402(a), (b), (e)"],
+   "corrected": ["the figures for late widows now say whether the wife's part runs on"]
+  },
+  {
+   "id": "4.all",
+   "name": "all_families_in_one_run",
+   "title": "The families of 4.1, 4.2, 4.4, 4.5, 4.6 and 4.7 in one file, in any order",
+   "people_with_a_benefit": 358,
+   "by_case": {"4.1": 312, "4.2": 8, "4.4": 10, "4.5": 12, "4.6": 11, "4.7": 5},
+   "expected": {
+    "years": [2027, 2028, 2029, 2030, 2031, 2032, 2033, 2034, 2035, 2036, 2037, 2038, 2039, 2040, 2041],
+    "all_benefits": [52110, 59880, 59880, 168448, 205416, 6055636, 6051452, 6006636, 3406216, 694392, 770652, 704712, 662520, 538152, 521892]
+   },
+   "tolerance": "exact",
+   "checks": [
+    {
+     "id": "4.all.a",
+     "step": 1,
+     "compares": "each year's total from the periods, summed",
+     "feed": "months: track_b.gross_benefits.household_benefits, one call for each month of the periods",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "nobody gets somebody else's benefit; 358 people have one, not 359, because the third wife of 4.7 gets nothing"
+    },
+    {
+     "id": "4.all.b",
+     "step": null,
+     "compares": "each year's total from one run",
+     "feed": null,
+     "today": "waits",
+     "fault": [],
+     "new": [],
+     "because": "no step turns a run's events into months"
+    }
+   ]
+  }
+ ]
+}
