@@ -29,13 +29,13 @@ from populace_dynamics.engine.entrant_schedule import (
 )
 from populace_dynamics.engine.loop import (
     SCHEDULED_ENTRIES_KEY,
-    MaritalStepResult,
     PeriodModules,
     ProjectionEngine,
 )
 from populace_dynamics.engine.steps import ClaimingSchedule, advance_age
 from tests.test_m6_engine_di_entitlement import (
     _cohort,
+    _marital,
     flat_mortality,
     invented_fra,
     invented_rates,
@@ -116,9 +116,7 @@ def run(opening, end_year, rates, entries=None, *, mortality=0.0, claim=False):
             weight_column="weight",
         ),
         aging=advance_age,
-        marital_core=lambda frame, context, rng: MaritalStepResult(
-            state=frame[["person_id"]].copy(), births=pd.DataFrame()
-        ),
+        marital_core=_marital,
         fertility=same,
         disability=partial(
             di.apply_di_entitlement,
@@ -315,7 +313,9 @@ def test_the_log_equals_a_count_made_from_the_frames():
         assert log[year]["weight"].sum() == pytest.approx(
             counted["weight"].sum()
         )
-        by_age = counted.groupby(["sex", counted["age"] - 1]).size()
+        by_age = counted.groupby(
+            ["sex", (counted["age"] - 1).rename("start_age")]
+        ).size()
         logged = log[year].set_index(["sex", "start_age"])["people"]
         assert logged.sort_index().to_dict() == by_age.to_dict()
 
@@ -349,7 +349,9 @@ def mixed(n=300) -> pd.DataFrame:
     draw = np.random.default_rng(3)
     born = draw.integers(1950, 2010, n)
     residents = people(range(n), born, year=2025)
-    residents["di_entitled"] = (draw.random(n) < 0.2) & (born > 1960)
+    residents["di_entitled"] = (born == 1959) | (
+        (draw.random(n) < 0.2) & (born > 1959)
+    )
     newcomers = pd.concat(
         [
             people(range(n, n + 80), draw.integers(1950, 2020, 80), year=2025)
@@ -384,7 +386,9 @@ def test_the_exposed_and_those_outside_are_the_old_exposed():
 
     def by_age(out):
         awarded = out[out["di_event"] == "award"]
-        return awarded.groupby(["sex", awarded["age"] - 1]).size()
+        return awarded.groupby(
+            ["sex", (awarded["age"] - 1).rename("start_age")]
+        ).size()
 
     outside = log[2026].set_index(["sex", "start_age"])["people"]
     total = by_age(now).add(outside, fill_value=0).astype(int)
