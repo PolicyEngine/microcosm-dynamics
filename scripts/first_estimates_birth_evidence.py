@@ -544,6 +544,7 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     Path("src/populace_dynamics/data/psid_job_crosswalk.py"),
     Path("src/populace_dynamics/data/psid_job_crosswalk_evidence.py"),
     Path("src/populace_dynamics/data/psid_job_crosswalk_registry.py"),
+    Path("src/populace_dynamics/income_resources/starting_wealth.py"),
 )
 POST_REVIEW_SHARED_SOURCE_BLOBS = {
     Path(
