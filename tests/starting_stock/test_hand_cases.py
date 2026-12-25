@@ -333,6 +333,17 @@ def test_the_spouses_part_of_two_who_work():
     assert persons.pia_in_payment_year.notna().tolist() == [False, True]
 
 
+def test_a_disabled_workers_pay_does_not_cut_the_spouses_amount():
+    """403(b)(1)(B) takes off for the excess pay of a retired worker only."""
+    stock = stock_of(
+        dict(age=66, dep=300.0, why=(4, 0), spouse=2),
+        dict(age=64, dis=900.0, sur=50.0, pay=60_000.0, why=(2, 0), spouse=1),
+    )
+    assert stock.persons.linked_worker_person_id[0] == 2
+    assert stock.persons.limit_earnings_test.tolist() == [False, True]
+    assert not stock.persons.spouse_amount_may_be_cut.any()
+
+
 def test_an_amount_that_is_not_linked_is_not_counted_as_cut():
     """An amount for a child isn't a spouse's, whoever the husband is."""
     stock = stock_of(
