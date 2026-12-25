@@ -12,6 +12,12 @@ whether that is too far. A difference can also come from who is in a cell.
 Missing earnings are unknown and stay out of the measures. Earnings of zero
 are a year without pay, so a table that writes zero for people whose pay it
 never drew has to pass that pay as missing.
+
+Pay ties only with pay in its own cell, among the people of its measure with
+a weight above zero, so nobody outside a cell can change its numbers.
+
+An identifier that is empty or only spaces is refused, for the person as for
+the respondent: rows without a name would be paired as one person's.
 """
 
 from __future__ import annotations
@@ -105,7 +111,8 @@ class CareerSet:
     respondent, and a pair takes that of its start row. Without the column,
     every ``person_id`` is a respondent, unless ``support_clone_index`` or
     ``support_channel`` says that the rows hold copies: such a set is
-    refused, and so is one with a gap in ``source_person_id``.
+    refused, and so is one with a gap in ``source_person_id``, where a blank
+    is a gap.
 
     ``copied_years`` names the years whose pay only repeats or averages a
     neighboring year, as where a law draws pay in every second year; it is
@@ -270,6 +277,13 @@ def _numbers(rows: pd.DataFrame, column: str) -> np.ndarray:
         raise ValueError(f"{column} holds something but numbers") from error
 
 
+def _unnamed(identifiers: pd.Series) -> pd.Series:
+    """Which identifiers are missing, empty or only spaces."""
+    return identifiers.isna() | identifiers.map(
+        lambda name: isinstance(name, (str, bytes)) and not name.strip()
+    ).astype(bool)
+
+
 def _respondents(rows: pd.DataFrame) -> pd.Series:
     """The respondent behind each row; copies are no evidence of many."""
     if "source_person_id" not in rows.columns:
@@ -278,7 +292,7 @@ def _respondents(rows: pd.DataFrame) -> pd.Series:
             raise CareersNotComparable("source_person_missing", marks=marks)
         return rows["person_id"]
     source = rows["source_person_id"]
-    gaps = source.isna() | source.isin(["", b""])
+    gaps = _unnamed(source)
     if gaps.any():
         raise CareersNotComparable("source_person_gaps", rows=int(gaps.sum()))
     return source
@@ -289,8 +303,8 @@ def _checked_rows(rows: pd.DataFrame) -> pd.DataFrame:
     absent = [column for column in _COLUMNS if column not in rows.columns]
     if absent:
         raise ValueError(f"the career rows lack the column(s) {absent}")
-    if rows["person_id"].isna().any():
-        raise ValueError("every career row needs a person_id")
+    if _unnamed(rows["person_id"]).any():
+        raise ValueError("every career row needs a person_id, and no blank")
     checked = pd.DataFrame(
         {
             "person": pd.factorize(rows["person_id"])[0],
@@ -382,7 +396,7 @@ def _classified(
     def log_real_pay(pay: np.ndarray, years: pd.Series) -> np.ndarray:
         real = np.full(len(rows), np.nan)
         levels = np.array([index[y] for y in years[both]], dtype=np.float64)
-        real[both] = _tied(np.log(pay[both] / levels))
+        real[both] = np.log(pay[both] / levels)
         return real
 
     return pd.DataFrame(
@@ -493,7 +507,8 @@ def _measured(rows: pd.DataFrame, measure: str, min_people: int) -> _Measured:
         share = float(weight[counted].sum() / weight.sum())
         return _Measured(share, people)
 
-    x, y = rows["x"].to_numpy(), rows["y"].to_numpy()
+    # Ties are settled here, where only this cell's people are left.
+    x, y = (_tied(rows[pay].to_numpy()) for pay in ("x", "y"))
     if measure in ("growth_mean", "growth_sd"):
         growth = weighted_moments(y - x, weight)
         return _Measured(growth[measure.removeprefix("growth_")], people)
