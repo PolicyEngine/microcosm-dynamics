@@ -106,8 +106,9 @@ _FIRST_YEAR = 1983  # The payment rules know no earlier eligibility.
 _FIRST_AWARD = month_index(1980, 7)  # Nor an earlier disability maximum.
 _DIME = Fraction(1, 10)
 _FACTOR_TOLERANCE = 1e-9
-#: Dollars this close are the same amount, as in the projection's table.
-_AMOUNT_TOLERANCE = 1e-6
+#: Dollars this close are the same amount, as in the projection's table: only
+#: a computer's division loses so little.
+_AMOUNT_TOLERANCE = Fraction(1, 1_000_000)
 #: Why an own amount gets no record, and what stops the whole run, each in
 #: the order in which it is asked or named.
 _REASONS = (
@@ -178,7 +179,9 @@ def eligibility_amount(
     """The full benefit before the increases that the file's one carries.
 
     It is the largest whole-dime amount that these increases don't raise
-    above ``full_benefit``. Cut to the dime, d x (1 + p) is at most t dimes
+    above ``full_benefit``. By law a full benefit is in whole dimes, 42 U.S.C.
+    415(a)(2)(C) and (i)(2)(A)(ii), so one within ``_AMOUNT_TOLERANCE`` of a
+    whole dime counts as that dime; any other stands as it is. Cut to the dime, d x (1 + p) is at most t dimes
     if d x (1 + p) is below t + 1. So the largest d can be worked out for one
     increase after the other, from the last to the first.
     """
@@ -191,7 +194,9 @@ def eligibility_amount(
             "ELIGIBLE_AFTER_THE_FILE",
             f"nobody first eligible in {year} is paid in {_START}",
         )
-    dimes = math.floor(10 * full)
+    dimes = round(10 * full)
+    if abs(full - Fraction(dimes, 10)) > _AMOUNT_TOLERANCE:
+        dimes = math.floor(10 * full)
     for each in reversed(_between(increases, year, _START - 1)):
         dimes = math.ceil((dimes + 1) / (1 + each / 100)) - 1
     return Fraction(dimes, 10)

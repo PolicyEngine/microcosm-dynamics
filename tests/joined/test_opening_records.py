@@ -235,6 +235,26 @@ def test_the_largest_amount_that_fits(full, percents, before):
 
 
 @pytest.mark.parametrize(
+    ("full", "before"),
+    [
+        (479.99999999999994, "480"),
+        (480.0000000000001, "480"),
+        (Fraction("479.999999"), "480"),
+        (Fraction("479.9999989"), "479.9"),
+        (479.9999, "479.9"),
+        (480.0001, "480"),
+        (479.95, "479.9"),
+    ],
+)
+def test_only_what_the_computer_lost_is_rounded(full, before):
+    assert eligibility_amount(full, 2024, TWO) == Fraction(before)
+    # An increase of 20 percent makes 480 out of 400, and 479.90 out of
+    # 399.90, which gives 479.88 and is cut to 479.80.
+    old = {"480": "400", "479.9": "399.9"}[before]
+    assert eligibility_amount(full, 2023, {2023: 20}) == Fraction(old)
+
+
+@pytest.mark.parametrize(
     ("amount", "pay"),
     [
         ("900", 1000),
@@ -346,6 +366,39 @@ def test_births_on_the_first_belong_to_the_month_and_year_before():
     assert record["eligibility_year"] == 2011
     assert record["first_month"] == month_index(2015, 12)
     assert (record["reduction_months"], record["credit_months"]) == (0, 0)
+
+
+def test_a_dime_lost_by_the_computer_doesnt_cost_a_dollar():
+    # 59 months early: 1 - 36 x 5/900 - 23 x 5/1200 = 169/240, and 169/240
+    # of $480 is $338.
+    factor = float(Fraction(169, 240))
+    who = retired((1962, 4, 15), 745, 479.99999999999994, factor, own=338.0)
+    record = only(opened(who).records)
+    assert record["reduction_months"] == 59
+    assert record["eligibility_dimes"] == 4800
+    assert paid(record, 2024, TWO, 1962) == 338
+
+
+@pytest.mark.parametrize(
+    ("day", "months", "first"),
+    [
+        (1, 744, None),
+        (1, 745, (2024, 4)),
+        (2, 744, (2024, 4)),
+        (3, 744, None),
+        (15, 744, None),
+        (15, 745, (2024, 5)),
+    ],
+)
+def test_the_first_month_throughout_which_somebody_is_62(day, months, first):
+    early = Fraction(7, 10) if months == 744 else Fraction(169, 240)
+    who = retired((1962, 4, day), months, 1500.0, float(early))
+    if first is None:
+        refused("NOT_62_THROUGHOUT", who)
+    else:
+        record = only(opened(who).records)
+        assert record["first_month"] == month_index(*first)
+        assert record["reduction_months"] == 804 - months
 
 
 # No record
@@ -639,6 +692,28 @@ def test_going_back_and_forth_for_drawn_workers(two_thousand):
             if year < 2027:
                 unrounded *= 1 + as_share(increases[year])
     assert widest > 1  # No fixed limit of a dollar would do.
+
+
+def test_whole_dimes_come_back_from_a_division_in_floating_point():
+    draw = random.Random(480)
+    increases = {y: draw.randint(0, 90) / 10 for y in range(1983, 2027)}
+    people, right, lost = [], [], 0
+    for number in range(2000):
+        born = (draw.randint(1943, 1962), draw.randint(1, 12), 15)
+        # Every month from 62 to 70 comes up at least 20 times.
+        months = 745 + number % 96
+        dimes = draw.randint(1000, 40_000)
+        before = [increases[y] for y in range(born[0] + 62, 2024)]
+        full = raised(Fraction(dimes, 10), before)
+        exact = share(months, born[0])
+        own = float(full * exact)
+        divided = own / float(exact)
+        lost += Fraction(repr(divided)) < full
+        people.append(retired(born, months, divided, float(exact), own=own))
+        right.append(dimes)
+    assert lost > 100
+    found = opened(*people, increases=increases)
+    assert found.records["eligibility_dimes"].tolist() == right
 
 
 def test_everybody_once_in_any_order(two_thousand):
