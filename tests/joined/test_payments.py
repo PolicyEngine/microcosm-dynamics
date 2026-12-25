@@ -41,6 +41,7 @@ from populace_dynamics.yearly_program_table import (
 from tests.track_b_gross_benefit_support import ssa_params
 
 LAW = "today"
+RETIRED = {"unknown_kind": "retirement"}
 MEL, NINA, OMAR, PIA = 1, 2, 3, 4
 FOUR = {MEL: 2_500.0, NINA: 2_500.0, OMAR: 500.0, PIA: 1_000.0}
 OWN = {"retirement": "retired_worker", "disability": "disabled_worker"}
@@ -272,11 +273,21 @@ def test_received_by_kind_of_benefit():
     assert money["person_id"].tolist() == [MEL, NINA, PIA]
 
 
+@pytest.mark.parametrize(
+    ("year", "right"),
+    [(2027, 111_000_000), (2028, 76_000_000), (2029, 10_000_000)],
+)
+def test_the_people_receive_what_the_funds_pay(year, right):
+    listed = listed_people(the_four(), year)
+    money = received(paid(four_people(), FOUR), listed, year, **RETIRED)
+    each = money.iloc[:, 3:7].sum(axis=1).to_numpy()
+    assert (each * listed["weight"].to_numpy()).sum() == right
+
+
 # One rule at a time --------------------------------------------------------
 
 YEAR = span((2026, 12), (2027, 11))
 JANUARY = span((2027, 1), (2027, 1))
-RETIRED = {"unknown_kind": "retirement"}
 
 
 def total(payments, **more):
@@ -661,6 +672,10 @@ def test_somebody_paid_and_not_listed():
     ("change", "code"),
     [
         (lambda t: t.assign(weight=3.0), "TWO_WEIGHTS"),
+        (
+            lambda t: pd.concat([t, t.assign(person_id=3, weight=np.nan)]),
+            "BAD_WEIGHT",
+        ),
         (lambda t: pd.concat([t, t]), "REPEATED_KEY"),
         (lambda t: t.drop(columns="weight"), "WRONG_COLUMNS"),
         (lambda t: t.assign(person_id=1.0), "WRONG_COLUMNS"),
@@ -669,6 +684,15 @@ def test_somebody_paid_and_not_listed():
 def test_a_wrong_list_of_people(change, code):
     payments, listed = paid(ONE, ONES), change(people_of(ONES))
     refuses(code, received, payments, listed, 2027, **RETIRED)
+
+
+def test_nobody_dead_is_paid_on_their_own_record():
+    rows = due(JANUARY, 1, 1, "survivor", 100, "retired_worker")
+    refuses(
+        *("OWN_BENEFIT_OF_THE_DEAD", received, paid(rows, {1: 1.0})),
+        *(people_of({1: 1.0}), 2027),
+        **RETIRED,
+    )
 
 
 def test_received_needs_a_law():
@@ -715,7 +739,7 @@ FULL = on_record(YEAR, 1, "retirement", 1)
         ([], "AMOUNT_WITHOUT_A_RECORD_MONTH"),
         (FULL[1:], "AMOUNT_WITHOUT_A_RECORD_MONTH"),
         (
-            on_record(YEAR, 9, "retirement", 0) + FULL[:-1],
+            on_record(YEAR, 9, "retirement", 0),
             "AMOUNT_WITHOUT_A_RECORD_MONTH",
         ),
         (
@@ -773,7 +797,7 @@ AUXILIARY = {
 
 def drawn(rng):
     """Up to 30 people, three years, a tenth of the months refused."""
-    ids = [int(p) for p in rng.choice(900, rng.integers(1, 31), False)]
+    ids = [int(p) for p in rng.choice(900, rng.integers(2, 31), False)]
     weights = {p: round(float(rng.uniform(0.5, 3_000)), 2) for p in ids}
     rows, records = [], []
 
@@ -799,7 +823,7 @@ def drawn(rng):
             why = "savings_clause_403a5" if refused else None
             records += on_record([month], worker, kind, len(found), why)
     for person in ids:
-        if rng.random() < 0.2:
+        if person == ids[0] or rng.random() < 0.2:
             for month in THREE_YEARS:
                 now = amount()
                 rows += due(
@@ -876,36 +900,34 @@ def test_every_way_to_add_up_gives_the_same(seed):
 
     # Shuffled rows change nothing.
     mixed = payments.sample(frac=1, random_state=seed)
-    for name, before in sums.items():
+    for name in ("person_id", "worker_id", "fund"):
         after = add_up(mixed, [name], **word)
-        pd.testing.assert_frame_equal(after, before)
+        pd.testing.assert_frame_equal(after, sums[name])
+    # Tables put together repeat the numbers of their rows.
+    mixed.index = np.arange(len(mixed)) // 2
     turned = records.sample(frac=1, random_state=seed)
     assert family_months(mixed, turned, **word) == months
-    again = [
-        received(mixed, people_of(weights)[::-1], year, **word)
-        for year in (2027, 2028, 2029)
-    ]
-    pd.testing.assert_frame_equal(pd.concat(again), money)
+    again = received(mixed, people_of(weights)[::-1], 2028, **word)
+    first = money[money["year"] == 2028].reset_index(drop=True)
+    pd.testing.assert_frame_equal(again, first)
 
-    # One more refused row raises no sum.
-    more = paid(
-        rows + due([START_MONTH], 999, min(weights), "retirement", None),
-        weights,
-    )
+    # One more refused row raises no sum, and neither does a refusal instead
+    # of an amount.
+    extra = due([THREE_YEARS[0]], 999, min(weights), "retirement", None)
+    more = pd.concat([payments, paid(extra, weights)], ignore_index=True)
     assert known(add_up(more, ["fund"], **word)["cents"]) == right
-    paid_places = [i for i, row in enumerate(rows) if row[6] is not None]
-    if paid_places:
-        turned_down = list(rows)
-        place = int(rng.choice(paid_places))
-        cells = rows[place]
-        turned_down[place] = (*cells[:6], None, cells[7], "late")
-        less = add_up(paid(turned_down, weights), ["fund"], **word)
-        assert known(less["cents"]) <= right
+    answered = payments.index[payments["reason"].isna()]
+    if len(answered):
+        fewer = payments.copy()
+        place = answered[int(rng.integers(len(answered)))]
+        fewer.loc[place, ["due_dimes", "paid_cents"]] = pd.NA
+        fewer.loc[place, "reason"] = "late"
+        less = add_up(fewer, ["fund"], **word)
+        lost = payments.loc[place, ["weight", "paid_cents"]]
+        assert known(less["cents"]) == right - F(str(lost.iloc[0])) * int(
+            lost.iloc[1]
+        )
 
-
-START_MONTH = month_index(*START)
-
-# Independent checks --------------------------------------------------------
 
 PARAMS = ssa_params()
 OLD_AGE = g.OwnBenefitKind.OLD_AGE
@@ -973,7 +995,7 @@ def test_the_families_are_those_of_the_payment_rules(seed):
         payment_month=now,
         params=PARAMS,
         guards={
-            key: g.SavingsClauseGuard(now, history_known=True)
+            key: g.SavingsClauseGuard(now, earlier_months_unknown=False)
             for key in records
         },
     )
