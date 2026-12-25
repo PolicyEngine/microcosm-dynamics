@@ -20,7 +20,9 @@ import pytest
 from populace_dynamics import aligned_run
 from populace_dynamics.aligned_run import (
     AlignmentCoverage,
+    CategoriesDiffer,
     CertainBirthWithheld,
+    LaterGirlsNotAsked,
     MarginNotAlignable,
     MarginReadout,
     ReplayInputsDiffer,
@@ -35,7 +37,11 @@ from populace_dynamics.cola_track_a.adapters import (
     widowhood_marital_step,
 )
 from populace_dynamics.engine.accounting import PopulationEventKind
-from populace_dynamics.engine.loop import PeriodContext, PeriodModules
+from populace_dynamics.engine.loop import (
+    MaritalStepResult,
+    PeriodContext,
+    PeriodModules,
+)
 from populace_dynamics.engine.rng import (
     ProjectionModule,
     ProjectionRNGRegistry,
@@ -47,17 +53,29 @@ from populace_dynamics.open_population.alignment import (
     TargetBundle,
 )
 from populace_dynamics.open_population.conventions import (
+    OUT_OF_DOMAIN_COLUMNS,
+    ComponentControls,
+    ControlDirection,
+    ControlUniverse,
     ConventionSource,
     ConventionStatus,
+    ExitTimingConvention,
 )
 from populace_dynamics.open_population.errors import (
     ControlSourceUnavailable,
+)
+from populace_dynamics.open_population.exit_law import (
+    AlignedExitLaw,
+    ExitCategoryRule,
+    ExitLawShape,
+    ExitUnitRule,
 )
 from populace_dynamics.open_population.exits import (
     EMIGRATION_STREAM_TAG,
     no_marital_transitions,
 )
 from populace_dynamics.open_population.harness import (
+    EntryYearExitsDiffer,
     ProductionRequest,
     run_production,
 )
@@ -66,6 +84,7 @@ from populace_dynamics.open_population.live_fertility import (
     LiveRosterFertility,
 )
 from populace_dynamics.open_population.relational import ExitAwareMaritalStep
+from tests.open_population.recorded import recorded
 from tests.open_population.test_live_fertility import (
     _components,
     _materializer,
@@ -135,7 +154,11 @@ def _modules(**slots):
 
 
 def _inputs(initial_slice, modules, **values):
-    given = {"reserved_real_ids": (), "invented_sources": True} | values
+    given = {
+        "reserved_real_ids": (),
+        "invented_sources": True,
+        "families": "none",
+    } | values
     return RunInputs(initial_slice, modules, **given)
 
 
@@ -523,7 +546,7 @@ def test_entrants_get_their_year_of_entry():
             initial_slice=_roster([1, 2]),
             modules=_modules(),
             emigration_hazard=Hazard(dict.fromkeys((1, 2, 3, 4), 0.5)),
-            scheduled_entries={2026: cohort},
+            schedule_builder=recorded({2026: cohort}, 0.5),
         )
 
     pair = _aligned(
@@ -542,7 +565,7 @@ def test_entrants_get_their_year_of_entry():
         assert _cell(table, "immigration", 2026) == 12.0
     direct = margin_totals(
         pair.unaligned,
-        {2026: inputs().scheduled_entries[2026]},
+        {2026: _roster([4, 8], person_id=[3, 4])},
         _rules(emigration=by_entry),
     )
     assert direct.values.tolist() == [
@@ -609,11 +632,14 @@ def test_no_child_deaths_leave_an_empty_table():
 
 
 @pytest.mark.parametrize("invented", [True, False])
-def test_a_pair_from_invented_sources_is_a_rehearsal(invented):
+def test_invented_sources_make_all_three_results_a_rehearsal(invented):
     def inputs():
         return _inputs(_roster([1]), _modules(), invented_sources=invented)
 
-    assert _aligned(inputs, 2026).rehearsal is invented
+    pair = _aligned(inputs, 2026)
+    assert pair.rehearsal is invented
+    kind = "rehearsal" if invented else "production"
+    assert (pair.unaligned.kind, pair.aligned.kind) == (kind, kind)
 
 
 def test_run_inputs_must_name_reserved_ids_and_sources():
@@ -865,8 +891,12 @@ PROPERTY_GRID = _grid(
 LABELS = {"births": ("odd", "even"), "emigration": SEXES}
 
 
-def _world(seed):
-    """Draw a roster, a cohort a year, chances and pairs of one sex."""
+def _world(seed, first_year=True):
+    """Draw a roster, a cohort a year, chances and pairs of one sex.
+
+    Without ``first_year`` nobody leaves in the year of their arrival, as
+    under an exit law whose share of that year is 0.
+    """
     rng = np.random.default_rng([20261224, seed])
     size = int(rng.integers(6, 16))
     roster = _roster(
@@ -901,6 +931,13 @@ def _world(seed):
         return {k: v for k, v in leads.items() if v in present}
 
     class Units(Hazard):
+        def __call__(self, frame, context):
+            chances = super().__call__(frame, context)
+            if first_year:
+                return chances
+            arrived = frame["entry_year"].eq(context.year).fillna(False)
+            return np.where(arrived, 0.0, chances)
+
         def exit_unit_leads(self, frame, context):
             self.leads = leading(frame)
             return super().exit_unit_leads(frame, context)
@@ -913,7 +950,7 @@ def _world(seed):
                 fertility=_fertility(0.35),
             ),
             emigration_hazard=Units(chance),
-            scheduled_entries={y: f.copy() for y, f in frames.items()},
+            schedule_builder=recorded(frames, chance if first_year else 0.0),
         )
 
     return inputs, frames, int(rng.integers(1000))
@@ -926,7 +963,10 @@ def _plain(inputs, draw):
         made.modules,
         _request(END, draw),
         emigration_hazard=made.emigration_hazard,
-        scheduled_entries=made.scheduled_entries,
+        schedule_builder=made.schedule_builder,
+        reserved_real_ids=(),
+        invented_sources=True,
+        families="none",
     )
 
 
@@ -1005,7 +1045,7 @@ def _context(result, frames, year, draw):
 
 @pytest.mark.parametrize("seed", range(8))
 def test_targets_set_one_choice_at_a_time_are_met(seed):
-    inputs, frames, draw = _world(seed)
+    inputs, frames, draw = _world(seed, first_year=False)
     rng = np.random.default_rng([7, seed])
     years = [[2026, 2027], [2026, 2028], [2027, 2028]][seed % 3]
     targets = []
@@ -1156,3 +1196,476 @@ def test_schedule_builder_frames_become_cohorts():
     assert margin_totals(pair.aligned, cohort, _rules())["total"].tolist() == [
         math.fsum([4, 8])
     ]
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_both_kinds_of_streams_give_the_same_pair(seed):
+    inputs, _, draw = _world(seed, first_year=False)
+    first, second = (
+        run_aligned(
+            inputs,
+            _request(END, draw),
+            bundle=_bundle(
+                *(("emigration", 2027, label, 0.0) for label in SEXES)
+            ),
+            rules=PROPERTY_RULES,
+            grid=PROPERTY_GRID,
+            rng_streams=streams,
+        )
+        for streams in ("registry", "direct")
+    )
+    _same(first.unaligned, second.unaligned)
+    _same(first.aligned, second.aligned)
+    assert first.aligned.rng_stream_class != second.aligned.rng_stream_class
+
+
+# ---- what the outside review found ------------------------------------------
+
+
+def test_a_moved_newcomer_is_refused_by_the_schedules_record():
+    """The cohort was sized for a chance of 0.5 to leave in its first year."""
+
+    def inputs():
+        cohort = _roster([4, 8], person_id=[3, 4])
+        return _inputs(
+            initial_slice=_roster([1, 2]),
+            modules=_modules(),
+            emigration_hazard=Hazard({3: 0.5, 4: 0.5}),
+            schedule_builder=recorded({2026: cohort}, 0.5),
+        )
+
+    # As drawn, 3 leaves; both keep the chance that sized them.
+    assert _people(_aligned(inputs, 2026).aligned, KIND.EMIGRATION, 2026) == [
+        3
+    ]
+    with pytest.raises(EntryYearExitsDiffer):
+        _aligned(inputs, 2026, ("emigration", 2026, "all", 12.0))
+
+
+def _long_inputs(step, invented=False):
+    return _inputs(
+        initial_slice=_roster([1, 2, 4]),
+        modules=_modules(fertility=step()),
+        invented_sources=invented,
+    )
+
+
+class _Admitting(LiveRosterFertility):
+    """Ask girls born in the run at 15, up to a last year of birth."""
+
+    def generate_events(self, frame, context):
+        frame, marker = frame.copy(), OUT_OF_DOMAIN_COLUMNS["fertility"]
+        if marker in frame:
+            joins = (
+                frame[marker].eq(True)
+                & frame["entry_kind"].eq("maternal_birth")
+                & frame["birth_year"].eq(context.year - 15)
+                & frame["birth_year"].le(self.components.last)
+            ).fillna(False)
+            frame.loc[joins.astype(bool), marker] = False
+        return super().generate_events(frame, context)
+
+
+def _admitting(last):
+    parts = _components(_table(0.0, decades=(1990, 2000, 2020)))
+    parts.last = last
+    return _Admitting(
+        parts, BirthDecadeRule("zero_outside_fit", SOURCE), _materializer([])
+    )
+
+
+def test_a_long_run_with_births_is_refused_before_it_starts():
+    """The first girl is born in 2026 at the earliest and is 15 in 2041."""
+    seen = []
+
+    def draws(ids, context):
+        seen.append(context.year)
+        return [0.9] * len(ids)
+
+    inputs = partial(_long_inputs, partial(_fertility, 0.5, draws))
+    with pytest.raises(LaterGirlsNotAsked, match="2026.*2041") as caught:
+        _aligned(inputs, 2041)
+    assert caught.value.code == "LATER_GIRLS_NOT_ASKED"
+    assert seen == []
+    assert _aligned(inputs, 2040).aligned.kind == "production"
+
+
+def test_a_step_that_asks_later_girls_lifts_the_refusal():
+    """The step decides, for each year of birth that the run reaches."""
+    inputs = partial(_long_inputs, partial(_admitting, 2026))
+    assert _aligned(inputs, 2041).aligned.horizon == 2041
+    with pytest.raises(LaterGirlsNotAsked, match="2027.*2042"):
+        _aligned(inputs, 2042)
+
+
+def test_a_long_run_without_live_births_goes_on():
+    def inputs():
+        return _inputs(_roster([1]), _modules(), invented_sources=False)
+
+    assert _aligned(inputs, 2045).girls_not_asked.empty
+
+
+def test_a_rehearsal_counts_the_girls_whom_nobody_asks(monkeypatch):
+    """Each of three women has a child in 2026; the girls are 15 in 2041.
+
+    The step's own refusal is taken out, so that the run gets there. A step
+    that asks the girls leaves nobody to count.
+    """
+    from populace_dynamics.open_population import live_fertility
+
+    for name, silent in (
+        ("_marked_birth_years", lambda *args: ()),
+        ("_check_later_generation", lambda *args: None),
+    ):
+        monkeypatch.setattr(live_fertility, name, silent, raising=False)
+    asked = {}
+
+    def draws(ids, context):
+        asked.setdefault(context.year, set()).update(ids.tolist())
+        return [0.2 if context.year == 2026 else 0.9] * len(ids)
+
+    def step():
+        return LiveRosterFertility(
+            _components(_table(0.5, decades=(1980, 1990, 2000))),
+            BirthDecadeRule("continue_from", SOURCE, 2000),
+            _materializer([]),
+            draws=draws,
+        )
+
+    pair = _aligned(partial(_long_inputs, step, invented=True), 2042)
+    counted = pair.girls_not_asked
+    assert list(counted) == ["run", "year", "people", "total"]
+    expected = []
+    for run in ("unaligned", "aligned"):
+        slices = getattr(pair, run).projection.slices
+        for year in (2041, 2042):
+            frame = slices[year - START]
+            girls = frame.loc[
+                frame["birth_year"].eq(2026) & frame["sex"].eq("female")
+            ]
+            assert len(girls) and len(girls) < len(frame) - 3
+            left_out = girls.loc[~girls["person_id"].isin(asked[year])]
+            if len(left_out):
+                total = math.fsum(left_out["weight"])
+                expected.append([run, year, len(left_out), total])
+    assert counted.values.tolist() == expected
+
+
+SHAPE = pd.DataFrame(
+    {
+        "age_lo": [0],
+        "age_hi": [130],
+        "sex": ["female"],
+        "foreign_born": [False],
+        "years_since_entry_lo": [None],
+        "years_since_entry_hi": [None],
+        "probability": [0.5],
+    }
+)
+
+
+def _law(thousands, source=SOURCE, unit_column=None):
+    groups = {name: (name,) for _, name in thousands}
+    return AlignedExitLaw(
+        ExitLawShape(SHAPE, source),
+        ComponentControls(
+            thousands,
+            ControlDirection.OUTFLOW,
+            ControlUniverse.RESIDENT_ROSTER,
+            source,
+        ),
+        ExitUnitRule(unit_column, source),
+        ExitCategoryRule(
+            groups, lambda frame, context: frame["group"], source
+        ),
+        ExitTimingConvention(0.5, source),
+    )
+
+
+def _group(rows, year):
+    return rows["group"].tolist()
+
+
+def _other_group(rows, year):
+    return rows["group"].map({"A": "B", "B": "A"}).tolist()
+
+
+def _law_pair(rule=_group, bundle=None, source=SOURCE, order=1):
+    """Three people each in A and B; one of A leaves, and two of B."""
+    law = _law({(2026, "A"): 0.001, (2026, "B"): 0.002}, source)
+    roster = _roster([1.0] * 6, group=list("AABBAB"), foreign_born=False)
+
+    def inputs():
+        return _inputs(
+            initial_slice=roster.iloc[::order],
+            modules=_modules(),
+            emigration_hazard=law,
+            invented_sources=source is SOURCE,
+        )
+
+    return _aligned(
+        inputs,
+        2026,
+        bundle=bundle
+        or TargetBundle.from_controls(
+            law.controls,
+            categories=law.categories,
+            margin="emigration",
+            years=[2026],
+            tolerance=0.0,
+        ),
+        rules=_rules(emigration=rule),
+        grid=_grid(2026, emigration=("A", "B")),
+    )
+
+
+@pytest.mark.parametrize("order", [1, -1])
+def test_departures_are_counted_in_the_exit_laws_own_categories(order):
+    pair = _law_pair(order=order)
+    lost = _people(pair.aligned, KIND.EMIGRATION, 2026)
+    assert len({1, 2, 5} & set(lost)) == 1
+    assert len({3, 4, 6} & set(lost)) == 2
+    checked = pair.fidelity["emigration", 2026].set_index("stratum")
+    assert checked["total"].to_dict() == {"A": 1.0, "B": 2.0}
+    assert set(checked["status"]) == {"checked"}
+
+
+@pytest.mark.parametrize("bundle", [None, _bundle()])
+def test_reversed_labels_are_refused_before_anything_is_chosen(
+    bundle, monkeypatch
+):
+    chosen = []
+    choose = aligned_run.select_units
+    monkeypatch.setattr(
+        aligned_run,
+        "select_units",
+        lambda *args, **kwargs: chosen.append(1) or choose(*args, **kwargs),
+    )
+    with pytest.raises(CategoriesDiffer, match="person 1 ") as caught:
+        _law_pair(_other_group, bundle)
+    assert caught.value.code == "CATEGORIES_DIFFER"
+    assert chosen == []
+
+
+@pytest.mark.parametrize(
+    "targets",
+    [
+        (("A", 2.0), ("B", 1.0)),
+        (("A", 1.0), ("B", 2.0 + 1e-9)),
+        (("A", 1.0), ("B", 2.0), ("C", 0.0)),
+    ],
+)
+def test_targets_beside_an_exit_law_are_its_own_controls(targets):
+    bundle = _bundle(*(("emigration", 2026, *each) for each in targets))
+    grid = _grid(2026, emigration=("A", "B", "C"))
+    law = _law({(2026, "A"): 0.001, (2026, "B"): 0.002})
+    ran = []
+
+    def inputs():
+        return _inputs(
+            initial_slice=_roster([1.0] * 6, group="A", foreign_born=False),
+            modules=_modules(mortality=lambda f, c, r: ran.append(1) or f),
+            emigration_hazard=law,
+        )
+
+    with pytest.raises(CategoriesDiffer):
+        _aligned(
+            inputs,
+            2026,
+            bundle=bundle,
+            rules=_rules(emigration=_group),
+            grid=grid,
+        )
+    assert ran == []
+
+
+def test_an_unread_target_beside_an_exit_law_is_allowed():
+    unread = [
+        Target("emigration", 2026, name, None, None, "unread", unit="persons")
+        for name in ("A", "B")
+    ]
+    pair = _law_pair(bundle=TargetBundle(unread, SOURCE))
+    _same(pair.unaligned, pair.aligned)
+
+
+def test_a_production_run_keeps_the_exit_laws_frozen_sources():
+    frozen = ConventionSource("a published table", ConventionStatus.FROZEN)
+    pair = _law_pair(source=frozen)
+    assert pair.aligned.kind == pair.unaligned.kind == "production"
+    assert pair.aligned.sources == pair.unaligned.sources
+    assert pair.aligned.sources["exit_law"]["controls"]["status"] == "frozen"
+
+
+def test_the_units_are_asked_once_a_year():
+    """Fresh providers alternate between a couple and two single people."""
+    asked = []
+
+    class Alternating(Hazard):
+        def __init__(self):
+            super().__init__({}, {})
+            self.calls = 0
+
+        def __call__(self, frame, context):
+            chance = 0.5 if context.year == 2026 else 0.8
+            return np.full(len(frame), chance)
+
+        def exit_unit_leads(self, frame, context):
+            asked.append(context.year)
+            self.calls += 1
+            ids = frame["person_id"].to_numpy()
+            return np.full(len(ids), ids[0]) if self.calls % 2 else ids
+
+    def inputs():
+        return _inputs(
+            initial_slice=_roster([1, 1]),
+            modules=_modules(),
+            emigration_hazard=Alternating(),
+        )
+
+    pair = _aligned(inputs, 2027, ("emigration", 2026, "all", 0.0))
+    assert asked == [2026, 2027, 2026, 2027]
+    _same(pair.unaligned, pair.aligned)
+    assert len(_people(pair.aligned, KIND.EMIGRATION, 2027)) == 1
+
+
+def test_a_fertility_step_keeps_the_chances_it_was_built_with():
+    """The source says 1 after the step was built with 0.5; all draw 0.9."""
+
+    def inputs():
+        table = _table(0.5, decades=(1990, 2000))
+        step = LiveRosterFertility(
+            _components(table),
+            BirthDecadeRule("zero_outside_fit", SOURCE),
+            _materializer([]),
+            draws=lambda ids, context: [0.9] * len(ids),
+        )
+        table.update(dict.fromkeys(table, 1.0))
+        return _inputs(_roster([1, 2, 4]), _modules(fertility=step))
+
+    pair = _aligned(inputs, 2027, ("births", 2026, "all", 0.0))
+    for result in (pair.unaligned, pair.aligned):
+        for year in (2026, 2027):
+            assert _people(result, KIND.BIRTH, year) == []
+
+
+@pytest.mark.parametrize("later", [False, True])
+def test_departures_before_the_first_birth_choice_must_repeat(later):
+    """A shared hazard says 0 and then 1 for person 1, births come after."""
+    calls = []
+
+    def hazard(frame, context):
+        calls.append(None)
+        first = 0.0 if len(calls) == 1 else 1.0
+        return np.where(frame["person_id"].eq(1), first, 0.0)
+
+    targets = [("births", 2026, "all", 0.0)]
+    if later:
+        # A target of another year doesn't speak for the departures of 2026.
+        targets.append(("emigration", 2027, "all", 0.0))
+
+    def inputs():
+        made = _birth_inputs(draws=(0.9, 0.9, 0.9))
+        step = _fertility(0.5, lambda ids, context: [0.9] * len(ids))
+        return replace(
+            made, modules=_modules(fertility=step), emigration_hazard=hazard
+        )
+
+    with pytest.raises(ReplayInputsDiffer):
+        _aligned(inputs, 2027 if later else 2026, *targets)
+
+
+def test_the_order_of_rows_is_no_difference_between_the_starts():
+    calls = []
+
+    def inputs():
+        calls.append(None)
+        made = _birth_inputs()
+        rows = made.initial_slice.iloc[:: 1 if len(calls) == 1 else -1]
+        return replace(made, initial_slice=rows)
+
+    target = ("births", 2026, "all", 3.0)
+    pair = _aligned(inputs, 2026, target)
+    assert len(calls) == 2
+    _same(pair.aligned, _aligned(_birth_inputs, 2026, target).aligned)
+
+
+def test_uniforms_follow_a_persons_place_and_not_their_number():
+    """Persons 2 and 3 have places 0 and 1: uniforms 0.6745 and 0.1267."""
+
+    def inputs():
+        return _inputs(
+            initial_slice=_roster([1, 1], person_id=[2, 3]),
+            modules=_modules(),
+            emigration_hazard=Hazard({2: 0.5, 3: 0.5}),
+        )
+
+    pair = _aligned(inputs, 2026, ("emigration", 2026, "all", 1.0))
+    assert _people(pair.aligned, KIND.EMIGRATION, 2026) == [3]
+    used = pair.choices["emigration", 2026].outcomes.set_index("unit_id")
+    assert used["aligned"].to_dict() == {2: False, 3: True}
+
+
+def test_departures_are_added_up_by_unit_first():
+    """0.1 + 0.2 is 0.30000000000000004, and 0.3 more is not 0.6."""
+
+    def inputs():
+        return _inputs(
+            initial_slice=_roster([0.1, 0.2, 0.3, 1.0]),
+            modules=_modules(),
+            emigration_hazard=Hazard({1: 0.5, 2: 0.5, 3: 0.5, 4: 0.1}, {2: 1}),
+        )
+
+    pair = _aligned(inputs, 2026, ("emigration", 2026, "all", 0.61))
+    assert _people(pair.aligned, KIND.EMIGRATION, 2026) == [1, 2, 3]
+    checked = pair.fidelity["emigration", 2026]
+    assert checked["total"].tolist() == [0.6000000000000001]
+    assert checked["status"].tolist() == ["checked"]
+
+
+def test_chances_follow_the_number_of_earlier_births():
+    """0.2 for a first child and 0.8 for a second; draws of 0.1 and 0.4."""
+    table = {
+        key: 0.8 if key[1] else 0.2 for key in _table(1.0, decades=(2000,))
+    }
+
+    def inputs():
+        step = LiveRosterFertility(
+            _components(table),
+            BirthDecadeRule("zero_outside_fit", SOURCE),
+            _materializer([]),
+            draws=lambda ids, context: [0.1, 0.4],
+        )
+        roster = _roster([1, 1], parity=pd.array([0, 1], dtype="Int64"))
+        return _inputs(roster, _modules(fertility=step))
+
+    pair = _aligned(inputs, 2026, ("births", 2026, "all", 1.0))
+    after = pair.aligned.projection.slices[-1].set_index("person_id")
+    assert after.loc[[1, 2], "parity"].tolist() == [0, 2]
+
+
+def test_a_wedding_of_the_year_is_in_the_mothers_label():
+    """Everybody marries in 2026, before the births of that year."""
+
+    def wedding(frame, context, rng):
+        return MaritalStepResult(
+            frame.assign(marital_status="married"),
+            no_marital_transitions(frame, context, rng).births,
+        )
+
+    def inputs():
+        made = _birth_inputs()
+        return replace(
+            made,
+            initial_slice=made.initial_slice.assign(marital_status="single"),
+            modules=replace(made.modules, marital_core=wedding),
+        )
+
+    pair = _aligned(
+        inputs,
+        2026,
+        ("births", 2026, "married", 3.0),
+        rules=_rules(births=lambda rows, year: rows["marital_status"]),
+        grid=_grid(2026, births=("single", "married")),
+    )
+    assert _cell(pair.aligned_table, "births", 2026, "married") == 3.0
+    assert pair.stratum_changes.empty

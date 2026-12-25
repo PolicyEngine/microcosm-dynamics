@@ -1,10 +1,11 @@
-"""Run the same people twice: as drawn, and moved to outside totals.
+"""Run the same people twice: as drawn, and moved towards outside totals.
 
 Follow ``docs/design/open_population.md`` §§3.1, 5.3, 5.4, 6.4 and 7. The
 unaligned run is a plain production run, and gates keep scoring it. The
 aligned run replaces two steps. ``open_population/alignment.py`` chooses who
 leaves and who gives birth, by whole units at fixed weights, from the model's
-own chances and uniforms. Deaths and arrivals are never chosen, but they can
+own chances and uniforms. It moves births and departures to the closest
+attainable ranked prefix, which can miss a total by part of a unit. Deaths and arrivals are never chosen, but they can
 differ after the first year with a target, because other people are then
 alive. A chosen departure stays a departure, so it makes nobody a widow.
 
@@ -21,12 +22,25 @@ An event can change its own label, as a birth changes the mother's number of
 births. A year with a target for the margin refuses that, because the target
 counts one label and the finished run shows another. Every other year counts
 it in ``stratum_changes``.
+
+Departures drawn from ``AlignedExitLaw`` already meet that law's controls in
+expectation, category by category. So the emigration rule has to give the
+law's own category for everybody at risk, and a known target has to be the
+law's own control. Otherwise a cell could pass its check with the people of
+another category. Both are refused by name.
+
+A production run with live births is refused before it starts if it reaches a
+year in which a girl born in it would be 15 and the fertility step doesn't
+ask her: the births of every later year would lack hers. The step itself is
+asked, once for each year of birth. A run on invented sources isn't refused
+here, and ``girls_not_asked`` counts the girls whom the step left out.
 """
 
 from __future__ import annotations
 
 import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from copy import copy
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any, Literal, NamedTuple
@@ -35,13 +49,21 @@ import numpy as np
 import pandas as pd
 
 from populace_dynamics.engine.accounting import PopulationEventKind
-from populace_dynamics.engine.entrant_schedule import EntrantSchedule
+from populace_dynamics.engine.entrant_schedule import (
+    ENTRY_KIND_BIRTH,
+    ENTRY_KIND_COLUMN,
+    EntrantSchedule,
+)
 from populace_dynamics.engine.loop import (
     MaritalStepResult,
     PeriodContext,
     PeriodModules,
 )
 from populace_dynamics.engine.rng import ProjectionModule
+from populace_dynamics.models.family_transitions.components.fertility import (
+    FERTILITY_AGE_HI,
+    FERTILITY_AGE_LO,
+)
 from populace_dynamics.open_population.alignment import (
     TargetBundle,
     _Selection,
@@ -50,11 +72,15 @@ from populace_dynamics.open_population.alignment import (
     complete_table,
     select_units,
 )
-from populace_dynamics.open_population.conventions import PARITY_COLUMN
+from populace_dynamics.open_population.conventions import (
+    OUT_OF_DOMAIN_COLUMNS,
+    PARITY_COLUMN,
+)
 from populace_dynamics.open_population.errors import (
     IdOrStreamCollision,
     OpenPopulationError,
 )
+from populace_dynamics.open_population.exit_law import AlignedExitLaw
 from populace_dynamics.open_population.exits import (
     EMIGRATION_STREAM_TAG,
     EmigrationHazard,
@@ -63,10 +89,14 @@ from populace_dynamics.open_population.exits import (
 from populace_dynamics.open_population.harness import (
     OpenPopulationResult,
     ProductionRequest,
+    SourcesNotFrozen,
     run_production,
 )
 from populace_dynamics.open_population.live_fertility import (
     LiveRosterFertility,
+)
+from populace_dynamics.open_population.marital_merge import (
+    settle_marital_state,
 )
 from populace_dynamics.open_population.schedule import (
     ScheduleBuilder,
@@ -101,6 +131,8 @@ _DISPLACED = (
     "direction",
 )
 _CHILD_DEATHS = ("run", "year", "stratum", "people", "total")
+_GIRLS = ("run", "year", "people", "total")
+_NOT_ASKED = OUT_OF_DOMAIN_COLUMNS["fertility"]
 _STRATUM_CHANGES = (
     "margin",
     "year",
@@ -139,6 +171,18 @@ class StratumChanged(OpenPopulationError):
     code = "STRATUM_CHANGED"
 
 
+class CategoriesDiffer(OpenPopulationError):
+    """Refuse labels or targets that aren't the exit law's own."""
+
+    code = "CATEGORIES_DIFFER"
+
+
+class LaterGirlsNotAsked(OpenPopulationError):
+    """Refuse a run whose own girls grow up and can't have children."""
+
+    code = "LATER_GIRLS_NOT_ASKED"
+
+
 class CertainBirthWithheld(OpenPopulationError):
     """Refuse to withhold a birth of probability 1."""
 
@@ -163,8 +207,9 @@ class RunInputs:
 
     ``reserved_real_ids`` holds every ID of the source file, or ``()`` if
     nobody was left out. ``invented_sources`` says whether the sources are
-    invented, which makes the result a rehearsal. If they aren't, targets
-    have to come from a frozen source.
+    invented, which makes both results and the pair a rehearsal. If they
+    aren't, targets have to come from a frozen source. ``families`` and
+    ``marital_step_handles_arrivals`` go to ``run_production`` as they are.
     """
 
     initial_slice: pd.DataFrame
@@ -175,6 +220,8 @@ class RunInputs:
     scheduled_entries: Mapping[int, pd.DataFrame] | None = None
     schedule_builder: ScheduleBuilder | None = None
     metadata: Mapping[str, Any] | None = None
+    families: Literal["none"] | None = None
+    marital_step_handles_arrivals: bool = False
 
 
 @dataclass(frozen=True, eq=False)
@@ -185,7 +232,9 @@ class AlignedPair:
     count every death, and ``child_deaths`` repeats those of children born
     in the same run. ``stratum_changes`` counts the aligned run's chosen
     events that have another label in the finished run, with ``total`` in
-    weighted persons. ``rehearsal`` is true if the sources are invented.
+    weighted persons. ``girls_not_asked`` counts, for each run and year, the
+    girls born in the run who are of fertile age and whom the fertility step
+    doesn't ask. ``rehearsal`` is true if the sources are invented.
     """
 
     unaligned: OpenPopulationResult
@@ -198,6 +247,7 @@ class AlignedPair:
     displaced: pd.DataFrame
     child_deaths: pd.DataFrame
     stratum_changes: pd.DataFrame
+    girls_not_asked: pd.DataFrame
     rehearsal: bool
 
 
@@ -364,12 +414,53 @@ class _Choices:
         return set(outcomes.loc[outcomes["aligned"], "unit_id"])
 
 
+def _check_categories(
+    law: AlignedExitLaw,
+    survivors: pd.DataFrame,
+    labels: list[str],
+    context: PeriodContext,
+) -> None:
+    """Compare the report's labels with the categories that size the law."""
+    ids = survivors["person_id"].to_numpy()
+    order = np.argsort(ids)
+    # The law labels the same rows in the same order (exit_law.py:_solve).
+    rows = survivors.iloc[order].reset_index(drop=True)
+    own = list(law.categories.category_of(rows, context))
+    given = [labels[i] for i in order]
+    if len(own) != len(given):
+        raise CategoriesDiffer("the exit law's rule lost its rows")
+    for person, category, label in zip(ids[order], own, given, strict=True):
+        if category != label:
+            raise CategoriesDiffer(
+                f"person {person} is in {label!r} in the report and in "
+                f"{category!r} in the exit law of {context.year}"
+            )
+
+
 @dataclass
 class _AlignedHazard:
-    """Let whole units leave by choice instead of by draw."""
+    """Let whole units leave by choice instead of by draw.
+
+    The inner hazard and its units are asked once a year. The harness asks
+    for the units again after the choice and gets the same checked ones.
+    """
 
     inner: EmigrationHazard
     choices: _Choices
+    #: The year and people last chosen from, with everybody's lead.
+    _asked: tuple[int, list[int], np.ndarray] | None = None
+
+    def require_frozen(self) -> None:
+        """Pass on the inner law's own check of its sources."""
+        require = getattr(self.inner, "require_frozen", None)
+        if not callable(require):
+            raise SourcesNotFrozen("the exit law doesn't name its sources")
+        require()
+
+    @property
+    def sources(self) -> Any:
+        """Name the inner law's sources, or None as the harness expects."""
+        return getattr(self.inner, "sources", None)
 
     def __call__(
         self, survivors: pd.DataFrame, context: PeriodContext
@@ -388,9 +479,16 @@ class _AlignedHazard:
             int(lead)
             for lead in _draw_ids(self.inner, survivors, context, chance)
         ]
+        self._asked = (
+            context.year,
+            survivors["person_id"].tolist(),
+            np.array(leads, dtype=np.int64),
+        )
         labels = _labels(
             self.choices.rules, "emigration", survivors, context.year
         )
+        if isinstance(self.inner, AlignedExitLaw):
+            _check_categories(self.inner, survivors, labels, context)
         members = [
             _Member(int(person), lead, label, float(weight))
             for person, lead, label, weight in zip(
@@ -428,16 +526,25 @@ class _AlignedHazard:
             ).random()
             chances[lead] = probability, float(uniform)
         chosen = self.choices.choose("emigration", context, members, chances)
-        return np.array([1.0 if lead in chosen else 0.0 for lead in leads])
+        # Who does what they were drawn to do keeps their own chance: the
+        # harness compares newcomers' chances with those of the schedule.
+        applied = {}
+        for lead, (probability, uniform) in chances.items():
+            leaves = lead in chosen
+            kept = (uniform < probability) is leaves
+            applied[lead] = probability if kept else float(leaves)
+        return np.array([applied[lead] for lead in leads])
 
     def exit_unit_leads(
         self, survivors: pd.DataFrame, context: PeriodContext
     ) -> Sequence[int]:
-        """Pass on the inner units, or let everybody lead themselves."""
-        inner = getattr(self.inner, "exit_unit_leads", None)
-        if inner is None:
-            return survivors["person_id"].to_numpy()
-        return inner(survivors, context)
+        """Return the units that this year's choice was made from."""
+        year, people, leads = self._asked or (None, [], None)
+        if year != context.year or people != survivors["person_id"].tolist():
+            raise IdOrStreamCollision(
+                f"the units of {context.year} weren't the ones chosen from"
+            )
+        return leads.copy()
 
     def validate_empty_risk_set(self, context: PeriodContext) -> None:
         """Choose from nobody, which refuses a positive target."""
@@ -445,6 +552,19 @@ class _AlignedHazard:
         if inner is not None:
             inner(context)
         self.choices.choose("emigration", context, [], {})
+
+
+def _with_draws(
+    step: LiveRosterFertility, draws: Callable
+) -> LiveRosterFertility:
+    """Copy a step with other draws and the chances that it was built with.
+
+    ``dataclasses.replace`` would build it again from the source, which
+    somebody may have changed since.
+    """
+    other = copy(step)
+    object.__setattr__(other, "draws", draws)
+    return other
 
 
 @dataclass
@@ -462,13 +582,15 @@ class _AlignedFertility:
         rng: np.random.Generator,
     ) -> pd.DataFrame:
         step, drawn = self.inner, {}
+        # Label the women as the step will leave them, wedding included.
+        frame = settle_marital_state(frame, context, marital)
 
         def watch(ids: np.ndarray, _: PeriodContext) -> np.ndarray:
             uniforms = step._uniforms(ids, context)
             drawn.update(zip(ids.tolist(), uniforms.tolist(), strict=True))
             return uniforms
 
-        replace(step, draws=watch).generate_events(frame, context)
+        _with_draws(step, watch).generate_events(frame, context)
         women = list(drawn)
         chance = dict(
             zip(women, self._chances(frame, context, women), strict=True)
@@ -497,7 +619,7 @@ class _AlignedFertility:
                 dtype=np.float64,
             )
 
-        return replace(step, draws=decide)(frame, context, marital, rng)
+        return _with_draws(step, decide)(frame, context, marital, rng)
 
     def _chances(
         self, frame: pd.DataFrame, context: PeriodContext, women: list[int]
@@ -536,6 +658,9 @@ def _run(
         schedule_builder=None if builder is None else keep,
         metadata=inputs.metadata,
         reserved_real_ids=inputs.reserved_real_ids,
+        invented_sources=inputs.invented_sources,
+        families=inputs.families,
+        marital_step_handles_arrivals=inputs.marital_step_handles_arrivals,
     )
     return result, cohorts
 
@@ -561,6 +686,19 @@ def _equal(one: pd.DataFrame, other: pd.DataFrame) -> bool:
     return True
 
 
+def _by_person(frame: pd.DataFrame) -> pd.DataFrame:
+    """Order people as the harness does before it starts."""
+    return frame.sort_values("person_id", kind="stable").reset_index(drop=True)
+
+
+def _start(inputs: RunInputs, request: ProductionRequest) -> int:
+    if len(inputs.initial_slice):
+        return int(inputs.initial_slice["year"].iloc[0])
+    if request.start_year is None:
+        raise ValueError("empty initial_slice requires start_year")
+    return request.start_year
+
+
 def _check_coverage(
     inputs: RunInputs,
     request: ProductionRequest,
@@ -568,12 +706,7 @@ def _check_coverage(
     grid: pd.DataFrame,
 ) -> None:
     """Refuse years, cells and margins outside the run before any draw."""
-    start = request.start_year
-    if len(inputs.initial_slice):
-        start = int(inputs.initial_slice["year"].iloc[0])
-    if start is None:
-        raise ValueError("empty initial_slice requires start_year")
-    years = range(start + 1, request.end_year + 1)
+    years = range(_start(inputs, request) + 1, request.end_year + 1)
     cells = complete_table(grid, _sum([]))
     held = {
         (margin, year, label): available
@@ -614,6 +747,78 @@ def _check_steps(inputs: RunInputs, bundle: TargetBundle) -> None:
             step = "an emigration hazard"
         if not held:
             raise MarginNotAlignable(f"{target.key} needs {step}")
+    if isinstance(inputs.emigration_hazard, AlignedExitLaw):
+        _check_controls(inputs.emigration_hazard, bundle)
+
+
+def _check_controls(law: AlignedExitLaw, bundle: TargetBundle) -> None:
+    """Refuse a target for departures that isn't the law's own control."""
+    groups = law.categories.components_by_category
+    for target in bundle.targets:
+        if target.margin != "emigration":
+            continue
+        if target.stratum not in groups:
+            raise CategoriesDiffer(
+                f"the exit law has no category {target.stratum!r}"
+            )
+        if target.total is None:
+            continue
+        thousands = law.controls.for_year(target.year)
+        names = groups[target.stratum]
+        own = 1000 * math.fsum(thousands[name] for name in names)
+        # Allow for a total that was added up in another order.
+        if not math.isclose(target.total, own, rel_tol=1e-12):
+            raise CategoriesDiffer(
+                f"the target {target.key} is {target.total}, and the exit "
+                f"law's control is {own}"
+            )
+
+
+def _check_later_girls(inputs: RunInputs, request: ProductionRequest) -> None:
+    """Ask the fertility step about girls born in the run, before it starts.
+
+    For each year of birth that leads to 15 within the run, show the step
+    one such girl in that year and see whether it draws for her.
+    """
+    step = inputs.modules.fertility
+    if inputs.invented_sources or not isinstance(step, LiveRosterFertility):
+        return
+    last = request.end_year - FERTILITY_AGE_LO
+    for born in range(_start(inputs, request) + 1, last + 1):
+        year, asked = born + FERTILITY_AGE_LO, []
+
+        def watch(ids: np.ndarray, _: PeriodContext) -> np.ndarray:
+            asked.extend(ids.tolist())  # noqa: B023
+            return np.full(ids.shape, _NEVER)
+
+        probe = _with_draws(step, watch)
+        object.__setattr__(probe, "entry_year_log", None)
+        girl = pd.DataFrame(
+            {
+                "person_id": np.array([1], dtype=np.int64),
+                "year": year,
+                "age": FERTILITY_AGE_LO,
+                "sex": "female",
+                "birth_year": pd.array([born], dtype="Int64"),
+                "weight": 1.0,
+                PARITY_COLUMN: pd.array([0], dtype="Int64"),
+                _NOT_ASKED: True,
+                ENTRY_KIND_COLUMN: ENTRY_KIND_BIRTH,
+                "entry_year": pd.array([born], dtype="Int64"),
+            }
+        )
+        context = PeriodContext(1, year, request.draw_index, {}, None, {1: 0})
+        refusal = None
+        try:
+            probe.generate_events(girl, context)
+        except OpenPopulationError as error:
+            refusal = error
+        if not asked:
+            raise LaterGirlsNotAsked(
+                f"a girl born in {born} turns {FERTILITY_AGE_LO} in {year}, "
+                f"the run goes to {request.end_year}, and the fertility "
+                "step doesn't ask her"
+            ) from refusal
 
 
 def _check_replay(
@@ -621,16 +826,23 @@ def _check_replay(
     aligned: OpenPopulationResult,
     bundle: TargetBundle,
 ) -> None:
-    """Compare everything that no choice can have moved."""
-    known = [t.year for t in bundle.targets if t.total is not None]
-    first = min(known, default=unaligned.horizon + 1)
+    """Compare everything that no choice can have moved.
+
+    That's every year before the first one with a known target, and in that
+    year the deaths, the arrivals and, unless they have a target of their
+    own, the departures. A year's departures come before its births.
+    """
+    known = {(t.margin, t.year) for t in bundle.targets if t.total is not None}
+    first = min((year for _, year in known), default=unaligned.horizon + 1)
     before = first - unaligned.start_year
     slices = zip(
         unaligned.projection.slices[:before],
         aligned.projection.slices[:before],
         strict=True,
     )
-    fixed = (_KINDS["deaths"], _KINDS["immigration"])
+    fixed = {_KINDS["deaths"], _KINDS["immigration"]}
+    if ("emigration", first) not in known:
+        fixed.add(_KINDS["emigration"])
 
     def events(result):
         return [
@@ -768,6 +980,38 @@ def _child_deaths(
     return pd.DataFrame(rows, columns=list(_CHILD_DEATHS))
 
 
+def _girls_not_asked(
+    runs: Mapping[str, OpenPopulationResult],
+) -> pd.DataFrame:
+    """Count girls born in a run, of fertile age, whom fertility leaves out.
+
+    The step clears a girl's marker once it asks her, so a closing slice
+    shows whom it left out in that year.
+    """
+    rows = []
+    for run, result in runs.items():
+        born = {
+            event.person_id
+            for event in result.events
+            if event.kind is _KINDS["births"]
+        }
+        first = result.start_year + 1
+        for year, frame in enumerate(result.projection.slices[1:], first):
+            if not born or _NOT_ASKED not in frame:
+                continue
+            frame = frame.loc[frame["person_id"].isin(born)]
+            age = year - frame["birth_year"].astype("Int64")
+            left_out = (
+                frame["sex"].eq("female")
+                & age.between(FERTILITY_AGE_LO, FERTILITY_AGE_HI)
+                & frame[_NOT_ASKED].eq(True)
+            ).fillna(False)
+            weights = frame.loc[left_out.astype(bool), "weight"]
+            if len(weights):
+                rows.append((run, year, len(weights), math.fsum(weights)))
+    return pd.DataFrame(rows, columns=list(_GIRLS))
+
+
 def run_aligned(
     make_inputs: Callable[[], RunInputs],
     request: ProductionRequest,
@@ -783,7 +1027,8 @@ def run_aligned(
     keep state. ``rules`` give each margin a ``rule(rows, year)`` with one
     text label a row, and ``grid`` lists every cell of the four margins as
     ``complete_table`` takes them. Unless the sources are invented, targets
-    need a frozen source, which is asked before any draw.
+    need a frozen source, and the fertility step has to ask girls born in
+    the run once they're 15. Both are settled before any draw.
     """
     if type(request) is not ProductionRequest:
         raise TypeError("run_aligned requires a ProductionRequest")
@@ -794,12 +1039,13 @@ def run_aligned(
         bundle.require_frozen()
     _check_coverage(first, request, bundle, grid)
     _check_steps(first, bundle)
-    opening = first.initial_slice.copy(deep=True)
+    _check_later_girls(first, request)
+    opening = _by_person(first.initial_slice)
     unaligned, cohorts = _run(first, request, rng_streams)
 
     second = _snapshot(make_inputs())
     _check_steps(second, bundle)
-    if not _equal(opening, second.initial_slice):
+    if not _equal(opening, _by_person(second.initial_slice)):
         raise ReplayInputsDiffer("the opening slices differ")
     if sorted(first.reserved_real_ids) != sorted(second.reserved_real_ids):
         raise ReplayInputsDiffer("the reserved IDs differ")
@@ -845,5 +1091,8 @@ def run_aligned(
             {"unaligned": (unaligned, drawn), "aligned": (aligned, read)}
         ),
         stratum_changes=stratum_changes,
+        girls_not_asked=_girls_not_asked(
+            {"unaligned": unaligned, "aligned": aligned}
+        ),
         rehearsal=first.invented_sources,
     )

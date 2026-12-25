@@ -2752,6 +2752,56 @@ KNOWN_CALLS_INTO_THE_PACKAGE = frozenset(
         )
     }
 )
+#: The aligned run stands outside this package, because nothing in it may
+#: import ``alignment.py``. It runs the harness and wraps two of its steps, so
+#: it names the package's classes throughout. None of these uses asks for a
+#: registry's class; its one stream reader is in ``STREAM_READERS`` below.
+KNOWN_USES_BY_THE_ALIGNED_RUN = frozenset(
+    ScanHit("src/populace_dynamics/aligned_run.py", line, kind)
+    for kind, lines in {
+        "module-compare": (
+            1033,
+            1035,
+        ),
+        "module-reference": (
+            135,
+            150,
+            156,
+            162,
+            168,
+            174,
+            180,
+            186,
+            192,
+            198,
+            299,
+            405,
+            457,
+            480,
+            490,
+            518,
+            524,
+            544,
+            586,
+            632,
+            642,
+            648,
+            651,
+            710,
+            743,
+            750,
+            784,
+            804,
+            814,
+            930,
+            1056,
+            1079,
+            1080,
+            1087,
+        ),
+    }.items()
+    for line in lines
+)
 
 
 def test_closed_module_exclusions_are_pinned_exactly():
@@ -2807,7 +2857,11 @@ def test_sealed_code_holds_only_the_known_registry_type_check():
     assert "src/populace_dynamics/engine/rng.py" in paths
     assert "src/populace_dynamics/baselines/asfr.py" in paths
     hits = scan_sources(sources)
-    known = KNOWN_SEALED_TYPE_CHECKS | KNOWN_CALLS_INTO_THE_PACKAGE
+    known = (
+        KNOWN_SEALED_TYPE_CHECKS
+        | KNOWN_CALLS_INTO_THE_PACKAGE
+        | KNOWN_USES_BY_THE_ALIGNED_RUN
+    )
     assert sorted(hits) == sorted(known), describe(hits)
 
 
@@ -5811,6 +5865,10 @@ _CERTIFIED = (
 # name, with the run that checks it or the reason none does. A new reader, a
 # moved one or a removed one fails the census and comes back for a decision.
 STREAM_READERS = {
+    ("aligned_run.py", "_AlignedHazard.__call__"): (
+        "reads only draw_index and n_periods, as exits.py does; "
+        "tests/test_aligned_run.py runs the pair with both classes"
+    ),
     ("assembled_history_observer.py", "FertilityCapture._call"): _RUN,
     ("baselines/fertility.py", "draw_asfr_births"): _RUN,
     ("cola_track_a/adapters.py", "di_aware_claiming"): _RUN,
