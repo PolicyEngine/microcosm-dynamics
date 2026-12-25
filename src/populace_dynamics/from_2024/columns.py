@@ -168,6 +168,8 @@ REASONS = {
 AMOUNTS = [f"monthly_{kind}" for kind in REASONS]
 #: Dollars this close are the same amount, computed in another order.
 _ROUNDING = 1e-6
+#: The year of the first table, and the highest age in it.
+_START, _OLDEST = 2024, 120
 #: Below this every whole number has a floating-point number of its own.
 _EXACT = 2**53
 
@@ -234,7 +236,10 @@ def check_table(frame: pd.DataFrame) -> None:
         != frame["year"].min(),
         "an age that isn't year less birth year": frame["age"]
         != frame["year"] - frame["birth_year"],
-        "an age outside 0 to 120": ~frame["age"].between(0, 120),
+        "an age below 0": frame["age"] < 0,
+        # The chances of death go on above it, so a survivor can grow older.
+        f"somebody older than {_OLDEST} at the start": frame["birth_year"]
+        < _START - _OLDEST,
     }
     for name, codes in CODES.items():
         known = frame[name].isin(codes)

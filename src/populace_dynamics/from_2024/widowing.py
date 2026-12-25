@@ -62,8 +62,9 @@ _MARRIAGE = [
 ]
 #: The youngest and the oldest partner assumed for somebody without a link.
 _YOUNGEST, _OLDEST = 18, 119
-#: Equal amounts can differ in the last digit, so "larger" means by a cent.
-_CENT = 0.01
+#: "Larger" means by a cent. Amounts can differ in their last digits from what
+#: they stand for, so a cent less a ten-thousandth of one is enough.
+_CENT = 0.01 - 1e-6
 #: A mother's or father's part of the full benefit, 402(g)(2).
 _MOTHERS_SHARE = 0.75
 

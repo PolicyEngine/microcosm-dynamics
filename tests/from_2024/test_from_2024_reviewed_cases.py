@@ -11,11 +11,13 @@ from dataclasses import replace
 from functools import partial
 from types import SimpleNamespace
 
+import numpy as np
 import pandas as pd
 import pytest
 from from_2024_figures import InventedTables, recovery_rates
 from test_from_2024_runner import project
 from test_from_2024_start_invented import LAW, benefits, reader_rows
+from test_from_2024_widowing import answer
 
 from populace_dynamics.engine.di_entitlement_rates import (
     load_di_entitlement_rates,
@@ -27,7 +29,10 @@ from populace_dynamics.from_2024.columns import (
 )
 from populace_dynamics.from_2024.deaths import death_step, disabled_chances
 from populace_dynamics.from_2024.start_invented import first_table
-from populace_dynamics.from_2024.yearly_tables import YearlyTables
+from populace_dynamics.from_2024.yearly_tables import (
+    MissingFigureError,
+    YearlyTables,
+)
 
 FLAT = {2024: 0.0, 2025: 0.0, 2026: 0.0}
 KINDS = ("retirement", "disability", "survivors", "dependents")
@@ -482,3 +487,75 @@ def test_a_reason_that_did_not_happen_is_refused(widowed_year, right, wrong):
     assert not other.equals(changes)
     with pytest.raises(ValueError, match="reason"):
         check_changes(before, after, 0.0, other)
+
+
+# Smaller findings ---------------------------------------------------------
+
+
+def test_a_cent_more_is_enough():
+    """A full benefit of 1,000 beside an own 999.99, from 70 on.
+
+    In floating point the difference is a little less than a cent.
+    """
+    for own, expected in (
+        (999.99, (0.01, "started")),
+        (999.991, (0.0, "own_is_larger")),
+        (1000.0, (0.0, "own_is_larger")),
+    ):
+        assert 1000 - 999.99 < 0.01
+        assert answer(2024, 1954, 1000.0, monthly_retirement=own) == expected
+    both = {"monthly_retirement": 500.0, "monthly_survivors": 499.99}
+    assert answer(2024, 1954, 1000.0, **both) == (500.0, "started")
+
+
+def test_people_grow_older_than_120():
+    """She is 119 in 2024, and nobody dies.
+
+    Ages above 119 have its chance of death.
+    """
+    done = go(cells(opening({"age": 90}), 1, age=119, birth_year=1905))
+    ages = [cell(done, 1, year, "age") for year in done.tables]
+    assert ages == [119, 120, 121, 122]
+    seen = published()["tables"].death_rate(2027, 121, "female")
+    assert seen == published()["tables"].death_rate(2027, 119, "female")
+
+
+def test_nobody_opens_the_run_older_than_120():
+    old = cells(opening({"age": 90}), 1, age=121, birth_year=1903)
+    with pytest.raises(ValueError, match="older than 120 at the start"):
+        go(old)
+
+
+# The three planted faults that no test caught -----------------------------
+
+
+@pytest.mark.parametrize("born", [1966, 1970, 1975])
+def test_a_disabled_carer_under_60_has_three_quarters(born):
+    """1,530 x 75% less an own 102. With the cut alone it's 1,021.02."""
+    child = {"care_child_person_id": 3, "care_record": "partner"}
+    own = {"monthly_disability": 100.0}
+    got = answer(2025, born, 1500.0, **own, **child)
+    assert got == (1045.50, "started")
+
+
+def test_a_late_spouses_record_is_followed_in_later_years():
+    """A wrong record in the second year after the death is refused, too."""
+    wife = {"age": 70, "code": 1, "spouse": 2}
+    done = go(opening(wife, HUSBAND), deaths={2025: [2]})
+    for year in (2026, 2027):
+        before, after = done.tables[year - 1], done.tables[year]
+        check_changes(before, after, 0.0, done.changes[year])
+        assert after["partner_died_year"].tolist() == [2025]
+        wrong = after.assign(partner_full_benefit=2001.0)
+        with pytest.raises(ValueError, match="late spouse's full benefit"):
+            check_changes(before, wrong, 0.0, done.changes[year])
+
+
+@pytest.mark.parametrize("sex", ["female", "male"])
+def test_a_table_for_one_sex_is_not_enough(sex):
+    other = "male" if sex == "female" else "female"
+    tables = YearlyTables.invented(
+        death_probability={(2025, sex): np.full(120, 0.1)}
+    )
+    with pytest.raises(MissingFigureError, match=f"2025, {other}"):
+        tables.require([2025], only=("death_rate",))
