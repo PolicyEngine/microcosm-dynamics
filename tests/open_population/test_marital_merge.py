@@ -308,11 +308,14 @@ def _woman_of_24():
 
 @pytest.mark.parametrize("end", [2040, 2100])
 def test_a_run_stops_when_a_girl_born_in_it_would_turn_15(end):
+    log = {}
     with pytest.raises(
         LaterGenerationUndefined,
         match=f"LATER_GENERATION_UNDEFINED.*2025.*2040.*{end}",
     ):
-        _run(_woman_of_24(), end, _live({25: 1.0}))
+        _run(_woman_of_24(), end, _live({25: 1.0}, log=log))
+    # It stops in the year of the birth, not when the girl turns 15.
+    assert max(log) == 2025
 
 
 def test_a_run_that_ends_before_she_turns_15_goes_through():
