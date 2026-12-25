@@ -14,6 +14,7 @@ import pytest
 
 from populace_dynamics.joined.opening_places import (
     CARER_GOES_ON_IF_OLD_ENOUGH,
+    FILE_DOLLARS_GO_ON,
     NO_EARLIER_MONTH_UNDER_THE_MAXIMUM,
     NOTHING_BEYOND_THE_FILE,
     OWN_BENEFIT_CAME_FIRST,
@@ -52,6 +53,8 @@ FIRST = {
     "family_role": "object",
     "care_child_person_id": "Int64",
     "spouse_person_id": "Int64",
+    "monthly_retirement": "float64",
+    "monthly_disability": "float64",
     "monthly_survivors": "float64",
     "monthly_dependents": "float64",
 }
@@ -165,6 +168,8 @@ class People:
                 "family_role": more.pop("role", "none"),
                 "care_child_person_id": more.pop("care", None),
                 "spouse_person_id": spouse,
+                "monthly_retirement": more.pop("retirement", 0.0),
+                "monthly_disability": more.pop("disability", 0.0),
                 "monthly_survivors": more.pop("survivors", 0.0),
                 "monthly_dependents": more.pop("dependents", 0.0),
             }
@@ -262,7 +267,7 @@ def closed(found):
 
 def count(found, what):
     rows = found.counts.set_index("what").loc[what]
-    return rows["people"], rows["weight"], rows["dollars"]
+    return rows["people"], rows["weight"], rows["weighted_dollars"]
 
 
 def refused(code, function, *arguments, **named):
@@ -450,7 +455,7 @@ def test_a_wife_with_a_record_of_her_own():
     found = couple(retired(1948, 2000), 1948, 1952, 210.0, record=own).open(0)
     first = month_index(2014, 7)
     assert placed(found) == [(1, 2, "spouse", 48, first, None, True)]
-    assert count(found, OWN_BENEFIT_CAME_FIRST) == (1, 1.5, 210.0)
+    assert count(found, OWN_BENEFIT_CAME_FIRST) == (1, 1.5, 315.0)
     # He has claimed, so a right on her record is closed.
     assert closed(found) == [(2, 1, "spouse")]
 
@@ -462,6 +467,55 @@ def test_a_wife_can_not_start_before_her_husband():
     assert by_themselves(found) == [(2, "adult", 1, "amount_does_not_fit")]
     found = couple(retired(1950, 1000), 1950, 1952, 375.0).open(1)
     assert by_themselves(found) == [(2, "adult", 1, "amount_does_not_fit")]
+
+
+@pytest.mark.parametrize(
+    ("his_first", "first"),
+    # Born in July 1945, she reached 66, her full retirement age, in July 2011.
+    [((2015, 3), (2015, 3)), ((2009, 3), (2011, 7)), ((2011, 8), (2011, 8))],
+)
+def test_nobody_is_a_spouse_before_the_worker_is_paid(his_first, first):
+    """The later of her full retirement age and his first month."""
+    husband = {**retired(1943, 2000), "first_month": month_index(*his_first)}
+    found = couple(husband, 1943, 1945, 1000.0).open(tolerance=0)
+    first = month_index(*first)
+    assert placed(found) == [(1, 2, "spouse", 0, first, None, None)]
+
+
+@pytest.mark.parametrize("kind", ["retirement", "disability"])
+def test_a_wife_whose_own_benefit_has_no_record(kind):
+    """What she gets on his record depends on her own full benefit."""
+    husband = retired(1948, 300)
+    people = couple(husband, 1948, 1945, 150.0, **{kind: 700.0})
+    found = people.open(tolerance=0)
+    assert found.places.empty
+    assert by_themselves(found) == [(2, "adult", 1, "OWN_RECORD_MISSING")]
+    assert found.file_amounts["dollars"].tolist() == [150.0]
+    # Half of 300 is what she gets if she has no benefit of her own.
+    assert len(couple(husband, 1948, 1945, 150.0).open(0).places) == 1
+
+
+def test_a_carer_whose_own_benefit_has_no_record():
+    """The child's share hangs on hers, so its dollars go on too."""
+    people = franks()
+    people.firsts[1]["monthly_disability"] = 50.0
+    reason = "OWN_RECORD_MISSING"
+    assert by_themselves(people.open(tolerance=10_000)) == [
+        (2, "carer", 1, reason),
+        (3, "child", 1, reason),
+    ]
+
+
+def test_the_worker_needs_no_record_beyond_the_one_there():
+    """His own dollars have a record, and so have hers."""
+    own = retired(1952, 700, early=48)
+    people = couple(
+        *(retired(1948, 2000), 1948, 1952, 210.0),
+        record=own,
+        retirement=490.0,
+    )
+    people.firsts[0]["monthly_retirement"] = 2000.0
+    assert len(people.open(tolerance=0).places) == 1
 
 
 def test_a_wife_of_375_dollars():
@@ -503,7 +557,7 @@ def test_franks_family_shares_the_maximum():
         (1, 2, "spouse_child_in_care", 0, None, 3, None),
         (1, 3, "child", 0, None, None, None),
     ]
-    assert count(found, "place: child") == (1, 2.0, 400.0)
+    assert count(found, "place: child") == (1, 2.0, 800.0)
     assert found.closed_rights.empty
 
 
@@ -751,6 +805,10 @@ def test_refusals():
         people = franks()
         people.firsts[2]["monthly_survivors"] = dollars
         refuse("AMOUNT_MISSING", people)
+        for name in ("monthly_retirement", "monthly_disability"):
+            people = franks()
+            people.firsts[1][name] = dollars
+            refuse("AMOUNT_MISSING", people)
     people = franks()
     people.workers[0]["worker_id"] = 77
     assert "77" not in refuse("RECORD_WITHOUT_A_ROW", people)
@@ -769,8 +827,9 @@ def test_other_people():
         refused("OTHER_PEOPLE", opening_places, wrong, *others, **named)
     twice = pd.concat([first, first[:1]])
     refused("REPEATED_PERSON", opening_places, twice, *others, **named)
-    wrong = first.drop(columns="family_role")
-    refused("WRONG_COLUMNS", opening_places, wrong, *others, **named)
+    for name in ("family_role", "monthly_retirement"):
+        wrong = first.drop(columns=name)
+        refused("WRONG_COLUMNS", opening_places, wrong, *others, **named)
 
 
 def test_the_tolerance_has_no_default():
@@ -810,6 +869,7 @@ def many_families(draw, size=25):
             parents=parents,
             role=role,
             dependents=0.0 if role == "none" else dollars,
+            weight=0.5 + 100 * (child % 7),
         )
     return people
 
@@ -830,8 +890,10 @@ def test_every_dollar_once_in_any_order(seed):
     assert total == pytest.approx(everything, abs=1e-6)
     what = found.counts["what"]
     each = what.str.startswith(("place: ", "file amount: "))
-    dollars = found.counts.loc[each, "dollars"].sum()
-    assert dollars == pytest.approx(everything, abs=1e-6)
+    dollars = found.counts.loc[each, "weighted_dollars"].sum()
+    paid = first["monthly_survivors"] + first["monthly_dependents"]
+    weighted = (paid * others[0]["weight"]).sum()
+    assert dollars == pytest.approx(weighted, abs=1e-6)
     who = found.file_amounts.query("kind == 'dependents'")["person_id"]
     who = [*who, *found.places["person_id"]]
     assert sorted(who) == sorted(dependents.index[dependents > 0])
@@ -874,10 +936,39 @@ def test_drawn_months_give_the_same_amount_back(seed):
 def test_the_rules_are_listed():
     found = franks().open(tolerance=0.5)
     assert found.counts["what"].is_unique
-    assert list(found.counts) == ["what", "people", "weight", "dollars"]
+    columns = ["what", "people", "weight", "weighted_dollars"]
+    assert list(found.counts) == columns
     assert count(found, NO_EARLIER_MONTH_UNDER_THE_MAXIMUM)[0] == 2
-    assert count(found, TOLERANCE) == (2, 3.5, 0.5)
+    assert count(found, TOLERANCE) == (2, 3.5, 1400.0)
+    assert found.tolerance == 0.5
     assert count(found, CARER_GOES_ON_IF_OLD_ENOUGH)[0] == 0
+
+
+def test_counts_are_weighted():
+    people = People()
+    for number, weight, dollars in ((1, 1000, 200.0), (2, 3000, 100.0)):
+        people.add(
+            *(number, 1950),
+            status="widowed",
+            role="adult",
+            survivors=dollars,
+            weight=float(weight),
+        )
+    found = people.open()
+    for what in (
+        "file amount: survivors, adult, record_unknown",
+        FILE_DOLLARS_GO_ON,
+    ):
+        assert count(found, what) == (2, 4000, 500_000)
+
+
+def test_counts_have_a_row_for_each_amount():
+    """Somebody paid as a widow and as a wife is counted twice."""
+    people = couple(retired(1948, 300), 1948, 1945, 150.0, survivors=50.0)
+    found = people.open(tolerance=0)
+    assert count(found, "place: spouse") == (1, 1.5, 225.0)
+    found = couple(BERT, 1949, 1951, 640.0, survivors=50.0).open()
+    assert count(found, FILE_DOLLARS_GO_ON) == (2, 3.0, 1035.0)
 
 
 # The invented file, once its programs are there

@@ -101,7 +101,8 @@ CARER_GOES_ON_IF_OLD_ENOUGH = "CARER_GOES_ON_IF_OLD_ENOUGH"
 #: No month before this one has left a family total that 42 U.S.C. 403(a)(5)
 #: protects.
 NO_EARLIER_MONTH_UNDER_THE_MAXIMUM = "NO_EARLIER_MONTH_UNDER_THE_MAXIMUM"
-#: The row of ``counts`` with the tolerance, in dollars a month.
+#: A place may differ from the file by ``OpeningPlaces.tolerance``. The row of
+#: ``counts`` with this name has everybody with a place.
 TOLERANCE = "TOLERANCE"
 
 _FILE_MONTH = month_index(2024, 11)
@@ -125,6 +126,8 @@ _READ = (
     "family_role",
     "care_child_person_id",
     "spouse_person_id",
+    "monthly_retirement",
+    "monthly_disability",
     "monthly_survivors",
     "monthly_dependents",
 )
@@ -134,17 +137,19 @@ _READ = (
 class OpeningPlaces:
     """The places, the amounts without one, the closed rights, and counts.
 
-    ``counts`` has the people and their weight for each kind of place, file
-    amount and closed right, and for each rule by its name. ``dollars`` are
-    the file's own, a month, added up over people without their weights, and
-    missing for closed rights. In the row :data:`TOLERANCE` they are the
-    tolerance, and the people are those with a place.
+    ``counts`` has a line for each kind of place, file amount and closed
+    right, and for each rule by its name. ``people`` is the number of rows, so
+    somebody with two amounts or rights counts twice, and ``weight`` is the
+    sum of their weights. ``weighted_dollars`` is the sum of weight times the
+    file's dollars a month, and missing for closed rights. ``tolerance`` is
+    the one asked for, in dollars a month.
     """
 
     places: pd.DataFrame
     file_amounts: pd.DataFrame
     closed_rights: pd.DataFrame
     counts: pd.DataFrame
+    tolerance: Fraction
 
 
 class Member(NamedTuple):
@@ -349,6 +354,8 @@ class _File:
     paid: Sequence[_Paid]
     records: Mapping[int, Mapping[str, object]]
     marriages: Sequence[object]
+    #: Whose own benefit has no record.
+    own_unknown: Collection[int]
 
 
 def _refuse(faults: Mapping[str, Collection[object]]) -> None:
@@ -437,12 +444,18 @@ def _read(
         for row in rows
         for kind in _KINDS
     ]
+    own = [
+        (row.person_id, dollars)
+        for row in rows
+        for dollars in (row.monthly_retirement, row.monthly_disability)
+    ]
+    each_amount = [(row.person_id, dollars) for row, _, dollars in amounts]
     # Written so that a missing number is a fault too.
     _refuse(
         {
             "AMOUNT_MISSING": {
-                row.person_id
-                for row, _, dollars in amounts
+                person
+                for person, dollars in each_amount + own
                 if not 0 <= dollars < math.inf
             }
         }
@@ -485,6 +498,8 @@ def _read(
             for row in records.sort_values("worker_id").to_dict("records")
         },
         marriages=list(marriages.itertuples(index=False)),
+        own_unknown={person for person, dollars in own if dollars > 0}
+        - set(records["worker_id"]),
     )
 
 
@@ -582,11 +597,14 @@ def _place(
 ) -> dict[str, object]:
     """A row of ``places``.
 
-    The first month of a spouse past full retirement age is the month of that
-    age, also if the worker began later: the reduction doesn't tell.
+    A spouse's first month is never before the worker's, 42 U.S.C. 402(b)(1)
+    and (c)(1), also if full retirement age came earlier.
     """
     spouse = paid.role == "adult"
-    first = _full_age(file.born[paid.person_id], law) - months
+    first = max(
+        _full_age(file.born[paid.person_id], law) - months,
+        plain_int(file.records[worker]["first_month"], "first month"),
+    )
     return {
         "worker_id": worker,
         "person_id": paid.person_id,
@@ -695,7 +713,6 @@ def _counts(
     placed: Sequence[tuple[_Paid, dict]],
     alone: Sequence[tuple[_Paid, dict]],
     closed: Sequence[dict],
-    tolerance: Fraction,
 ) -> pd.DataFrame:
     """The people of each group and rule, added up exactly."""
     groups: dict[str, list[tuple[int, Fraction | None]]] = {
@@ -734,20 +751,19 @@ def _counts(
     }
     rows = []
     for what, who in groups.items():
-        # Somebody can be in a group twice: with both kinds of amount, or
-        # with rights on two records.
-        persons = {person for person, _ in who}
-        weights = (exact_number(file.people[i].weight) for i in persons)
+        weights = [exact_number(file.people[i].weight) for i, _ in who]
         without = what == NOTHING_BEYOND_THE_FILE or what.startswith("closed")
-        dollars = None if without else sum(d for _, d in who)
-        if what == TOLERANCE:
-            dollars = tolerance
+        dollars = (
+            math.nan
+            if without
+            else sum(w * d for w, (_, d) in zip(weights, who, strict=True))
+        )
         rows.append(
             {
                 "what": what,
-                "people": len(persons),
-                "weight": float(sum(weights, Fraction())),
-                "dollars": math.nan if dollars is None else float(dollars),
+                "people": len(who),
+                "weight": float(sum(weights)),
+                "weighted_dollars": float(dollars),
             }
         )
     return pd.DataFrame(rows).astype(
@@ -755,7 +771,7 @@ def _counts(
             "what": "object",
             "people": "int64",
             "weight": "float64",
-            "dollars": "float64",
+            "weighted_dollars": "float64",
         }
     )
 
@@ -779,7 +795,9 @@ def opening_places(
     workers who are paid. ``through`` is the November whose benefit the file
     pays. All members of a record get a place if no amount is more than
     ``tolerance`` dollars a month from the file's; otherwise none does,
-    because one wrong member spoils the shares of all.
+    because one wrong member spoils the shares of all. If a member has an own
+    benefit without a record, nobody gets one either, reason
+    ``OWN_RECORD_MISSING``: the own full benefit decides what the rules pay.
     """
     tolerance = _checked_tolerance(tolerance)
     through = plain_int(through, "through")
@@ -797,6 +815,9 @@ def opening_places(
     for worker, family in families.items():
         ids = (worker, *(paid.person_id for paid in family))
         found = next((refused[i] for i in ids if i in refused), None)
+        if found is None:
+            if any(paid.person_id in file.own_unknown for paid in family):
+                found = "OWN_RECORD_MISSING"
         if found is None:
             found = _closest(
                 worker, family, file, states, month=through, law=law
@@ -825,5 +846,6 @@ def opening_places(
         places=_table("places", [row for _, row in placed]),
         file_amounts=_table("file_amounts", [row for _, row in alone]),
         closed_rights=_table("closed_rights", closed),
-        counts=_counts(file, placed, alone, closed, tolerance),
+        counts=_counts(file, placed, alone, closed),
+        tolerance=tolerance,
     )
