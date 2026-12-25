@@ -498,11 +498,13 @@ def received(
     rows = payments[payments["paid_year"] == year]
     weight = listed.set_index("person_id")["weight"]
     own = rows["role"].isin(_OWN)
+    theirs = (rows["worker_id"] == rows["person_id"]).fillna(own)
     kinds = _kinds(rows, unknown_kind)
     _refuse(
         {
             "PAID_AND_NOT_LISTED": ~rows["person_id"].isin(weight.index),
             "OWN_BENEFIT_OF_THE_DEAD": own & (kinds == "survivor"),
+            "WORKER_DISAGREES": own != theirs,
         }
     )
     _refuse({"TWO_WEIGHTS": rows["person_id"].map(weight) != rows["weight"]})

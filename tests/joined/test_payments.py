@@ -696,6 +696,24 @@ def test_nobody_dead_is_paid_on_their_own_record():
     )
 
 
+@pytest.mark.parametrize(
+    ("worker", "role", "source"),
+    [
+        (2, "retired_worker", "rules"),
+        (2, "worker", "file"),
+        (1, "spouse", "rules"),
+    ],
+)
+def test_an_own_benefit_is_on_the_own_record(worker, role, source):
+    """A wife's benefit marked as a worker's would count as her own."""
+    rows = due(JANUARY, worker, 1, "retirement", 100, role, source=source)
+    refuses(
+        *("WORKER_DISAGREES", received, paid(rows, {1: 1.0})),
+        *(people_of({1: 1.0}), 2027),
+        **RETIRED,
+    )
+
+
 def test_received_needs_a_law():
     refuses(
         *("NO_LAW", received, empty_rows("payments"), people_of(ONES), 2027),
