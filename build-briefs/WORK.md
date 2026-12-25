@@ -31,3 +31,5 @@ Two helpers may work on branches that stand on each other. The one above merges 
 **H. Pull requests 728 and 726,** branches `build/claiming-months` and `build/monthly-claiming`: claiming by month. The outside review asked for changes. Pages: `REPAIR.md`, `answers/728-726-review.md`.
 
 **I. Pull request 694:** a list of public sources in place of a closed audit. Text only. The outside review asked for changes. **The helper never opens the seven files that the pull request deletes,** and looks up no study's results. Pages: `REPAIR.md`, `answers/694-review.md`.
+
+**J. Pull requests 695, 696 and 706:** quarter amounts, insured careers and parameters to 2100. The outside review approved 695 and asked for changes in the other two. One helper, 706 first. Pages: `REPAIR.md`, `answers/695-696-706-review.md`.
