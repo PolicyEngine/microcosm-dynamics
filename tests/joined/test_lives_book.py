@@ -872,6 +872,8 @@ START = {"marriages": couple_rows(1, 2, WEDDING), "awards": [(7, MARCH_2019)]}
         ("UNKNOWN_PERSON", {"awards": [(77, MARCH_2019)]}),
         ("UNKNOWN_PERSON", {"pay": [(77, 2020, 1.0, "filled", None)]}),
         ("YEAR_ORDER", {"pay": [(5, 2025, 1.0, "filled", None)]}),
+        ("EARNINGS_NEGATIVE", {"pay": [(5, 2020, -1.0, "filled", None)]}),
+        ("EARNINGS_MISSING", {"pay": [(5, 2020, 1e999, "filled", None)]}),
         ("UNKNOWN_PERSON", {"marriages": couple_rows(3, 77, WEDDING)}),
         ("MARRIAGES_DISAGREE", {"marriages": []}),
         ("MARRIAGES_DISAGREE", {"marriages": START["marriages"][:1]}),

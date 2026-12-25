@@ -1012,6 +1012,13 @@ def _opening(
         }
     )
     _refuse({"YEAR_ORDER (past_pay)": past_pay["year"] > year})
+    # A missing amount is unknown. The others have the roster's rules.
+    _refuse(
+        {
+            "EARNINGS_MISSING (past_pay)": past_pay["labor"] == np.inf,
+            "EARNINGS_NEGATIVE (past_pay)": past_pay["labor"] < 0,
+        }
+    )
     end = month_index(year, 12)
     born = (12 * roster["birth_year"] + roster["birth_month"] - 1).set_axis(
         people
