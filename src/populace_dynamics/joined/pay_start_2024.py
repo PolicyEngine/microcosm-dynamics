@@ -231,7 +231,9 @@ def law_state(
     _refuse(
         {
             "WRONG_YEAR": past_pay["year"] > START,
-            "BAD_AMOUNT": (labor < 0) | np.isinf(labor),
+            "BAD_AMOUNT": (labor < 0)
+            | np.isinf(labor)
+            | (labor.notna() & (past_pay["labor_origin"] == "unknown")),
         }
     )
     roster = roster.sort_values("person_id", ignore_index=True)

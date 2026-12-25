@@ -596,6 +596,8 @@ def test_a_wrong_start_is_refused():
     ask("WRONG_YEAR", past=past.assign(year=past["year"] + 1))
     ask("BAD_AMOUNT", past=past.assign(labor=past["labor"].where(paid, -1.0)))
     ask("BAD_AMOUNT", past=past.assign(labor=np.inf))
+    # Pay that nobody knows isn't a known 0.
+    ask("BAD_AMOUNT", past=past.assign(labor_origin="unknown"))
     for gone in (2022, 2024):
         index = {y: v for y, v in INDEX.items() if y != gone}
         ask("WAGE_INDEX_MISSING", index=index)
@@ -747,6 +749,10 @@ def test_an_award_of_an_unknown_year_is_refused():
         roster["di_award_year"] = roster["di_award_year"].fillna(2020)
         stopped = pay_after_award(roster, NO_PAY_AFTER_THE_AWARD)
         assert stopped.people["person_id"].tolist() == [ADA]
+    # Outside the law there's no pay to stop, so nobody asks.
+    roster = inside(2026)
+    roster["di_entitled"] = roster["person_id"] != ADA
+    assert pay_after_award(roster, NO_PAY_AFTER_THE_AWARD).people.empty
     # One that ended before this year stops nobody's pay.
     roster = inside(2026, di_recovery_year=2025)
     assert pay_after_award(roster, NO_PAY_AFTER_THE_AWARD).people.empty
