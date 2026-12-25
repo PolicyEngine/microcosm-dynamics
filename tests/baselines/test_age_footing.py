@@ -165,6 +165,26 @@ def test_a_chance_of_another_kind_refuses(bad):
             take(q)
 
 
+@pytest.mark.parametrize(
+    "bad", [True, np.True_, "0.2", Decimal("0.2"), np.timedelta64(0, "ns")]
+)
+@pytest.mark.parametrize("kind", [list, tuple])
+def test_a_chance_of_another_kind_refuses_in_a_list_too(kind, bad):
+    """NumPy would make 1.0 of the yes, because the rest are floats."""
+    q = [0.2] * (MAX_AGE + 1)
+    q[41] = bad
+    for take in (last_birthday_chance, pad_to_max_age):
+        with pytest.raises(ValueError, match="integers or floats"):
+            take(kind(q))
+
+
+def test_a_list_of_chances_counts_like_an_array():
+    q = [0, *[0.2] * (MAX_AGE - 1), np.float64(1)]
+    assert np.array_equal(
+        last_birthday_chance(q), last_birthday_chance(np.array(q))
+    )
+
+
 def test_a_study_rate_behind_a_mask_refuses():
     exact, study = np.full(MAX_AGE + 1, 0.25), np.full(MAX_AGE + 1, 0.3)
     masked = np.ma.array(study, mask=np.arange(MAX_AGE + 1) == 105)
@@ -181,7 +201,15 @@ def test_a_study_rate_behind_a_mask_refuses():
         Decimal("64.999999999999999"),
         False,
         pd.Timedelta(64),
+        np.timedelta64(64, "ns"),
+        np.datetime64("2030"),
         64.0001,
+        120.5,
+        np.float64(120.5),
+        np.inf,
+        True,
+        np.True_,
+        64 + 0j,
     ],
 )
 def test_an_age_of_another_kind_gets_no_chance(age):

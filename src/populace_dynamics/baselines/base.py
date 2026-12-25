@@ -116,17 +116,25 @@ def _plain(values: object) -> np.ndarray:
     """
     if np.ma.getmaskarray(values).any():
         raise ValueError("a chance is masked")
+    refusal = "chances must be integers or floats"
+    # NumPy turns a yes into 1.0 when a list holds other numbers too.
+    if isinstance(values, (list, tuple)) and None in map(_number, values):
+        raise ValueError(refusal)
     given = np.asarray(values)
     if given.dtype.kind not in "iuf" or given.dtype.itemsize > 8:
-        raise ValueError("chances must be integers or floats")
+        raise ValueError(refusal)
     return np.array(given, dtype=np.float64)
 
 
-def _is_number(value: object) -> bool:
-    """Whether ``value`` is an integer or a float, and not a yes or no."""
-    return isinstance(
-        value, (int, float, np.integer, np.floating)
-    ) and not isinstance(value, bool)
+def _number(value: object) -> int | float | None:
+    """``value`` as Python's own integer or float, ``None`` for the rest.
+
+    NumPy counts a length of time as an integer, and Python counts a yes
+    as one, so this goes by what a value is and not by what it stands for.
+    """
+    if isinstance(value, np.generic) and value.dtype.kind in "iuf":
+        value = value.item()
+    return value if type(value) in (int, float) else None
 
 
 def _whole_ages(ages: pd.Series) -> np.ndarray:
@@ -137,9 +145,13 @@ def _whole_ages(ages: pd.Series) -> np.ndarray:
     """
     refusal = "mortality ages must be whole numbers, and none missing"
     if ages.dtype.kind == "O":
-        if not all(map(_is_number, ages)):
+        numbers = [_number(age) for age in ages]
+        # Whole before the cap: 120.5 and infinity would turn into 120.
+        if not all(age is not None and age % 1 == 0 for age in numbers):
             raise ValueError(refusal)
-        given = np.array([min(age, MAX_AGE) for age in ages], dtype=np.float64)
+        given = np.array(
+            [min(age, MAX_AGE) for age in numbers], dtype=np.float64
+        )
     elif ages.dtype.kind in "iuf":
         given = ages.to_numpy(dtype=np.float64, na_value=np.nan)
     else:
