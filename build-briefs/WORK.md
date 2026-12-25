@@ -50,3 +50,19 @@ Two helpers may work on branches that stand on each other. The one above merges 
 **Q. Pull requests 765 and 724:** the retirement earnings test from year to year, and the benefit comparison under any baseline. The outside review asked for changes in both. One helper, 724's first point first. Pages: `REPAIR.md`, `answers/765-724-review.md`.
 
 **R. Pull requests 768 and 703:** five refusals of input, and the projection that meets targets for births and departures. The outside review asked for changes in both. One helper. Pages: `REPAIR.md`, `answers/768-703-review.md`.
+
+**The joined yearly run, second part.** Nine new modules and one page of tables. Each builder reads `README.md`, `joined-CHECK.md` and its own page, and builds on made-up people only. All choices in the pages are settled. A piece starts when what it waits for is pushed; until then take the next one. When a builder ends, a second helper who hasn't seen the work checks it with `joined-CHECK.md`.
+
+**S. All new tables:** `joined-tables.md`. Waits for piece C's repair of 774.
+
+**T. A month for every event, and the book of a run's lives:** `joined-lives-book.md`. Waits for S. This one goes before U to Y, because the first run hangs on it.
+
+**U. The law of a run:** `joined-run-law.md`. Waits for piece C's repair of 773, and stands on 695 and 706.
+
+**V. A person's first amounts:** `joined-first-amounts.md`. Waits for S, and stands on 696.
+
+**W. A quick answer on whether somebody is insured:** `joined-quick-insured.md`. Waits for S, and stands on 695 and 696.
+
+**X. The price of a family group for a year:** `joined-price-group.md`. Waits for T and piece B's repair of 740.
+
+**Y. What's paid, and from which fund:** `joined-payments.md`. Can start when X has pushed its class `GroupYear`, and stands on 705.
