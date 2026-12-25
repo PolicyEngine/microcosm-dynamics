@@ -1458,14 +1458,24 @@ def _removal_year(
     return None
 
 
+def _supplied_birth_year(
+    birth_years: Mapping[int, int], person_key: int
+) -> int | None:
+    """The caller's birth year as an integer, or nothing if it isn't one."""
+    try:
+        return _integer(birth_years.get(person_key), "a birth year")
+    except TypeError:
+        return None
+
+
 def _known_birth_year(
     person_id: str,
     demographic: PersonDemographics,
     birth_years: Mapping[int, int],
 ) -> int:
     """Take the caller's birth year if the recorded age allows it."""
-    born = birth_years.get(demographic.dynamics_person_key)
-    if type(born) is not int:
+    born = _supplied_birth_year(birth_years, demographic.dynamics_person_key)
+    if born is None:
         raise BenefitBridgeRefusal(
             person_id,
             [
@@ -1720,11 +1730,10 @@ def run_cohort(
     for person in history.histories:
         key = person.roster_keys[0]
         demographic = demographics.get(key)
-        born = birth_years.get(key)
         common = {
             "dynamics_person_key": key,
             "source_identity": _source_identity(history, key),
-            "birth_year": born if type(born) is int else None,
+            "birth_year": _supplied_birth_year(birth_years, key),
             "sex": None if demographic is None else demographic.sex,
         }
         try:

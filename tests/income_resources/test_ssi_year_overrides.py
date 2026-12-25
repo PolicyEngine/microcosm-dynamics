@@ -1,6 +1,8 @@
 """SSI amounts keep the year that they are for. Every case is invented."""
 
+import copy
 import json
+import pickle
 from dataclasses import replace
 from pathlib import Path
 
@@ -88,6 +90,14 @@ def test_the_mapping_holds_the_seven_values_and_cannot_change():
     copied = YearOverrides(2028, source)
     source[INDIVIDUAL] = 2
     assert copied[INDIVIDUAL] == 1
+
+
+def test_a_case_with_its_years_amounts_can_be_copied():
+    overrides = year_overrides(amounts(2028, 1_043, 1_564))
+    case = replace(invented_case(), parameter_overrides=overrides)
+    for same in (copy.deepcopy(case), pickle.loads(pickle.dumps(case))):
+        assert same.parameter_overrides.year == 2028
+        assert same.parameter_overrides == overrides
 
 
 @pytest.mark.parametrize("year", ["2028", 2028.0, True, 28, None])

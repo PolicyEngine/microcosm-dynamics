@@ -1164,6 +1164,21 @@ def test_an_unclear_birth_year_is_an_unknown_one(invented_cohort, born):
         _prepare(invented_cohort, 20, birth_years={20: born})
 
 
+def test_a_birth_year_from_an_array_is_a_known_one(
+    invented_cohort, fake_binding
+):
+    """Whoever builds the mapping from arrays has NumPy's integers in it."""
+    known = _derived_years(bridge.cohort_demographics(invented_cohort))
+    arrays = {key: np.int64(born) for key, born in known.items()}
+    first, second = (
+        _run_with_birth_years(invented_cohort, fake_binding, years)
+        for years in (known, arrays)
+    )
+    assert first[20].birth_year == known[20]
+    assert first == second
+    assert type(second[20].birth_year) is int
+
+
 def test_a_missing_birth_year_refuses_that_person_only(
     invented_cohort, fake_binding
 ):

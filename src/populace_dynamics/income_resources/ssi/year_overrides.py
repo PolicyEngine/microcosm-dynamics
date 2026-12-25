@@ -12,7 +12,6 @@ import json
 from collections.abc import Iterator, Mapping
 from functools import lru_cache
 from pathlib import Path
-from types import MappingProxyType
 
 from .parameters import ParameterError, ProjectedParameters, ssi0_overrides
 
@@ -30,7 +29,7 @@ class YearOverrides(Mapping[str, int | float]):
                 "INVALID_YEAR", "Supply a four-digit integer year"
             )
         self._year = year
-        self._values = MappingProxyType(dict(values))
+        self._values = dict(values)
 
     @property
     def year(self) -> int:
