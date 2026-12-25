@@ -307,6 +307,9 @@ def test_the_order_and_labels_of_rows_do_not_matter():
 def test_every_group_can_be_left_out_but_the_ones_that_others_need():
     core = village()[list(ROSTER["core"])]
     check(core, groups=("core",))
+    check(core, groups=iter(["core"]))
+    unpaid = village().assign(earnings=-1.0)
+    refused("EARNINGS_NEGATIVE", check, unpaid, groups=iter(STAGE_1))
     refused("WRONG_COLUMNS", check, core)
     refused("UNKNOWN_GROUP", check, core, groups=("core", "health"))
     refused("GROUP_MISSING", check, core, groups=("marriage",))
@@ -364,6 +367,17 @@ def test_a_plan_for_december_and_one_for_january():
         check(changed(roster, 4, claimed=claimed))
         wrong = changed(roster, 4, claimed=not claimed)
         refused("CLAIMED_DISAGREES", check, wrong)
+
+
+def test_the_oldest_and_the_latest_plan():
+    # Born in December 1904, and a plan for the month in which 4 is 120.
+    check(changed(village(), 8, birth_year=1904, age=120))
+    refused(
+        "WRONG_AGE", check, changed(village(), 8, birth_year=1903, age=121)
+    )
+    check(changed(village(), 4, claim_age_months=1440, claim_year=2080))
+    late = changed(village(), 4, claim_age_months=1441, claim_year=2080)
+    refused("CLAIMED_DISAGREES", check, late)
 
 
 def test_a_link_in_one_direction_only():
@@ -430,6 +444,13 @@ WIDOWED_3 = {"marital_status": "widowed", "no_link_reason": None}
             [BIRTH, DEATH],
         ),
         ("WIDOWED_WITHOUT_A_DEATH", 3, WIDOWED_3, [BIRTH, DEATH]),
+        # Widowed before, and once more this year.
+        (
+            "WIDOWED_WITHOUT_A_DEATH",
+            4,
+            {"widowhood_year": 2025},
+            [BIRTH, DEATH],
+        ),
         (
             "DEATH_WITHOUT_A_WIDOW",
             3,
