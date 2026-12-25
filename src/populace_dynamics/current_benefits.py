@@ -229,8 +229,9 @@ class CurrentCalculator(_Calculator):
         """The birth year for the law: 1 January belongs to the year before."""
         birth = int(self.statics.at[person_id, "birth_year"])
         state = self.lookups.last.loc[person_id]
-        first = (state.get("birth_month"), state.get("birth_day"))
-        return birth - (first == (1, 1))
+        month, day = state.get("birth_month"), state.get("birth_day")
+        on_first = _year(month) == 1 and _year(day) == 1
+        return birth - on_first
 
     def _claim_month(
         self, person_id: int, state: Any, claim_year: int

@@ -341,6 +341,10 @@ def test_births_on_1_january_belong_to_the_year_before():
     her = person(1, 1960, claim_year=2026, months=802, at_fra=True, state=day)
     rows, _ = benefits([her], {1: pay(1, 1960, 2_000)}, 2030)
     assert monthly(rows, 1) == 2_000
+    # Without a month and day the birth year stands.
+    her.update(months=804, state={"birth_month": pd.NA, "birth_day": pd.NA})
+    rows, _ = benefits([her], {1: pay(1, 1960, 2_000)}, 2030)
+    assert monthly(rows, 1) == 2_000
 
 
 def test_credits_of_the_filing_year_are_counted_at_once_and_named():
