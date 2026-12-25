@@ -392,6 +392,12 @@ def test_who_is_disabled_on_another_record_is_no_disabled_worker():
     assert table["reports_disability"].tolist() == [True] * 4 + [False]
 
 
+def test_a_disabled_child_by_two_reasons_is_paid_once():
+    table, _ = start(reader_rows({"disability": 800.0, "why": (6, 5)}))
+    assert table["monthly_survivors"].tolist() == [800]
+    assert table["monthly_dependents"].tolist() == [0]
+
+
 def test_the_stocks_claims_are_carried():
     persons = reader_rows(
         {"age": 67, "retirement": 2000.0},
