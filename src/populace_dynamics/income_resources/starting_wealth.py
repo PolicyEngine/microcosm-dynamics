@@ -12,6 +12,10 @@ and net worth null, an unknown plan or balance is counted in
 ``accounts_unknown``, and a family that only one table holds stays, with
 states that say so. ``StartingState.counts`` counts every state.
 
+Each adult has five places. The last one stands for all earlier plans
+after the second. ``accounts_unknown`` counts places, so it can be lower
+than the number of plans that nobody described.
+
 The rules for a plan, in order:
 
 1. Without a plan type, the opening question says whether there's a plan.

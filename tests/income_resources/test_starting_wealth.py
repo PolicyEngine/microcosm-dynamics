@@ -368,6 +368,24 @@ def test_from_2015_code_zero_everywhere_means_no_wife(wave):
     assert plan(state, "wife", "job")[0] == "no_such_adult"
 
 
+@pytest.mark.parametrize("wave", WAVES[1:])
+@pytest.mark.parametrize("number", [1, 5, 8, 9])
+def test_a_wife_is_there_if_her_only_answer_is_on_pension_income(wave, number):
+    concept = "wife_retirement_pensions_receipt"
+    codes = {
+        key: 0 for key in pension_concepts() if key.startswith("wife_")
+    } | {concept: number}
+    state = one(wave, **codes)
+    word = {1: "yes", 5: "no"}.get(number, "unknown")
+    assert person(state, "wife") == ("yes", word)
+    # Her plans have their own states, not those of somebody absent.
+    unasked = "not_asked_or_unknown" if wave <= 2017 else "not_asked"
+    assert plan(state, "wife", "job") == (unasked, pd.NA, unasked)
+    assert plan(state, "wife", "previous_1") == (
+        *("not_asked", pd.NA, "not_asked"),
+    )
+
+
 # --- each rule ---------------------------------------------------------------
 
 
@@ -509,6 +527,48 @@ def test_each_answer_gives_its_state(adult, named, slot, expected):
     if expected[0] is not None:
         assert account == expected[0]
     assert pension == expected[1]
+
+
+@pytest.mark.parametrize("plan_number", [1, 2])
+@pytest.mark.parametrize("adult", ["head", "wife"])
+@pytest.mark.parametrize("wave", [2013, 2021, 2023])
+def test_each_of_the_six_answers_on_status_is_read(wave, adult, plan_number):
+    """The deciding answer stands in each place in turn, among others."""
+    expected, receiving, ended, other = 1, 2, 3, 7
+    cases = [
+        (place, filler, answer, state)
+        for place in range(1, 7)
+        for filler, answer, state in (
+            (expected, receiving, "receiving"),
+            (other, receiving, "receiving"),
+            (ended, expected, "expected"),
+            (other, expected, "expected"),
+            (ended, other, "unknown"),
+            # One answer is enough not to be silent.
+            (0, ended, "ended"),
+        )
+    ]
+    # The codebook has codes for no answer in the first place only.
+    cases += [(1, ended, number, "unknown") for number in (8, 9)]
+    families = {
+        interview: {
+            f"{adult}_{plan_number}_type": 1,
+            **{
+                f"{adult}_{plan_number}_status_{number}": (
+                    answer if number == place else filler
+                )
+                for number in range(1, 7)
+            },
+        }
+        for interview, (place, filler, answer, _) in enumerate(cases, 1)
+    }
+    state = starting_state(
+        wealth_frame(wave, dict.fromkeys(families, {})),
+        items_frame(wave, families),
+    )
+    for interview, case in enumerate(cases, 1):
+        slot = f"previous_{plan_number}"
+        assert plan(state, adult, slot, interview)[2] == case[-1], case
 
 
 @pytest.mark.parametrize(
@@ -718,6 +778,16 @@ def test_2023_counts_up_to_seven_former_plans(plans):
     state = one(2023, head_previous_coverage=1, head_previous_plans=plans)
     account, _, pension = plan(state, "head", "previous_more")
     assert (account, pension) == ("balance_not_asked", "unknown")
+
+
+@pytest.mark.parametrize(
+    "plans, unknown", [(1, 1), (2, 2), (3, 3), (4, 3), (5, 3)]
+)
+def test_all_earlier_plans_after_the_second_share_a_place(plans, unknown):
+    """Nobody described any of the former plans, only how many there are."""
+    state = one(head_previous_coverage=1, head_previous_plans=plans)
+    assert household(state)["accounts_unknown"] == unknown
+    assert (state.plans["adult"] == "head").sum() == 5
 
 
 # --- refusals ----------------------------------------------------------------
