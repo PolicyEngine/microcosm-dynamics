@@ -360,6 +360,27 @@
         "capture": "lii_26_1402.html",
         "location": "1986 amendment note adding (g)(5); 1989 amendment note",
         "sha256": "35aa585a511a9ef6c51dcbacdeb91fd58fff59d8ada34cc165f1aae1140f85af"
+      },
+      {
+        "capture": "govinfo_statute100_pl99_514_sections_1881_1882ab.txt",
+        "sha256": "342ce217d11e00e66c3543f731a7564399f9e7704d2d8b48a4f8ba71c850c8e7",
+        "authority": "Public Law 99-514, 100 Stat. 2914-2915",
+        "location": "section 1882(a), adding 1402(g)(5)",
+        "quote": "This subsection shall not apply with respect to services"
+      },
+      {
+        "capture": "govinfo_statute100_pl99_514_sections_1881_1882ab.txt",
+        "sha256": "342ce217d11e00e66c3543f731a7564399f9e7704d2d8b48a4f8ba71c850c8e7",
+        "authority": "Public Law 99-514, 100 Stat. 2914-2915",
+        "location": "section 1882(b)(3), effective date of subsection (b) alone",
+        "quote": "The amendments made by this subsection shall apply to remuneration paid or derived in taxable years beginning after December 31,1985."
+      },
+      {
+        "capture": "govinfo_statute100_pl99_514_sections_1881_1882ab.txt",
+        "sha256": "342ce217d11e00e66c3543f731a7564399f9e7704d2d8b48a4f8ba71c850c8e7",
+        "authority": "Public Law 99-514, 100 Stat. 2914-2915",
+        "location": "section 1881, effective date of that subtitle alone",
+        "quote": "Except as otherwise provided in this subtitle, any amendment made by this subtitle shall take effect"
       }
     ],
     "consequence": "covered",
@@ -431,7 +452,7 @@
         }
       ],
       "effective_basis": "taxable_year_start",
-      "effective_basis_description": "Pub. L. 99-514 section 1882(a) added 1402(g)(5); the 26 U.S.C. 1402 notes date only section 1882(b), whose amendments \"shall apply to remuneration paid or derived in taxable years beginning after December 31, 1985\", and no capture gives section 1882(a)'s own effective date.",
+      "effective_basis_description": "Pub. L. 99-514 section 1882(a) added 1402(g)(5) without a date. Section 1882(b)(3) dates only subsection (b), whose amendments \"shall apply to remuneration paid or derived in taxable years beginning after December 31, 1985\" (26 U.S.C. 1402 notes).",
       "unread_trigger_facts": {
         "taxable_year_start": "The taxable-year axis lookup_date reads (effective_basis taxable_year_start)."
       },
@@ -469,16 +490,16 @@
           "church_employee_service": "church employee income: remuneration for service described in 410(a)(8)(B), in the employ of an electing church or qualified church-controlled organization"
         },
         "consequence": "open",
-        "description": "Church employee income arises only from 1984, when 410(a)(8)(B) elections began, so the case reaches 1984-85. Pub. L. 99-514 section 1882(a) later added 1402(g)(5), which keeps a 1402(g) exemption from reaching church employee income; no capture dates subsection (a), which is the question that makes se_religious_sect_1986_1989 open (review r6 M-11: this row had decided it). Ranked above effective_1402g_exemption, whose condition this worker also meets.",
-        "open_reason": "SECT_CHURCH_EMPLOYEE_INCOME_1984_1985_UNSETTLED: the captured notes date Pub. L. 99-514 section 1882(b) but not subsection (a), which added 1402(g)(5); whether the exemption reached a sect member's church employee income in 1984-85 is therefore not settled, so the case refuses.",
+        "description": "Church employee income arises only from 1984, when elections under 410(a)(8)(B) began, so the case reaches 1984 and 1985. Pub. L. 99-514 section 1882(a) later added 1402(g)(5), which keeps a 1402(g) exemption from reaching church employee income. Ranked above effective_1402g_exemption, whose condition this worker also meets.",
+        "open_reason": "SECT_CHURCH_EMPLOYEE_INCOME_1984_1985_UNSETTLED: Section 1882(a) has no date of its own: section 1881 speaks of its own subtitle and section 1882(b)(3) of subsection (b). So it binds from its enactment, 22 October 1986. Its heading calls it a clarification. The act doesn't say whether the exemption reached a sect member's church employee income before that day, so the case refuses.",
         "open_alternatives": [
           {
-            "name": "exemption_reaches_all_chapter_2_income",
-            "description": "Before 1402(g)(5) took effect the exemption reached all chapter 2 income, church employee income included: noncovered. Source: 1402(g)(1) grants \"an exemption from the tax imposed by this chapter\" (lii_26_1402.html); the reading takes 1402(g)(5), which Pub. L. 99-514 section 1882(a) added (the 1986 amendment note), to reach no year before it took effect (review r7 low 8)."
+            "name": "exemption_reached_church_income_until_enactment",
+            "description": "1402(g)(5) binds only from 22 October 1986. Until then 1402(g) exempted all self-employment income from chapter 2, church employee income included: noncovered."
           },
           {
-            "name": "section_1882a_reaches_1984",
-            "description": "1402(g)(5)'s limit applies to 1984-85 church employee income: the exemption does not reach it, and the residual applies (covered). Source: 1402(g)(5) as Pub. L. 99-514 section 1882(a) added it (the 1986 amendment note in lii_26_1402.html); the 1988 note redesignates it (3), and the 1989 note records that Pub. L. 101-239 substituted \"shall apply\" for \"shall not apply\" in its text, which now reads \"This subsection shall apply with respect to services which are described in subparagraph (B) of section 3121(b)(8)\". The reading takes that limit back to 1984, which no captured note dates (review r7 low 8)."
+            "name": "limit_was_always_there",
+            "description": "The heading of section 1882(a), \"Clarification of exception for members of certain religious faiths\", says that the limit was there from the start of church employee income in 1984: the exemption does not reach it, and the residual applies (covered)."
           }
         ]
       },
@@ -505,26 +526,43 @@
         "capture": "lii_26_1402.html",
         "location": "1986, 1988, 1989 amendment notes",
         "sha256": "35aa585a511a9ef6c51dcbacdeb91fd58fff59d8ada34cc165f1aae1140f85af"
+      },
+      {
+        "capture": "govinfo_statute100_pl99_514_sections_1881_1882ab.txt",
+        "sha256": "342ce217d11e00e66c3543f731a7564399f9e7704d2d8b48a4f8ba71c850c8e7",
+        "authority": "Public Law 99-514, 100 Stat. 2914-2915",
+        "location": "section 1882(a), adding 1402(g)(5)",
+        "quote": "This subsection shall not apply with respect to services"
+      },
+      {
+        "capture": "govinfo_statute100_pl99_514_sections_1881_1882ab.txt",
+        "sha256": "342ce217d11e00e66c3543f731a7564399f9e7704d2d8b48a4f8ba71c850c8e7",
+        "authority": "Public Law 99-514, 100 Stat. 2914-2915",
+        "location": "section 1882(b)(3), effective date of subsection (b) alone",
+        "quote": "The amendments made by this subsection shall apply to remuneration paid or derived in taxable years beginning after December 31,1985."
+      },
+      {
+        "capture": "govinfo_statute100_pl99_514_sections_1881_1882ab.txt",
+        "sha256": "342ce217d11e00e66c3543f731a7564399f9e7704d2d8b48a4f8ba71c850c8e7",
+        "authority": "Public Law 99-514, 100 Stat. 2914-2915",
+        "location": "section 1881, effective date of that subtitle alone",
+        "quote": "Except as otherwise provided in this subtitle, any amendment made by this subtitle shall take effect"
+      },
+      {
+        "authority": "42 USC 411, pinned LII republication",
+        "capture": "lii_42_411.html",
+        "location": "411(c)(6)",
+        "sha256": "2c46b53b2037a825ef51fb20d189049d852165eecc0d116e6d1fd852c8803984"
       }
     ],
-    "consequence": null,
-    "description": "TRA 1986 added express disapplication of religious-sect exemption to church employee income; exact 1986 effective boundary remains open.",
+    "consequence": "covered",
+    "description": "From 22 October 1986 a 1402(g) exemption did not reach a church employee's income (1402(g)(5), Pub. L. 99-514 section 1882(a)), and for taxable years after 1989 it does again (Pub. L. 101-239 section 10204(a)). In every year it reaches the member's own business.",
     "effective_end": "1989-12-31",
     "effective_start": "1986-01-01",
     "family": "self_employment_church_sect_exemption",
     "identification_class": "awaiting_ce2",
-    "open_reason": "CHURCH_SECT_1986_EFFECTIVE_BOUNDARY_UNVERIFIED: the captured notes identify section 1882(a) restriction and separately date subsection (b). The operative taxable-year start for subsection (a) is not established by these captures.",
+    "open_reason": null,
     "parameters": {
-      "named_options": [
-        {
-          "explanation": "SSA Handbook 1136 describes restriction as of 1986; the capture was not available in this subtask.",
-          "name": "1986_taxable_year"
-        },
-        {
-          "explanation": "Section 1882(a) must be read with the title effective date; 1882(b)(3) by its terms covers only subsection (b).",
-          "name": "1986_statutory_effective_boundary_unverified"
-        }
-      ],
       "code_edition_evidence": [
         {
           "title": 26,
@@ -585,11 +623,32 @@
         }
       ],
       "effective_basis": "taxable_year_start",
-      "effective_basis_description": "Pub. L. 99-514 section 1882(a) added 1402(g)(5); the 26 U.S.C. 1402 notes date only section 1882(b), whose amendments \"shall apply to remuneration paid or derived in taxable years beginning after December 31, 1985\", and no capture gives section 1882(a)'s own effective date.",
+      "effective_basis_description": "Pub. L. 99-514 section 1882(a) added 1402(g)(5) without a date. Section 1882(b)(3) dates only subsection (b), whose amendments \"shall apply to remuneration paid or derived in taxable years beginning after December 31, 1985\" (26 U.S.C. 1402 notes).",
       "unread_trigger_facts": {
-        "church_employee_service": "Row open; this is the fact 1402(g)(5) turns on once its effective date is settled.",
-        "clergy_or_religious_exemption": "Row open (CHURCH_SECT_1986_EFFECTIVE_BOUNDARY_UNVERIFIED); it has no cases.",
-        "taxable_year_start": "The taxable-year axis lookup_date reads."
+        "taxable_year_start": "The taxable-year axis lookup_date reads (effective_basis taxable_year_start)."
+      },
+      "general1402g_exemption": "Applies when approved and effective",
+      "church_income_limit": "1402(g)(5): \"This subsection shall not apply with respect to services\" described in 3121(b)(8)(B), from 22 October 1986 to taxable years beginning before 1990.",
+      "condition_cases": {
+        "general1402g_exemption": {
+          "cases": {
+            "effective_1402g_exemption": [
+              "clergy_or_religious_exemption"
+            ]
+          }
+        },
+        "church_income_limit": {
+          "cases": {
+            "sect_member_church_employee_income_from_1986_10_22": [
+              "church_employee_service",
+              "services_performed_date"
+            ],
+            "sect_member_church_employee_income_before_1986_10_22": [
+              "church_employee_service",
+              "services_performed_date"
+            ]
+          }
+        }
       }
     },
     "rare_exclusion": {
@@ -604,23 +663,58 @@
     "trigger_facts": [
       "clergy_or_religious_exemption",
       "church_employee_service",
+      "services_performed_date",
       "taxable_year_start"
     ],
     "worked_examples": [],
-    "cases": [],
-    "open_alternatives": [
+    "cases": [
       {
-        "description": "SSA Handbook 1136 describes restriction as of 1986; the capture was not available in this subtask.",
-        "name": "1986_taxable_year"
+        "case_id": "sect_member_church_employee_income_before_1986_10_22",
+        "precedence": 1,
+        "when": {
+          "clergy_or_religious_exemption": "approved section 1402(g) religious-sect exemption, effective for the period",
+          "church_employee_service": "church employee income: remuneration for service described in 410(a)(8)(B), in the employ of an electing church or qualified church-controlled organization",
+          "services_performed_date": "before 1986-10-22"
+        },
+        "consequence": "open",
+        "description": "The same question as in 1984 and 1985, for work before the enactment of 1402(g)(5).",
+        "open_reason": "SECT_CHURCH_EMPLOYEE_INCOME_1986_UNSETTLED: Section 1882(a) has no date of its own: section 1881 speaks of its own subtitle and section 1882(b)(3) of subsection (b). So it binds from its enactment, 22 October 1986. Its heading calls it a clarification. The act doesn't say whether the exemption reached a sect member's church employee income before that day, so the case refuses.",
+        "open_alternatives": [
+          {
+            "name": "exemption_reached_church_income_until_enactment",
+            "description": "1402(g)(5) binds only from 22 October 1986. Until then 1402(g) exempted all self-employment income from chapter 2, church employee income included: noncovered."
+          },
+          {
+            "name": "limit_was_always_there",
+            "description": "The heading of section 1882(a), \"Clarification of exception for members of certain religious faiths\", says that the limit was there from the start of church employee income in 1984: the exemption does not reach it, and the residual applies (covered)."
+          }
+        ]
       },
       {
-        "description": "Section 1882(a) must be read with the title effective date; 1882(b)(3) by its terms covers only subsection (b).",
-        "name": "1986_statutory_effective_boundary_unverified"
+        "case_id": "sect_member_church_employee_income_from_1986_10_22",
+        "precedence": 2,
+        "when": {
+          "clergy_or_religious_exemption": "approved section 1402(g) religious-sect exemption, effective for the period",
+          "church_employee_service": "church employee income: remuneration for service described in 410(a)(8)(B), in the employ of an electing church or qualified church-controlled organization",
+          "services_performed_date": "on or after 1986-10-22"
+        },
+        "consequence": "covered",
+        "description": "1402(g)(5): the subsection \"shall not apply with respect to services\" described in 3121(b)(8)(B), so the exemption is not effective for them, and 411(c)(6), which leaves out work only while an exemption is effective, does not reach them. 1402(c)(6) uses the same words as 411(c)(6), and read otherwise they would leave (g)(5) nothing to do. 42 U.S.C. 402(v) still withholds every benefit on the member's pay."
+      },
+      {
+        "case_id": "effective_1402g_exemption",
+        "precedence": 3,
+        "when": {
+          "clergy_or_religious_exemption": "approved section 1402(g) religious-sect exemption, effective for the period"
+        },
+        "consequence": "noncovered",
+        "description": "411(c)(6): the member's own business, and any other work that is not church employee income."
       }
     ],
+    "open_alternatives": [],
     "residual_default": {
-      "consequence": null,
-      "description": "No residual legal consequence is selected while this question remains open."
+      "consequence": "covered",
+      "description": "No effective 1402(g) exemption, so 411(c)(6) does not exclude the income; apply the other families."
     }
   },
   {
@@ -2886,7 +2980,7 @@
         "capture": "lii_26_3121.html",
         "sha256": "f18d8a59469a924b01e3c5d845b12455a0f33512981f828f9dd4d67d0b6f0304",
         "authority": "26 U.S.C. 3121 (LII capture 2026-10-24, text and notes)",
-        "location": "Pub. L. 94-455 section 1207(f)(4)(A) effective-date note",
+        "location": "Pub. L. 94-455 section 1207(f)(4)(A) effective-date note, as amended by Pub. L. 95-600 section 701(z)",
         "quote": "shall apply to taxable years ending after December 31, 1954"
       }
     ],
@@ -2904,7 +2998,7 @@
         "410(a)(11), (12), (15) domestic US citizen service, with the later 410(r) exception",
         "Ministerial/religious 411(c)(4) service",
         "State/local sole-fee uncovered position",
-        "Small-boat fishing under 410(a)(20), for taxable years ending after December 31, 1954 (Pub. L. 94-455 section 1207(f)(4)(A))",
+        "Small-boat fishing under 410(a)(20), for taxable years ending after December 31, 1954 (Pub. L. 94-455 section 1207(f)(4)(A), as amended by Pub. L. 95-600 section 701(z))",
         "Electing church under 410(a)(8)(B) from 1984"
       ],
       "general_rule": "employee_service_excluded_under_411(c)(2)",
@@ -3002,18 +3096,6 @@
           ]
         }
       ],
-      "deferral_exceptions": {
-        "small_boat_fishing": [
-          {
-            "target": "fishing_crew_share_service",
-            "years": [
-              1968,
-              1988
-            ],
-            "reason": "The fishing family's 1968-1988 row is open (the applicability of Pub. L. 99-272 section 13303(c)(2), as corrected, is unverified), so the deferral refuses there."
-          }
-        ]
-      },
       "condition_cases": {
         "exceptions_requiring_other_family": {
           "cases": {
@@ -3173,7 +3255,7 @@
           "fishing_catch_share_arrangement": "410(a)(20) catch-share service on a small boat"
         },
         "consequence": "deferred",
-        "description": "411(c)(2)(F). Pub. L. 94-455 section 1207(f)(4)(A) applies the 411 amendment to taxable years ending after December 31, 1954, subject to subparagraph (B); the fishing family decides the arrangement.",
+        "description": "411(c)(2)(F). Pub. L. 94-455 section 1207(f)(4)(A), as amended by Pub. L. 95-600 section 701(z), applies the 411 amendment to taxable years ending after December 31, 1954, subject to subparagraph (B); the fishing family decides the arrangement.",
         "defers_to": [
           "fishing_crew_share_service"
         ]
