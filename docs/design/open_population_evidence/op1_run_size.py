@@ -214,7 +214,7 @@ def _measure(size: int, stream_mode: str) -> dict:
     )
 
     def build_schedule(allocator):
-        return build_entrant_schedule(
+        schedule = build_entrant_schedule(
             donor,
             {
                 year: cohort_rows / 1000
@@ -223,6 +223,15 @@ def _measure(size: int, stream_mode: str) -> dict:
             allocator=allocator,
             roster_columns=list(initial.columns),
         )
+        # The run compares first-year exits with the schedule's record.
+        schedule.provenance["timing_bridge"] = {
+            "production": False,
+            "entry_year_exit_by_donor": {
+                year: dict.fromkeys(donor["person_id"], EMIGRATION_PROBABILITY)
+                for year in schedule.frames
+            },
+        }
+        return schedule
 
     def unchanged(frame, context, rng):
         return frame
@@ -406,6 +415,8 @@ def _measure(size: int, stream_mode: str) -> dict:
             reserved_real_ids=initial["person_id"],
             emigration_hazard=emigration,
             rng_streams=rng_streams,
+            families="none",
+            invented_sources=True,
         )
         profile.disable()
     projection_cpu_seconds = time.process_time() - projection_cpu_started
