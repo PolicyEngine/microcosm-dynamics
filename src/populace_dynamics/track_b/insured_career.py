@@ -5,9 +5,14 @@ year since birth, or since 1937 if that's later. This module builds those from
 a career of yearly rows and asks the rule once for each test. A year whose
 quarters of coverage can't be told from the row goes to the rule as unknown,
 never as zero: the rule then answers if zero and four quarters there give the
-same answer, and refuses by name if they don't. So it also refuses some answers
-that are certain: a year with three sure quarters and a possible fourth goes in
-as unknown too.
+same answer, and refuses by name if they don't.
+
+A year with some sure quarters and a possible one goes in as unknown as well.
+If the rule then refuses, it's asked twice more, with the fewest and with the
+most quarters of all such years. Equal answers are certain. The outcome is
+then the one with the fewest quarters: its lists of quarters and its date last
+insured belong to them. A date holds only if both outcomes in ``asked_twice``
+give it.
 
 By 42 U.S.C. 413(a)(2), a quarter before 1978 needed "$50 or more in wages",
 which a year's total doesn't show. Self-employment income of $400, or pay at
@@ -40,6 +45,7 @@ from populace_dynamics.track_b._insured_status_qc import (
     QC_AMOUNTS,
     _annual_wage_limit,
 )
+from populace_dynamics.track_b.gross_benefits import InvalidFamilyInput
 from populace_dynamics.track_b.insured_status import (
     CoverageYear,
     EarningsProvenance,
@@ -182,16 +188,18 @@ class CareerCoverage:
     ``years`` holds every year that the rule wants. ``origins`` gives each of
     them its row's origin, UNKNOWN where there is no row. ``unknown`` names
     why a year went to the rule as unknown. ``left_out`` lists the years of
-    rows before 1937 or after the last year.
+    rows before 1937 or after the last year. ``possible`` holds the fewest and
+    the most quarters of each year whose reason is ``coverage_unresolved``.
     """
 
     years: Mapping[int, CoverageYear]
     origins: Mapping[int, YearOrigin]
     unknown: Mapping[int, str]
     left_out: tuple[int, ...]
+    possible: Mapping[int, tuple[int, int]]
 
     def __post_init__(self) -> None:
-        for name in ("years", "origins", "unknown"):
+        for name in ("years", "origins", "unknown", "possible"):
             object.__setattr__(
                 self, name, MappingProxyType(dict(getattr(self, name)))
             )
@@ -200,15 +208,23 @@ class CareerCoverage:
 
 @dataclass(frozen=True)
 class CareerInsuredStatus:
-    """One person-month: the coverage, and each test's answer or refusal."""
+    """One person-month: the coverage, and each test's answer or refusal.
+
+    ``asked_twice`` holds the outcomes with the fewest and with the most
+    possible quarters, for each test that only these two answer. The first of
+    them is the test's outcome. Its date last insured and its lists of quarters
+    belong to the fewest quarters, and a date holds only if both give it.
+    """
 
     coverage: CareerCoverage
     outcomes: Mapping[InsuredTest, InsuredOutcome]
+    asked_twice: Mapping[InsuredTest, tuple[InsuredOutcome, InsuredOutcome]]
 
     def __post_init__(self) -> None:
-        object.__setattr__(
-            self, "outcomes", MappingProxyType(dict(self.outcomes))
-        )
+        for name in ("outcomes", "asked_twice"):
+            object.__setattr__(
+                self, name, MappingProxyType(dict(getattr(self, name)))
+            )
 
 
 def _checked_amounts(quarter_amounts: Mapping[int, int] | None) -> dict:
@@ -246,26 +262,32 @@ def _first_of_month(value: date, label: str) -> None:
         raise ValueError(f"{label} must be the first day of a month")
 
 
+def _declared(row: CareerYear) -> dict[str, Any]:
+    """The provenance under which a known row goes to the rule."""
+    if row.origin is YearOrigin.FILLED:
+        return {
+            "provenance": EarningsProvenance.CONVENTION_FILLED,
+            "convention_id": row.note,
+        }
+    return {"provenance": EarningsProvenance.OBSERVED}
+
+
 def _coverage_year(
     row: CareerYear,
     amounts: Mapping[int, int],
     *,
     whole_year: bool,
-) -> CoverageYear | str:
+) -> CoverageYear | str | tuple[int, int]:
     """A known row for the rule, or the reason why its quarters are unknown.
+
+    If only unresolved pay leaves them open, it's the fewest and the most.
 
     ``whole_year`` is false in the last year that the rule wants, and in a
     year of birth after March. Quarters there may lie outside the record. The
     last year stays unknown even if its last quarter has begun.
     """
     year, pay = row.year, row.pay
-    if row.origin is YearOrigin.FILLED:
-        declared = {
-            "provenance": EarningsProvenance.CONVENTION_FILLED,
-            "convention_id": row.note,
-        }
-    else:
-        declared = {"provenance": EarningsProvenance.OBSERVED}
+    declared = _declared(row)
     nothing = not pay and not row.unresolved_pay
 
     if year < _FIRST_AMOUNT_YEAR:
@@ -288,8 +310,9 @@ def _coverage_year(
         return "no_quarter_amount"
     else:
         count = min(4, pay // amounts[year])
-        if count != min(4, (pay + row.unresolved_pay) // amounts[year]):
-            return "coverage_unresolved"
+        most = min(4, (pay + row.unresolved_pay) // amounts[year])
+        if count != most:
+            return count, most
     if year > _LAST_PUBLISHED_YEAR:
         return CoverageYear(**declared, qc_count=count)
     return CoverageYear(
@@ -341,6 +364,7 @@ def coverage_years(
     years: dict[int, CoverageYear] = {}
     origins: dict[int, YearOrigin] = {}
     unknown: dict[int, str] = {}
+    possible: dict[int, tuple[int, int]] = {}
     for year in range(max(_FIRST_RULE_YEAR, birth.year), last + 1):
         row = rows.get(year)
         if row is None:
@@ -356,13 +380,20 @@ def coverage_years(
                 whole_year=year < last
                 and (year > birth.year or birth.month <= 3),
             )
+        if isinstance(declared, tuple):
+            possible[year] = declared
+            declared = "coverage_unresolved"
         if isinstance(declared, str):
             unknown[year] = declared
             declared = CoverageYear(EarningsProvenance.UNKNOWN)
         years[year] = declared
         origins[year] = YearOrigin.UNKNOWN if row is None else row.origin
     return CareerCoverage(
-        years, origins, unknown, tuple(sorted(set(rows) - set(years)))
+        years,
+        origins,
+        unknown,
+        tuple(sorted(set(rows) - set(years))),
+        possible,
     )
 
 
@@ -382,12 +413,14 @@ def career_insured_status(
     quarter_amounts: Mapping[int, int] | None = None,
     totalization_credits: tuple[str, ...] = (),
 ) -> CareerInsuredStatus:
-    """Ask the insured-status rule about a career, once for each test.
+    """Ask the insured-status rule about a career, test by test.
 
     Each outcome holds the rule's own answer or refusal, for
-    ``count_family_outcomes`` to count test by test. ``InsuredTest.ALL`` is
-    an error, because one refusal would hide the other answers. ``person``
-    goes to the rule unchanged.
+    ``count_family_outcomes`` to count test by test. A test that it refuses is
+    asked again with the fewest and with the most quarters of the years in
+    ``possible``. If both answer alike, that's the answer; otherwise the first
+    refusal stays. ``InsuredTest.ALL`` is an error, because one refusal would
+    hide the other answers. ``person`` goes to the rule unchanged.
     """
     tests = tuple(tests)
     if InsuredTest.ALL in tests:
@@ -395,6 +428,7 @@ def career_insured_status(
             "name each test: with ALL, one refusal hides the rest"
         )
     weight = _exact(weight, "weight")
+    career = tuple(career)
     coverage = coverage_years(
         person,
         career,
@@ -402,12 +436,14 @@ def career_insured_status(
         coverage_end_month=coverage_end_month,
         quarter_amounts=quarter_amounts,
     )
-    years = dict(coverage.years)
-    outcomes = {
-        test: evaluate_insured_status(
+
+    def ask(
+        test: InsuredTest, years: dict[int, CoverageYear]
+    ) -> InsuredOutcome:
+        return evaluate_insured_status(
             key,
             weight,
-            lambda test=test: insured_status(
+            lambda: insured_status(
                 person,
                 years,
                 month,
@@ -416,6 +452,35 @@ def career_insured_status(
                 totalization_credits=totalization_credits,
             ),
         )
-        for test in tests
-    }
-    return CareerInsuredStatus(coverage, outcomes)
+
+    first = dict(coverage.years)
+    rows = {row.year: row for row in career}
+    fewest, most = (
+        first
+        | {
+            year: CoverageYear(**_declared(rows[year]), qc_count=counts[end])
+            for year, counts in coverage.possible.items()
+        }
+        for end in (0, 1)
+    )
+    outcomes: dict[InsuredTest, InsuredOutcome] = {}
+    asked_twice: dict[InsuredTest, tuple[InsuredOutcome, InsuredOutcome]] = {}
+    for test in tests:
+        outcomes[test] = ask(test, first)
+        if outcomes[test].supported or not coverage.possible:
+            continue
+        try:
+            both = ask(test, fewest), ask(test, most)
+        except InvalidFamilyInput:
+            # The first question was valid, so it's these quarters that can't
+            # support a period of disability on record. That's no answer.
+            continue
+        if not all(outcome.supported for outcome in both):
+            continue
+        low, high = (
+            getattr(outcome.result, test.value).insured for outcome in both
+        )
+        if low is high:
+            outcomes[test] = both[0]
+            asked_twice[test] = both
+    return CareerInsuredStatus(coverage, outcomes, asked_twice)

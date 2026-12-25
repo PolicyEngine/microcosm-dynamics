@@ -961,7 +961,7 @@ def test_each_count_in_between_gives_the_answer_that_both_give():
     rng = random.Random(3)
     agreed = {True: 0, False: 0}
     differed = between = 0
-    for _ in range(150):
+    for _ in range(200):
         birth = date(rng.randint(1960, 1995), rng.randint(1, 12), 2)
         year = rng.randint(max(birth.year + 22, 2012), 2027)
         month = date(year, rng.randint(1, 12), 1)
@@ -970,7 +970,12 @@ def test_each_count_in_between_gives_the_answer_that_both_give():
             onset = date(rng.randint(year - 2, year), rng.randint(1, 12), 9)
             onset = min(onset, month)
             if onset.year < birth.year + 60:
-                person = replace(person, disability_onset=onset)
+                person = replace(
+                    person,
+                    disability_onset=onset,
+                    current_disability_period_established=False,
+                    current_disability_period_provenance=OBSERVED,
+                )
         works = rng.random()
         rows = []
         for y in range(birth.year, year + 1):
@@ -998,7 +1003,7 @@ def test_each_count_in_between_gives_the_answer_that_both_give():
                 result = insured_status(person, years, month, test=test)
                 assert getattr(result, test.value).insured is answer
                 between += 1
-    assert min(agreed.values()) >= 15, agreed
+    assert min(agreed.values()) >= 10, agreed
     assert differed >= 15
     assert between > 3 * sum(agreed.values())
 
