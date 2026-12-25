@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import random
+from dataclasses import replace
 from datetime import date
 from fractions import Fraction
 from types import MappingProxyType, SimpleNamespace
@@ -951,6 +952,16 @@ def test_a_history_that_is_none(career):
     )
     refused("NOT_A_CAREER", records.new, 1, "claim", JANUARY_2027)
     refused("NOT_A_CAREER", records.january, file_row(), 2027)
+
+
+def test_a_law_with_another_formula():
+    book = book_of((1, AL, None, "drawn", 1.0))
+    other = replace(FLAT, pia_factors=(0.95, 0.32, 0.15))
+    for given in (other, None):
+        refused(
+            *("LAW_NOT_BUILT", CareerRecords, book, None, None),
+            **{"law": given, "increases": INCREASES, "fitted": ()},
+        )
 
 
 def test_two_rows_for_a_year():

@@ -30,6 +30,7 @@ from populace_dynamics.joined.run_calendar import (
     JoinedRunError,
     cohort_year,
     december_percents,
+    exact_number,
     exact_weight,
     first_full_month,
     month_index,
@@ -88,6 +89,8 @@ _AGE_62 = 62 * 12
 _FIRST_PAY_AGE = 15
 _FIRST_PAY_YEAR = 1951
 _FIRST_ELIGIBILITY_YEAR = 1983
+#: The only shares of average pay that ``recompute.exact_pia`` knows.
+_SHARES = (Fraction(9, 10), Fraction(8, 25), Fraction(3, 20))
 _PEOPLE = (
     "person_id",
     "birth_year",
@@ -235,6 +238,16 @@ def _pay_by_year(
     return pay
 
 
+def _check_law(law: SSAParameters) -> None:
+    """Refuse a law whose formula nobody would use here."""
+    if not isinstance(law, SSAParameters):
+        raise JoinedRunError("LAW_NOT_BUILT", "law must be SSAParameters")
+    if tuple(exact_number(share) for share in law.pia_factors) != _SHARES:
+        raise JoinedRunError(
+            "LAW_NOT_BUILT", "a full benefit has only 90, 32 and 15 percent"
+        )
+
+
 class CareerRecords:
     """The records that yearly pay gives under one law.
 
@@ -258,6 +271,7 @@ class CareerRecords:
         increases: Mapping[int, object],
         fitted: Iterable[int],
     ) -> None:
+        _check_law(law)
         self._people = _people(book)
         self._known_through = plain_int(book.known_through, "known_through")
         self._history = history
