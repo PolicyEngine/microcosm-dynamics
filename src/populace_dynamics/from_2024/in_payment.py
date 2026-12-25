@@ -22,8 +22,12 @@ partner in the run. When a carer's child is gone or grown, only children under
 whole to what is paid on another record, though a cut for age can apply to it
 too. Only a survivors' amount that started in the run is worked out again or,
 under 60, ends. When a disability amount becomes a retirement amount, the
-survivors' amount beside it stays. By the words of 402(q)(3) its cut for age
-ends then.
+survivors' amount beside it stays, which is an assumption: 402(q)(3) leaves
+open which cut for age holds then, and ``LEFT_OUT`` has the three readings.
+
+**Not yet read.** The words of 402(k)(2), (q)(3), (q)(5)(D), (q)(6) and (q)(7)
+aren't in the repository, and couldn't be read when this was last changed. The
+code follows what the first outside review and the answer to it say of them.
 """
 
 from __future__ import annotations

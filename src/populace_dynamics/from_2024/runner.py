@@ -75,8 +75,11 @@ LEFT_OUT = """\
   those of recovery by age and sex. Those of recovery are at the level of 2008
   and the same in every year.
 - For a death in December the survivor's payment starts a month early, because
-  the law pays from the month of the death.
-- No amount is rounded to whole dollars. There is no lump sum at a death and
+  the law pays from the month of the death. And the dead person's benefit for
+  November, which is paid in December, isn't in that December's table.
+- Nothing is rounded. By law a full benefit goes down to a multiple of 10
+  cents after each increase, so do the amounts worked out from it, and a
+  payment goes down to a whole dollar. There is no lump sum at a death and
   no earnings test: a working widow of 62 is paid in full.
 - The family maximum isn't worked out. Where it had cut amounts in the file,
   they stay cut when somebody in the family dies, grows up or stops being
@@ -93,7 +96,8 @@ LEFT_OUT = """\
   death, with a child in care, too.
 - A new widow or widower takes the survivor's benefit in the first year, from
   60 on, in which it pays more than they have. With a disability benefit of
-  their own that is from 50 on. By law, waiting for it up to full retirement
+  their own that is from 50 on: the waiting period of disabled widows and
+  widowers, five months, is taken to be over. By law, waiting for it up to full retirement
   age can pay more a month.
 - With a child in care a widow or widower gets at least three quarters of the
   full benefit. The file doesn't name parents: the child is taken for the late
@@ -141,8 +145,12 @@ LEFT_OUT = """\
   over, has on somebody else's record. By law a cut for age can apply to it.
   Only a survivor's benefit that started in the run is worked out again.
 - When a disability benefit becomes a retirement benefit, a survivor's benefit
-  beside it stays the same. By the words of 402(q)(3) its cut for age ends
-  then, so the law may pay more.
+  beside it stays the same: the cut for age goes on falling only on the part
+  above the own benefit. That is an assumption, because 402(q)(3) doesn't say
+  what holds then. For a widow born in 1960 who starts at 65, with a full
+  benefit of 2,000 beside 1,000 of her own, it gives 1,928.75 in all. A cut
+  of the whole widow's benefit would give 1,857.50, and the strict words, with
+  no cut at all, 2,000.
 - Nothing ends the survivors' amounts of adult children, or of adults too
   young for an adult's benefit (c). Adults under 62 who are paid as
   dependents, without a child in care, go on being paid until the worker dies

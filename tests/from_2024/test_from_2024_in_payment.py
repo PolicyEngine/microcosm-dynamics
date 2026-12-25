@@ -574,7 +574,7 @@ def test_a_widow_under_60_loses_it_with_her_own_benefit(born):
 
 
 def test_a_conversion_leaves_the_survivors_amount():
-    """As the printed list says. By law the cut for age may end then."""
+    """As the printed list says, which names the two other readings."""
     widow = person(
         1,
         1959,
