@@ -328,7 +328,7 @@ def test_the_span_goes_by_the_schedule_two_births_earlier():
 # An independent check against the family benefit code ---------------------------
 
 
-def test_drawn_couples_are_within_a_dime_of_the_family_code():
+def test_drawn_couples_agree_with_the_family_code_but_for_its_dimes():
     month = g.YearMonth(2024, 12)
     draw = random.Random(1)
     paid = reduced = 0
@@ -349,7 +349,9 @@ def test_drawn_couples_are_within_a_dime_of_the_family_code():
         state = g.RecordState(
             g.FamilyKind.RETIREMENT,
             his,
-            g.retirement_survivor_family_maximum(his, 2015, PARAMS),
+            g.retirement_survivor_family_maximum(
+                his, eligibility_year=2015, params=PARAMS
+            ),
             worker=g.OwnBenefit(g.OwnBenefitKind.OLD_AGE, his),
         )
         spouse = g.Beneficiary(
@@ -360,21 +362,30 @@ def test_drawn_couples_are_within_a_dime_of_the_family_code():
             own_benefit_first=True,
             birth_year=birth,
         )
-        result = g.family_benefits(state, [spouse], month, PARAMS)
+        result = g.family_benefits(
+            state,
+            [spouse],
+            payment_month=month,
+            params=PARAMS,
+            standalone=True,
+        )
         without, with_credits = g.worker_age_adjusted(
             hers, early, late, birth, PARAMS
         )
         extra = rules.spouse_excess(
             his, hers, with_credits, without, early, PARAMS
         )
-        theirs = result.by_id["spouse"].monthly_benefit
-        assert abs(extra - theirs) < F(1, 10)
+        theirs = result.by_id()["spouse"].auxiliary_payable
+        # The family code floors half of an odd-dime PIA to the dime first,
+        # so up to 5 cents come on top of the last floor.
+        half = his / 2 - g.floor_dime(his / 2)
+        assert 0 <= extra - theirs < F(1, 10) + half
         paid += extra > 0
         reduced += extra > 0 and early > 0
     assert paid > 40 and reduced > 10
 
 
-def test_drawn_widows_are_within_a_dime_of_the_family_code():
+def test_drawn_widows_agree_with_the_family_code_but_for_its_dimes():
     month = g.YearMonth(2030, 12)
     draw = random.Random(2)
     credited = reduced = 0
@@ -390,7 +401,9 @@ def test_drawn_widows_are_within_a_dime_of_the_family_code():
         state = g.RecordState(
             g.FamilyKind.SURVIVOR,
             pia,
-            g.retirement_survivor_family_maximum(pia, 2015, PARAMS),
+            g.retirement_survivor_family_maximum(
+                pia, eligibility_year=2015, params=PARAMS
+            ),
             widow_drc_savings_clause=False,
             insured_at_death=g.InsuredAtDeath.FULLY,
         )
@@ -402,9 +415,15 @@ def test_drawn_widows_are_within_a_dime_of_the_family_code():
             original_benefit_basis=basis,
             birth_year=widow_born,
         )
-        result = g.family_benefits(state, [widow], month, PARAMS)
+        result = g.family_benefits(
+            state,
+            [widow],
+            payment_month=month,
+            params=PARAMS,
+            standalone=True,
+        )
         cut = F(285, 1000) * months / span
-        theirs = result.by_id["widow"].monthly_benefit
+        theirs = result.by_id()["widow"].auxiliary_payable
         assert 0 <= basis * (1 - cut) - theirs < F(1, 10)
         credited += factor > 1
         reduced += months > 0
