@@ -1057,12 +1057,14 @@ def test_a_short_marriage_leaves_only_the_care_of_a_child(lives):
     enough = link._replace(start=link.end - 120)
     short = link._replace(start=link.end - 119)
     role = pricing.adult_role
+    hers = replace(hers, marriages=(enough,))
     assert role(hers, his, enough, 9, now) is Role.SURVIVING_DIVORCED_SPOUSE
     hers = replace(hers, marriages=(short,))
     assert role(hers, his, short, 9, now) is Role.MOTHER_FATHER
     assert role(hers, his, short, None, now) is None
     younger = replace(hers, born=hers.born + 60)
     assert role(younger, his, short, 9, now) is Role.MOTHER_FATHER
+    younger = replace(younger, marriages=(enough,))
     assert role(younger, his, enough, None, now) is None
 
 
