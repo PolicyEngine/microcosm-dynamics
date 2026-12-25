@@ -20,6 +20,11 @@ from test_from_2024_start_invented import LAW, benefits, reader_rows
 from populace_dynamics.engine.di_entitlement_rates import (
     load_di_entitlement_rates,
 )
+from populace_dynamics.from_2024.columns import (
+    check_changes,
+    check_table,
+    copy_partners,
+)
 from populace_dynamics.from_2024.deaths import death_step, disabled_chances
 from populace_dynamics.from_2024.start_invented import first_table
 from populace_dynamics.from_2024.yearly_tables import YearlyTables
@@ -350,3 +355,130 @@ def test_the_chance_among_survivors_is_the_deaths_steps_own():
     assert len(seen) > 50
     first = disabled_chances(2025, figures["tables"], figures["di_rates"])
     assert first[1, 50] == pytest.approx(0.0279371, abs=5e-8)
+
+
+# Wrong inputs that got through --------------------------------------------
+
+
+def bea(**wrong) -> pd.DataFrame:
+    """Bea and Ben, both alive and married to each other, with other cells."""
+    wife = {"age": 70, "code": 1, "spouse": 2, "dependents": 1000.0}
+    first = copy_partners(opening(wife, HUSBAND, CHILD))
+    kinds = first.dtypes
+    return cells(first, 1, **wrong).astype(kinds)
+
+
+@pytest.mark.parametrize(
+    ("wrong", "rule"),
+    [
+        # The reviewer's case: her living husband is recorded as dead.
+        ({"partner_died_year": 2024, "late_spouse_person_id": 2}, "wasn't"),
+        (
+            {"partner_died_year": 2024, "late_spouse_person_id": 2},
+            "a late spouse who is alive",
+        ),
+        ({"partner_died_year": 2024}, "beside a living spouse"),
+        ({"late_spouse_person_id": 9}, "a late spouse without the year"),
+    ],
+)
+def test_a_living_husband_recorded_as_dead_is_refused(wrong, rule):
+    check_table(bea())
+    if "partner_died_year" in wrong:
+        wrong = wrong | {"survivor_outcome": "waiting"}
+    first = bea(**wrong)
+    with pytest.raises(ValueError, match=rule):
+        check_table(first)
+    with pytest.raises(ValueError, match=rule):
+        go(first)
+
+
+def test_a_death_in_a_later_year_is_refused():
+    widow = opening({"age": 70, "code": 4, "survivors": 900.0}, {"age": 30})
+    cells(widow, 1, late_spouse_person_id=9, survivor_outcome="waiting")
+    check_table(cells(widow, 1, partner_died_year=2024))
+    with pytest.raises(ValueError, match="death after this year"):
+        check_table(cells(widow, 1, partner_died_year=2025))
+    with pytest.raises(ValueError, match="a late spouse who is alive"):
+        check_table(
+            cells(widow, 1, partner_died_year=2024, late_spouse_person_id=2)
+        )
+
+
+@pytest.mark.parametrize(
+    ("number", "wrong", "rule"),
+    [
+        # A carer who names herself, and a child who is too old for it.
+        (1, {"care_child_person_id": 1}, "in care who is the carer"),
+        (3, {"age": 16, "birth_year": 2008}, "in care who is 16 or over"),
+        # One row of another year, with the age that fits that year.
+        (3, {"year": 2025, "age": 11}, "more than one year"),
+        # Somebody with a disability benefit called a retired worker.
+        (4, {"worker_type": "retired_worker"}, "another worker_type"),
+        (2, {"worker_type": "disabled_worker"}, "another worker_type"),
+        (5, {"worker_type": "none"}, "another worker_type"),
+        (1, {"worker_type": "two_worker_amounts"}, "another worker_type"),
+    ],
+)
+def test_other_wrong_inputs_are_refused(number, wrong, rule):
+    def home(**more):
+        return opening(
+            {"age": 59, "code": 1, "spouse": 2},
+            HUSBAND,
+            CHILD,
+            {"age": 50, "disability": 900.0},
+            {"age": 61, "retirement": 300.0},
+        )
+
+    check_table(copy_partners(home()))
+    with pytest.raises(ValueError, match=rule):
+        check_table(copy_partners(cells(home(), number, **wrong)))
+
+
+# The list of changes ------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def widowed_year():
+    """2025, in which a woman of 74 loses her husband and Kim turns 18."""
+    wife = {"age": 73, "code": 1, "spouse": 2, "dependents": 500.0}
+    kim = {"age": 17, "dependents": 300.0, "household_id": 2}
+    done = go(opening(wife, HUSBAND, kim), deaths={2025: [2]}, last=2025)
+    before, after = done.tables[2024], done.tables[2025]
+    return before, after, done.changes[2025]
+
+
+def test_numbers_that_are_not_whole_are_refused(widowed_year):
+    """Half of one added to each number names nobody. It isn't cut off."""
+    before, after, changes = widowed_year
+    check_changes(before, after, 0.0, changes)
+    check_changes(before, after, 0.0, changes.astype({"person_id": "Int64"}))
+    for column in ("person_id", "year"):
+        wrong = changes.assign(**{column: changes[column] + 0.5})
+        with pytest.raises(ValueError, match=f"a {column} that isn't a whole"):
+            check_changes(before, after, 0.0, wrong)
+    large = changes.astype({"person_id": object})
+    large.loc[0, "person_id"] = None
+    with pytest.raises(ValueError, match="a person_id that isn't a whole"):
+        check_changes(before, after, 0.0, large)
+
+
+@pytest.mark.parametrize(
+    ("right", "wrong"),
+    [
+        ("widowed", "reached_18"),
+        ("widowed", "kept"),
+        ("widowed", "own_ended"),
+        ("widowed", "no_child_under_16"),
+        ("worker_died", "worker_not_paid"),
+        ("worker_died", "own_ended"),
+        ("reached_18", "worker_died"),
+        ("reached_18", "worker_not_paid"),
+    ],
+)
+def test_a_reason_that_did_not_happen_is_refused(widowed_year, right, wrong):
+    """A woman of 74 doesn't get a widow's benefit for turning 18."""
+    before, after, changes = widowed_year
+    other = changes.assign(reason=changes["reason"].replace(right, wrong))
+    assert not other.equals(changes)
+    with pytest.raises(ValueError, match="reason"):
+        check_changes(before, after, 0.0, other)

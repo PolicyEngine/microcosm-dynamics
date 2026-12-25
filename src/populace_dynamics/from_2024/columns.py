@@ -38,6 +38,7 @@ import numpy as np
 import pandas as pd
 
 from populace_dynamics.engine.di_entitlement import DI_EVENTS
+from populace_dynamics.from_2024.care import IN_CARE_UNTIL
 
 __all__ = [
     "AMOUNTS",
@@ -167,6 +168,8 @@ REASONS = {
 AMOUNTS = [f"monthly_{kind}" for kind in REASONS]
 #: Dollars this close are the same amount, computed in another order.
 _ROUNDING = 1e-6
+#: Below this every whole number has a floating-point number of its own.
+_EXACT = 2**53
 
 
 def as_table(cells: pd.DataFrame) -> pd.DataFrame:
@@ -227,6 +230,8 @@ def check_table(frame: pd.DataFrame) -> None:
     _check_columns(frame)
     _refuse({"a repeated person_id": frame["person_id"].duplicated()})
     faults = {
+        "more than one year in the table": frame["year"]
+        != frame["year"].min(),
         "an age that isn't year less birth year": frame["age"]
         != frame["year"] - frame["birth_year"],
         "an age outside 0 to 120": ~frame["age"].between(0, 120),
@@ -269,6 +274,18 @@ def _wrong_links(table: pd.DataFrame) -> dict[str, pd.Series]:
             != table["partner_died_year"].isna()
         ),
     }
+    died, late = table["partner_died_year"], table["late_spouse_person_id"]
+    faults |= {
+        "a partner's death for somebody who wasn't widowed": died.notna()
+        & (table["marital_status"] != "widowed"),
+        "a partner's death beside a living spouse": died.notna() & linked,
+        "a partner's death after this year": died.gt(table["year"]).fillna(
+            False
+        ),
+        "a late spouse without the year of the death": late.notna()
+        & died.isna(),
+        "a late spouse who is alive": late.isin(table["person_id"]),
+    }
     started = table["survivor_started_year"]
     faults["a benefit started without its year, or the reverse"] = (
         table["survivor_outcome"].eq("started").fillna(False).astype(bool)
@@ -293,6 +310,21 @@ def _wrong_payments(table: pd.DataFrame) -> dict[str, pd.Series]:
     carer = table["family_role"] == "carer"
     homes = table.set_index("person_id")["household_id"]
     childs_home = homes.reindex(child.fillna(-1).astype("int64")).to_numpy()
+    grown = (table["age"] >= IN_CARE_UNTIL) & ~table["reports_disability"]
+    kind = table["worker_type"]
+    retired, disabled = (
+        table[f"monthly_{name}"] > 0 for name in ("retirement", "disability")
+    )
+    # Of two worker amounts one can be left after a conversion or a recovery.
+    fits = np.select(
+        [
+            kind == "none",
+            kind == "disabled_worker",
+            kind == "two_worker_amounts",
+        ],
+        [~retired & ~disabled, disabled & ~retired, retired | disabled],
+        retired & ~disabled,
+    )
     return {
         "di_entitled that disagrees with the disability amount": table[
             "di_entitled"
@@ -312,6 +344,13 @@ def _wrong_payments(table: pd.DataFrame) -> dict[str, pd.Series]:
             "full_benefit"
         ].notna()
         != table["worker_type"].isin(["retired_worker", "disabled_worker"]),
+        "another worker_type than the own amounts have": ~fits.astype(bool),
+        "a child in care who is the carer": child.eq(
+            table["person_id"]
+        ).fillna(False),
+        f"a child in care who is {IN_CARE_UNTIL} or over and not disabled": (
+            child.isin(table.loc[grown, "person_id"])
+        ),
         "a carer without a child": carer & child.isna(),
         "a child in care without a care_record, or the reverse": child.isna()
         != table["care_record"].isna(),
@@ -339,6 +378,55 @@ def copy_partners(frame: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
+def _not_whole(numbers: pd.Series) -> pd.Series:
+    """Which cells aren't exact whole numbers, a missing one included."""
+    found = pd.to_numeric(numbers, errors="coerce").astype("Float64")
+    whole = found.eq(found.round()) & found.abs().lt(_EXACT)
+    return ~whole.fillna(False).astype(bool)
+
+
+def _did_not_happen(
+    changes: pd.DataFrame, old: pd.DataFrame, new: pd.DataFrame, up: float
+) -> np.ndarray:
+    """Which changes have a reason that the two tables don't bear out."""
+    who = changes["person_id"]
+    was, now = old.loc[who], new.loc[who]
+    year = now["year"]
+
+    def this_year(column: str) -> pd.Series:
+        return now[column].eq(year).fillna(False).astype(bool)
+
+    recovered = new["di_recovery_year"].eq(new["year"]).fillna(False)
+    home = recovered.groupby(new["household_id"]).any()
+    spouse = now["spouse_person_id"].isin(new.index[recovered])
+    died, recovers = this_year("partner_died_year"), this_year(
+        "di_recovery_year"
+    )
+    # An own amount that ended in the same year may have been added first.
+    after = changes["after"].to_numpy()
+    ended = was["monthly_dependents"] * up
+    more = ended + was["monthly_disability"] * up
+    is_ended = (ended - after).abs().le(_ROUNDING)
+    is_ended |= recovers & (more - after).abs().le(_ROUNDING)
+    happened = {
+        "converted": this_year("di_conversion_year"),
+        "recovered": recovers,
+        "own_ended": recovers,
+        "widowed": this_year("survivor_started_year"),
+        "kept": died & is_ended,
+        "worker_died": died,
+        "worker_not_paid": now["household_id"].map(home).astype(bool) | spouse,
+        "reached_18": was["family_role"].eq("child") & now["age"].ge(18),
+        "no_child_under_16": was["family_role"].eq("carer")
+        & now["care_child_person_id"].isna(),
+    }
+    wrong = np.zeros(len(changes), dtype=bool)
+    for reason, rows in happened.items():
+        named = changes["reason"].eq(reason).to_numpy(dtype=bool)
+        wrong |= named & ~rows.to_numpy(dtype=bool)
+    return wrong
+
+
 def check_changes(
     before: pd.DataFrame,
     after: pd.DataFrame,
@@ -352,11 +440,18 @@ def check_changes(
     row in both, each monthly amount is last year's, raised, or ``changes``
     has exactly one row for it, with the ``kind``, a ``reason`` from
     :data:`REASONS`, last year's amount, raised, as ``before``, and this
-    year's as ``after``. A late spouse's full benefit is last year's, raised.
+    year's as ``after``. What the reason names has to have happened to that
+    person this year, as far as the tables show it. A late spouse's full benefit is last year's, raised.
     """
     old, new = before.set_index("person_id"), after.set_index("person_id")
     new = new[new.index.isin(old.index)]
     old = old.loc[new.index]
+    _refuse(
+        {
+            f"a {name} that isn't a whole number": _not_whole(changes[name])
+            for name in ("person_id", "year")
+        }
+    )
     changes = changes.astype(
         {"person_id": "int64", "before": "float64", "after": "float64"}
     )
@@ -376,7 +471,11 @@ def check_changes(
             ),
         }
     )
-    faults = {}
+    faults = {
+        "a reason that the tables don't bear out": _did_not_happen(
+            changes, old, new, 1 + increase
+        )
+    }
     for kind in REASONS:
         raised = old[f"monthly_{kind}"] * (1 + increase)
         now = new[f"monthly_{kind}"]

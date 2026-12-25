@@ -163,6 +163,7 @@ def two_years():
     after[[*amounts, "partner_full_benefit"]] *= 1.1
     carl = after["person_id"] == NUMBERS["Carl"]
     after.loc[carl, ["monthly_retirement", "monthly_disability"]] = 1650.0, 0.0
+    after.loc[carl, "di_conversion_year"] = 2025
     hilda = after["person_id"] == NUMBERS["Hilda"]
     after.loc[hilda, "late_spouse_person_id"] = NUMBERS["Hugo"]
     changes = pd.DataFrame(
