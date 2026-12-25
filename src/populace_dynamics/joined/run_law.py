@@ -16,8 +16,9 @@ A baseline arrives as an object with the interface ``Baseline`` of
 
 from __future__ import annotations
 
+import copy
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from fractions import Fraction
 from pathlib import Path
@@ -62,6 +63,9 @@ __all__ = [
 
 _LAST_YEAR = 2100
 _FIRST_WAGE = 1951
+#: Before this year the wage index comes from the given parameters, and from
+#: it on from the report.
+_FIRST_WAGE_OF_REPORTS = 1975
 #: The price of a quarter in a year takes the wage index of two years before.
 _LAST_WAGE_FOR_QUARTERS = _LAST_YEAR - 2
 _FIRST_QUARTER_AMOUNT = 1978
@@ -105,6 +109,36 @@ class FundRates(NamedTuple):
     di: Fraction
 
 
+# A report's figures
+
+
+def _figure(
+    name: str, what: str, year: int, ask: Callable[[int], Any]
+) -> Fraction:
+    """The report's figure for a year, or a refusal if it's no number.
+
+    ``name`` is the report's, and ``ask`` gives its figure for a year.
+
+    A wage index has to be above 0. An increase can be 0, and prices can
+    fall, but not to nothing.
+    """
+    try:
+        figure = exact_number(ask(year), what)
+        lowest = {"wage index": 0, "increase": 0, "price growth": -100}[what]
+        if figure < lowest or (figure == lowest and what != "increase"):
+            raise ValueError(f"{what} is too low")
+    except (LookupError, ValueError) as error:
+        raise JoinedRunError(
+            "REPORT_LACKS_YEAR", f"{name} has no {what} for {year}"
+        ) from error
+    return figure
+
+
+def _check_figures(name: str, what: str, series: Mapping[int, Any]) -> None:
+    for year in series:
+        _figure(name, what, year, series.__getitem__)
+
+
 # The announced figures over a report
 
 
@@ -136,6 +170,8 @@ class _AnnouncedBaseline:
         if last < _WAGE_YEAR:
             return self._report.awi(first, last)
         wages = self._report.awi(min(first, _WAGE_YEAR), last)
+        # Growth would turn some of what isn't a wage into one.
+        _check_figures(self._report.name, "wage index", wages)
         report = {
             year: Amount(wage, self._report.name, "wage index", "report")
             for year, wage in wages.items()
@@ -214,19 +250,58 @@ def announced_baseline(report: Any) -> _AnnouncedBaseline:
     and ``value_sources``, and nothing else.
     """
     # An unknown figure counts as none, though the notice would cover it.
-    for what, series, first, year in (
-        ("wage index", report.awi, _WAGE_YEAR, _WAGE_YEAR),
-        ("increase", report.cola_rates, _FIRST_ASKED, _INCREASE_YEAR),
-    ):
-        try:
-            figure = exact_number(series(first, year)[year], what)
-            if year == _WAGE_YEAR and figure <= 0:
-                raise ValueError("a wage index is above 0")
-        except (LookupError, ValueError) as error:
-            raise JoinedRunError(
-                "REPORT_LACKS_YEAR", f"{report.name} has no {what} for {year}"
-            ) from error
+    _figure(
+        *(report.name, "wage index", _WAGE_YEAR),
+        lambda year: report.awi(year, year)[year],
+    )
+    _figure(
+        *(report.name, "increase", _INCREASE_YEAR),
+        lambda year: report.cola_rates(_FIRST_ASKED, year)[year],
+    )
     return _AnnouncedBaseline(report)
+
+
+class _AskedOnce:
+    """A baseline whose wage index is asked for once.
+
+    Maximums, bend points and quarters each read it. A second answer could
+    differ, and then one law would have two wage indexes. What the baseline
+    has for a year has to be a number. A year that it lacks is left to the
+    paths, which refuse it with their own reasons.
+    """
+
+    def __init__(self, baseline: Any) -> None:
+        self._baseline = baseline
+        self._wages: dict[int, Any] | None = None
+        self.name = baseline.name
+        self.vintage = baseline.vintage
+        self.value_sources = baseline.value_sources
+
+    def awi(self, first: int, last: int) -> dict[int, Any]:
+        if self._wages is None:
+            wages = dict(
+                self._baseline.awi(_FIRST_WAGE_OF_REPORTS, _LAST_YEAR)
+            )
+            _check_figures(self.name, "wage index", wages)
+            self._wages = wages
+        return {y: w for y, w in self._wages.items() if first <= y <= last}
+
+    def cola_rates(self, first: int, last: int) -> COLASeries:
+        series = self._baseline.cola_rates(first, last)
+        _check_figures(self.name, "increase", series)
+        return series
+
+    def ssa_parameters(self, params: SSAParameters) -> SSAParameters:
+        ssa = self._baseline.ssa_parameters(params)
+        wages = self.awi(_FIRST_WAGE_OF_REPORTS, _LAST_YEAR)
+        differ = [year for year in wages if ssa.nawi.get(year) != wages[year]]
+        if differ:
+            raise JoinedRunError(
+                "REPORT_DISAGREES",
+                f"{self.name} has two wage indexes for "
+                f"{', '.join(map(str, sorted(differ)))}",
+            )
+        return ssa
 
 
 # Payroll
@@ -325,7 +400,11 @@ def payroll_parameters(
 
 
 def fund_rates(tax_rates: Mapping[str, Any]) -> dict[int, FundRates]:
-    """What each fund gets of a dollar of taxable pay, 2013 to 2100."""
+    """What each fund gets of a dollar of taxable wages, 2013 to 2100.
+
+    The rates are those of employees and employers. The table's split for the
+    self-employed isn't read here.
+    """
     return {
         year: FundRates(2 * each["oasi"] / 100, 2 * each["di"] / 100)
         for year, (each, _) in _rates_by_year(tax_rates).items()
@@ -358,6 +437,18 @@ _OTHERS = {
 }
 
 
+def _rebuilt(value: Any) -> Any:
+    """The value, its fractions with Python's own whole numbers inside.
+
+    ``Fraction(numpy.int16(300))`` keeps the narrow number and overflows.
+    """
+    if isinstance(value, FundRates):
+        return FundRates(*map(_rebuilt, value))
+    if type(value) is Fraction:
+        return Fraction(int(value.numerator), int(value.denominator))
+    return value
+
+
 def _checked_mapping(name: str, given: object) -> Mapping[int, Any]:
     """A read-only copy that holds every year of the field and no other."""
     first, kind = _MAPPINGS[name]
@@ -369,6 +460,8 @@ def _checked_mapping(name: str, given: object) -> Mapping[int, Any]:
                 f"{name} must map an int to a {kind.__name__}, and "
                 f"{year!r} doesn't"
             )
+        if kind is FundRates and any(type(v) is not Fraction for v in value):
+            raise TypeError(f"{name} of {year} must be two fractions")
     wrong = sorted(set(range(first, _LAST_YEAR + 1)) ^ set(given))
     if wrong:
         raise JoinedRunError(
@@ -376,15 +469,18 @@ def _checked_mapping(name: str, given: object) -> Mapping[int, Any]:
             f"{name} must hold {first} to {_LAST_YEAR}; it lacks or adds "
             f"{', '.join(map(str, wrong))}",
         )
-    return MappingProxyType(dict(sorted(given.items())))
+    return MappingProxyType(
+        {year: _rebuilt(value) for year, value in sorted(given.items())}
+    )
 
 
 @dataclass(frozen=True)
 class RunLaw:
-    """Every amount of one law, to 2100. All mappings are read-only.
+    """Every amount of one law, to 2100. Its own mappings are read-only.
 
-    A changed law is a second one with a name of its own, made with
-    ``dataclasses.replace``. Only types and years are checked here.
+    Those inside ``path`` and ``ssa`` are built-in ones, so nobody may write
+    into them. A changed law is a second one with a name of its own, made
+    with ``dataclasses.replace``. Only types and years are checked here.
 
     The family benefit rules take a built-in ``dict`` and refuse a read-only
     view, so they get ``dict(law.increases)``.
@@ -432,6 +528,10 @@ class RunLaw:
                 "YEAR_OUTSIDE_LAW",
                 f"{field} holds {min(values)} to {max(values)}, not {year}",
             )
+        if values[year] <= 0:
+            raise JoinedRunError(
+                "INDEX_NOT_ABOVE_ZERO", f"{field} of {year} isn't above 0"
+            )
         return values[year]
 
     def in_prices_of(
@@ -453,15 +553,9 @@ def _price_index(baseline: Any) -> dict[int, Fraction]:
     level = Fraction(1)
     levels = {_FIRST_DECEMBER: level}
     for year in range(_FIRST_DECEMBER + 1, _LAST_YEAR + 1):
-        try:
-            growth = exact_number(baseline.cpiw_growth(year), "price growth")
-            if growth <= -100:
-                raise ValueError("prices can't fall to 0")
-        except (LookupError, ValueError) as error:
-            raise JoinedRunError(
-                "REPORT_LACKS_YEAR",
-                f"{baseline.name} has no usable price growth for {year}",
-            ) from error
+        growth = _figure(
+            baseline.name, "price growth", year, baseline.cpiw_growth
+        )
         level *= 1 + growth / 100
         levels[year] = level
     return {year: level / levels[_PRICES_OF] for year, level in levels.items()}
@@ -538,14 +632,16 @@ def run_law(
     _checked_name(name)
     if not isinstance(announced_2027, bool):
         raise TypeError("announced_2027 must be True or False")
+    once = _AskedOnce(baseline)
     path = build_parameter_path(
-        baseline,
-        params,
+        once,
+        # The path keeps the parameters, and the caller may change them.
+        copy.deepcopy(params),
         wage_index_pins=wage_index_pins,
         increase_pins=increase_pins,
     )
     quarters = project_quarter_amounts(
-        wage_path_from_baseline(baseline, _LAST_WAGE_FOR_QUARTERS), _LAST_YEAR
+        wage_path_from_baseline(once, _LAST_WAGE_FOR_QUARTERS), _LAST_YEAR
     )
     increases = _decembers(path)
     payroll = payroll_parameters(path, tax_rates)

@@ -51,6 +51,7 @@ from populace_dynamics.track_b.gross_benefits import (
 )
 from populace_dynamics.track_b.quarter_amounts import (
     QuarterAmountUnavailable,
+    wage_path_from_baseline,
 )
 from populace_dynamics.track_b.ret_params import SourcePin
 from tests.test_benefit_parameter_path import _params
@@ -616,16 +617,15 @@ def test_a_report_that_ends_early_keeps_the_reason_of_the_path():
     assert caught.value.reason == "baseline_too_short"
 
 
-def test_the_reason_of_the_quarters_passes_through(steady):
-    class _Late(_MadeUp):
-        def awi(self, first, last):
-            return {y: w for y, w in super().awi(first, last).items()} | (
-                {1976: 9_000.0} if first == 1976 else {}
-            )
+def test_the_reason_of_the_quarters_passes_through(steady, monkeypatch):
+    # Only a wrong path can miss: the actual past is checked before.
+    def wrong_path(baseline, last):
+        path = wage_path_from_baseline(baseline, last)
+        return replace(path, wages={**path.wages, 1976: 9_000.0})
 
-    late = _Late(steady.wages, steady.percent, steady.growth)
+    monkeypatch.setattr(module, "wage_path_from_baseline", wrong_path)
     with pytest.raises(QuarterAmountUnavailable) as caught:
-        _law(late, False)
+        _law(steady, False)
     assert caught.value.reason == "base_wage_differs"
 
 
@@ -659,6 +659,9 @@ def _changed(change):
         lambda d: _open_period(d)["employee_employer_each"].pop("total"),
         lambda d: _open_period(d)["employee_employer_each"].update(
             oasi=-5.3, total=-4.4
+        ),
+        lambda d: _open_period(d)["employee_employer_each"].update(
+            oasi=100.0, total=100.9
         ),
     ],
 )
@@ -798,3 +801,155 @@ def test_the_module_leaves_the_baselines_package_alone():
         )
     ]
     assert not any("baselines" in name for name in names)
+
+
+# Faults that readers of earlier pieces found.
+
+
+@dataclass(frozen=True)
+class _Changed(_MadeUp):
+    """A made-up report with some later figures replaced."""
+
+    wage: object = None
+    rate: object = None
+
+    def awi(self, first, last):
+        held = super().awi(first, last)
+        if self.wage is not None and 2050 in held:
+            held[2050] = self.wage[0]
+        return held
+
+    def cola_rates(self, first, last):
+        held = super().cola_rates(first, last)
+        if self.rate is not None:
+            held = COLASeries({**held, 2050: self.rate[0]}, {})
+        return held
+
+
+def _changed_report(steady, **changes):
+    return _Changed(steady.wages, steady.percent, steady.growth, **changes)
+
+
+@pytest.mark.parametrize("lay", [announced_baseline, lambda report: report])
+@pytest.mark.parametrize(
+    "given", [None, float("nan"), float("inf"), "5", True, -0.01]
+)
+def test_a_later_figure_that_is_no_number_is_named(steady, lay, given):
+    """Laid over with the notice, a yes once counted as a wage of $1."""
+    for field, what in (("wage", "wage index"), ("rate", "increase")):
+        report = lay(_changed_report(steady, **{field: (given,)}))
+        detail = _refused("REPORT_LACKS_YEAR", _law, report, False)
+        assert f"no {what} for 2050" in detail
+
+
+def test_a_wage_of_nothing_is_no_wage_and_an_increase_of_nothing_is_one(
+    steady,
+):
+    report = _changed_report(steady, wage=(0.0,))
+    _refused("REPORT_LACKS_YEAR", _law, report, False)
+    report = _changed_report(steady, rate=(0.0,))
+    assert _law(report, False).increases[2050] == 0
+
+
+def test_a_report_that_changes_its_mind_gives_one_law(steady, steady_law):
+    """Maximums and quarters once came from two answers."""
+
+    class _Wavers(_MadeUp):
+        asked = []
+
+        def awi(self, first, last):
+            self.asked.append((first, last))
+            more = 1 + (len(self.asked) - 1) / 100
+            return {
+                year: wage * (more if year > 2024 else 1)
+                for year, wage in super().awi(first, last).items()
+            }
+
+    held = _law(_Wavers(steady.wages, steady.percent, steady.growth), False)
+    assert len(_Wavers.asked) == 1
+    assert held.quarter_amounts == steady_law.quarter_amounts
+    assert held.wage_index == steady_law.wage_index
+
+
+def test_parameters_with_other_wages_than_the_report_are_refused(steady):
+    class _TwoIndexes(_MadeUp):
+        def ssa_parameters(self, params):
+            ssa = super().ssa_parameters(params)
+            return replace(ssa, nawi={**ssa.nawi, 2099: 1.0})
+
+    report = _TwoIndexes(steady.wages, steady.percent, steady.growth)
+    detail = _refused("REPORT_DISAGREES", _law, report, False)
+    assert "2099" in detail
+
+    class _TooShort(_MadeUp):
+        def ssa_parameters(self, params):
+            ssa = super().ssa_parameters(params)
+            wages = {y: w for y, w in ssa.nawi.items() if y != 2100}
+            return replace(ssa, nawi=wages)
+
+    report = _TooShort(steady.wages, steady.percent, steady.growth)
+    assert "2100" in _refused("REPORT_DISAGREES", _law, report, False)
+
+
+def test_the_callers_parameters_can_change_later(steady):
+    params, rates = _params(), load_tax_rates()
+    held = _law(steady, False, params=params, tax_rates=rates)
+    before = copy.deepcopy(held.ssa)
+    params.fra_months_by_birth_year.append((2050, 900))
+    params.delayed_credit_by_birth_year.append((2050, 0.5))
+    params.nawi[1960] = params.wage_base[2020] = 1.0
+    rates["rows"][-1]["employee_employer_each"]["oasi"] = 0
+    assert held.ssa == before
+    assert held.payroll[2030].employee_rate == F(31, 500)
+
+
+def test_fractions_of_numpys_narrow_numbers(law):
+    """``Fraction(numpy.int16(300)) * 4000`` isn't 1,200,000."""
+    narrow = F(np.int16(300))
+    changed = replace(
+        law,
+        wage_index=dict.fromkeys(law.wage_index, narrow),
+        price_index=dict.fromkeys(law.price_index, narrow),
+        fund_rates=dict.fromkeys(law.fund_rates, FundRates(narrow, narrow)),
+    )
+    assert changed.in_prices_of(40_000, 2030, 2031) == 40_000
+    assert changed.over_wages(9_000_000, 2030) == 30_000
+    assert changed.fund_rates[2030].di * 4_000 == 1_200_000
+
+
+@pytest.mark.parametrize("pair", [("a", F(1)), (F(1), None), (0.1, F(1))])
+def test_a_funds_share_is_a_fraction(law, pair):
+    rates = {**law.fund_rates, 2030: FundRates(*pair)}
+    with pytest.raises(TypeError, match="fund_rates"):
+        replace(law, fund_rates=rates)
+
+
+@pytest.mark.parametrize("level", [F(0), F(-1)])
+def test_an_index_of_nothing_compares_no_amounts(law, level):
+    changed = replace(
+        law,
+        price_index={**law.price_index, 2030: level},
+        wage_index={**law.wage_index, 2030: level},
+    )
+    for years in ((2030, 2031), (2031, 2030)):
+        _refused("INDEX_NOT_ABOVE_ZERO", changed.in_prices_of, 1, *years)
+    _refused("INDEX_NOT_ABOVE_ZERO", changed.over_wages, 1, 2030)
+
+
+def test_the_notice_holds_in_the_last_year_asked_for(announced):
+    assert announced.cola_rates(2023, 2026)[2026] == 0.036
+    assert announced.awi(2024, 2025)[2025] == 72_800.33
+
+
+def test_amounts_above_the_announced_ones_differ_too(announced):
+    """Each of the nine, and the increase, is compared both ways."""
+    growth = {y: announced.cpiw_growth(y) for y in range(1983, LAST + 1)}
+    wages = {
+        year: wage * (1.05 if year > 2024 else 1)
+        for year, wage in announced.awi(1975, LAST).items()
+    }
+    percent = {y: 100 * r for y, r in announced.cola_rates(2023, LAST).items()}
+    higher = _MadeUp(wages, percent | {2026: 3.7}, growth)
+    detail = _refused("ANNOUNCED_DISAGREES", _law, higher, True)
+    assert detail.count(" of 2027 is ") == 9
+    assert "37/10, not 18/5" in detail
