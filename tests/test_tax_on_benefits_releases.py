@@ -47,7 +47,7 @@ def state(tax, *, credit=0, niit=0, before=None):
     }
 
 
-def engine(benefits, magi, states, *, total=1, shift=0, seen=None):
+def engine(benefits, magi, states, *, total=1, shift=0, seen=None, own=None):
     """Answer the adapter's two requests in place of an engine."""
     inclusions = section86_inclusions(benefits, magi, "SINGLE")
     baseline = dict.fromkeys(tob.TAXABILITY_VARIABLES, 0) | {
@@ -57,6 +57,7 @@ def engine(benefits, magi, states, *, total=1, shift=0, seen=None):
         "tax_unit_taxable_social_security": inclusions.current + shift,
         "tob_revenue_total": total,
     }
+    baseline |= own or {}
 
     def run(cases, *, variables, **request):
         if seen is not None:
@@ -147,6 +148,44 @@ def test_earned_income_credit_by_hand(monkeypatch):
     outcome = answer(monkeypatch, "eitc", run)
     assert fund(outcome) == [300, 0, 300]
     assert fund(outcome, "netted") == [500, 0, 500]
+
+
+def test_each_of_the_58_values_has_its_own_source(monkeypatch):
+    own = {
+        "tax_unit_social_security_for_taxability": 20_000,
+        "taxable_ss_magi": 30_000,
+        "tax_unit_taxable_social_security_pre_1993": 7500,
+        "tax_unit_taxable_social_security": 9600,
+        "taxable_social_security_tier_1": 4500,
+        "tob_revenue_total": 1021,
+        "tob_revenue_oasdi": 769,
+        "tob_revenue_medicare_hi": 252,
+    }
+    expected = {f"pe_us.{name}": amount for name, amount in own.items()}
+    expected |= {"inclusion.pre_1993": 7500, "inclusion.current": 9600}
+    # A state's amounts are 1 to 12 times its size. So no two are equal
+    # within a state, and none is the same in two states.
+    names = (
+        *("income_tax", "income_tax_refundable_credits"),
+        *("income_tax_before_refundable_credits", "income_tax_before_credits"),
+        "income_tax_capped_non_refundable_credits",
+        *("recapture_of_investment_credit", "qualified_retirement_penalty"),
+        *("refundable_ctc", "eitc", "refundable_american_opportunity_credit"),
+        *("net_investment_income_tax", "unreported_payroll_tax"),
+    )
+    states = {}
+    for label, size in zip(STATES, (1000, 3000, 7000), strict=True):
+        states[label] = {n: size * k for k, n in enumerate(names, 1)}
+        expected |= {f"{label}.{n}": one for n, one in states[label].items()}
+        # Less 11 and 12 times the size, which aren't Chapter 1 taxes.
+        expected[f"{label}.before_refundable_credits"] = (3 - 23) * size
+        expected[f"{label}.netted_sensitivity"] = (1 - 23) * size
+    for reading, by_size in (("primary", -20), ("netted", -22)):
+        for one, sizes in (("oasdi", 2000), ("hi", 4000), ("total", 6000)):
+            expected[f"{reading}.{one}"] = by_size * sizes
+    assert len(expected) == 58
+    run = engine(20_000, 30_000, states, own=own)
+    assert answer(monkeypatch, "base", run).values == expected
 
 
 @pytest.mark.parametrize("label", STATES)
