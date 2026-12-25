@@ -884,6 +884,21 @@ def test_a_disabled_mother_whose_husband_dies():
     assert paid.of(2, (2040, 8)) == {2: 1_600}
 
 
+def test_a_disabled_wife_who_was_not_insured():
+    """The older program names her from 62 on, whatever her plan."""
+    people = {1: who((1960, 1), plan=784), 2: who((1964, 3), plan=750)}
+    book = book_of(people, [(1, 2, (1990, 1))], [(2, (2025, 6), None)])
+    paid = pay(book, Full(book, full={1: 2_000}), last=(2032, 1))
+    assert first_refusal(paid) == {
+        "disabled_on_another_record": ((2026, 3), {1, 2})
+    }
+    assert paid.of(1, (2026, 2)) == {1: 1_777.70}
+    # Without the disability her plan counts, at 62 years and six months.
+    book = book_of(people, [(1, 2, (1990, 1))])
+    paid = pay(book, Full(book, full={1: 2_000}), last=(2027, 1))
+    assert paid.spans(2) == [("2026-09", "2027-01", {1: 675})]
+
+
 @pytest.mark.parametrize("father", [None, 1])
 def test_a_stepchild(father):
     people = {
@@ -1159,6 +1174,14 @@ def test_a_currently_insured_worker_leaves_nothing_to_a_widow():
     assert set(paid.amounts["role"]) == {"mother_father", "child"}
 
 
+def test_january_leaves_no_amount_below_0():
+    book = book_of({1: who((1963, 1), plan=744)})
+    january = {(1, 2025): {"eligibility_dimes": -1}}
+    ask = Full(book, full={1: 1_000}, january=january)
+    with pytest.raises(JoinedRunError, match="WRONG_RECORD"):
+        pay(book, ask, last=(2026, 1))
+
+
 def test_january_can_raise_or_refuse_a_record():
     book = book_of({1: who((1963, 1), plan=744)})
     january = {
@@ -1257,6 +1280,94 @@ def test_a_place_without_a_record():
         opening(places=[(1, 2, "child", 0, None, None, None)])
 
 
+GOOD = {
+    "records": [record(1, 2_000, (2016, 3), eligible=2012)],
+    "places": [(1, 2, "spouse", 10, None, None, None)],
+    "closed": [(1, 3, "child")],
+}
+
+
+def a_family_of_the_file():
+    people = {
+        1: who((1950, 3), plan="file"),
+        2: who((1952, 3), plan="file"),
+        3: who((2007, 3), 1),
+    }
+    return book_of(people, [(1, 2, (1980, 1))])
+
+
+def test_a_good_opening():
+    paid = pay(a_family_of_the_file(), None, opening(**GOOD), last=(2025, 3))
+    # Ten months early: 1,000 less 10 times 25/36 percent.
+    assert paid.spans(2) == [("2024-12", "2025-03", {1: 930.50})]
+
+
+@pytest.mark.parametrize(
+    ("changes", "code"),
+    [
+        ({"amounts": [own_dollars(1, 500)]}, "TWO_OWN_AMOUNTS"),
+        ({"amounts": [dependent(2, 300, worker=1)]}, "RIGHT_TWICE"),
+        ({"closed": [(1, 2, "spouse")]}, "RIGHT_TWICE"),
+        ({"amounts": [survivor(2, -1)]}, "AMOUNT_BELOW_ZERO"),
+        *(
+            ({"records": [record(1, 2_000, **cells)]}, "WRONG_RECORD")
+            for cells in (
+                {"first": (2025, 1), "eligible": 2012},
+                {"first": (2016, 3), "eligible": 2012, "insured": "no"},
+            )
+        ),
+        *(
+            ({"places": [(1, 2, "spouse", *cells)]}, "WRONG_PLACE")
+            for cells in (
+                (10, month((2025, 1)), None, None),
+                (-1, None, None, None),
+            )
+        ),
+        ({"places": [(1, 1, "spouse", 0, None, None, None)]}, "WRONG_PLACE"),
+        # These don't fit the book.
+        (
+            {
+                "records": [
+                    record(
+                        *(1, 2_000, (2016, 3)),
+                        eligible=2012,
+                        kind="survivor",
+                    )
+                ]
+            },
+            "OPENING_DISAGREES",
+        ),
+        ({"amounts": [survivor(9, 500)]}, "UNKNOWN_PERSON"),
+        ({"closed": [(1, 9, "child")]}, "UNKNOWN_PERSON"),
+        (
+            {"places": [(1, 2, "spouse_child_in_care", 0, None, 9, None)]},
+            "UNKNOWN_PERSON",
+        ),
+        (
+            {
+                "records": [
+                    record(1, 2_000, (2016, 3), eligible=2012),
+                    record(
+                        *(3, 500, (2024, 3)),
+                        **{"eligible": 2023, "kind": "disability"},
+                        aime=700,
+                        disabled=(2024, 3),
+                    ),
+                ]
+            },
+            "OPENING_DISAGREES",
+        ),
+    ],
+)
+def test_a_wrong_opening(changes, code):
+    with pytest.raises(JoinedRunError) as refusal:
+        pay(
+            *(a_family_of_the_file(), None, opening(**GOOD | changes)),
+            last=(2025, 3),
+        )
+    assert refusal.value.code == code
+
+
 def test_an_own_right_that_no_table_has():
     book = a_claim_before_2025()
     with pytest.raises(JoinedRunError, match="RIGHT_BEYOND_THE_OPENING"):
@@ -1273,6 +1384,11 @@ def test_an_own_right_that_no_table_has():
         {"insured": "no"},
         {"first_month": START},
         {"eligibility_dimes": 1.5},
+        {"eligibility_dimes": True},
+        {"eligibility_dimes": -10},
+        {"aime": -1},
+        {"reduction_months": 61},
+        {"credit_months": -1},
         {"another": 1},
     ],
 )

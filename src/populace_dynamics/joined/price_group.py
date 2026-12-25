@@ -73,6 +73,7 @@ from populace_dynamics.track_b.gross_benefits import (
     FamilyOutcome,
     HouseholdRecord,
     InsuredAtDeath,
+    InvalidFamilyInput,
     OwnBenefit,
     OwnBenefitKind,
     RecordState,
@@ -184,10 +185,6 @@ _MAY_1978 = month_index(1978, 5)
 _FIRST_ELIGIBILITY_YEAR = 1983
 
 _WIDOWS = (Role.WIDOW, Role.SURVIVING_DIVORCED_SPOUSE)
-_DISABLED_WIDOWS = (
-    Role.DISABLED_WIDOW,
-    Role.DISABLED_SURVIVING_DIVORCED_SPOUSE,
-)
 _MARRIED = (Role.SPOUSE, Role.SPOUSE_CHILD_IN_CARE)
 _SPOUSES = (*_MARRIED, Role.DIVORCED_SPOUSE)
 _OWN_ROLE = {
@@ -487,6 +484,8 @@ class Opening:
     file_amounts: pd.DataFrame
     places: pd.DataFrame
     closed_rights: pd.DataFrame
+    #: The lives that the tables have been compared with.
+    _checked: Lives | None = field(init=False, repr=False, default=None)
     #: The rows by the worker, the person, the worker and the worker.
     _index: Mapping[str, Mapping[int, list[dict]]] = field(
         init=False, repr=False
@@ -510,13 +509,48 @@ class Opening:
                 rows.setdefault(row[key], []).append(row)
             index[name] = rows
         object.__setattr__(self, "_index", index)
+        self._check()
+
+    def _check(self) -> None:
+        """Refuse tables that don't go together."""
+        records, places, amounts = self.records, self.places, self.file_amounts
+        pair, workers = ["worker_id", "person_id"], records["worker_id"]
+        own = amounts["kind"] == "own"
+        rights = pd.concat(
+            [
+                places[pair].astype("Int64"),
+                self.closed_rights[pair].astype("Int64"),
+                amounts.loc[~own & amounts["worker_id"].notna(), pair],
+            ]
+        )
         _refuse(
             {
-                "PLACE_WITHOUT_A_RECORD": ~self.places["worker_id"].isin(
-                    self.records["worker_id"]
-                )
+                "PLACE_WITHOUT_A_RECORD": ~places["worker_id"].isin(workers),
+                "WRONG_RECORD": (records["insured"] == "no")
+                | (records["first_month"] > START),
+                "WRONG_PLACE": (places["worker_id"] == places["person_id"])
+                | (places["reduction_months"] < 0)
+                | (places["first_month"].fillna(START) > START),
+                "AMOUNT_BELOW_ZERO": amounts["dollars"] < 0,
+                "TWO_OWN_AMOUNTS": own & amounts["person_id"].isin(workers),
+                "RIGHT_TWICE": rights.duplicated(),
             }
         )
+
+    def _fits(self, lives: Lives) -> None:
+        """Refuse the rows of somebody who isn't in the book."""
+        if self._checked is lives:
+            return
+        for name in ("records", "file_amounts", "places", "closed_rights"):
+            table = getattr(self, name)
+            for column in table.columns.intersection(
+                ["worker_id", "person_id", "care_child_person_id"]
+            ):
+                if not {*table[column].dropna()} <= lives.people.keys():
+                    raise JoinedRunError(
+                        "UNKNOWN_PERSON", f"{name} has somebody else"
+                    )
+        object.__setattr__(self, "_checked", lives)
 
     @classmethod
     def of(cls, opening_records: object, opening_places: object) -> Opening:
@@ -812,6 +846,8 @@ def _checked_record(
         raise JoinedRunError(
             "WRONG_RECORD", "a new record needs the columns of records"
         )
+    if any(pd.api.types.is_bool(cell) for cell in row.values()):
+        raise JoinedRunError("WRONG_RECORD", "a new record has true or false")
     try:
         table = _table("records", [tuple(row[name] for name in names)])
     except (TypeError, ValueError) as error:
@@ -829,13 +865,19 @@ def _checked_record(
         or (event != "claim" and row["first_month"] != month)
         or (death is not None and row["first_month"] >= death)
         or row["insured"] == "no"
+        or _below_zero(row)
     ):
         raise JoinedRunError(
             "WRONG_RECORD",
             f"a new record after {_article(event)} of another worker, kind, "
-            "month or insured status",
+            "month or insured status, or with a number below 0",
         )
     return row
+
+
+def _below_zero(row: Mapping) -> bool:
+    names = ("eligibility_dimes", "aime", "reduction_months", "credit_months")
+    return any((row[name] or 0) < 0 for name in names)
 
 
 def _article(event: str) -> str:
@@ -1175,6 +1217,15 @@ class _Group:
                 spell = self.dates[one].spell(START)
                 kind = FamilyKind(row["kind"])
                 disabled = kind is FamilyKind.DISABILITY
+                young = START < self.dates[one].full_age
+                alive = self.people[one].lives(START)
+                if (disabled and spell is None and young) or alive == (
+                    kind is FamilyKind.SURVIVOR
+                ):
+                    raise JoinedRunError(
+                        "OPENING_DISAGREES",
+                        "the book has no such disability or death",
+                    )
                 self.records[one] = _Record(
                     one,
                     event=kind,
@@ -1441,6 +1492,10 @@ class _Group:
                         else plain_int(average, "an average")
                     ),
                 }
+                if _below_zero(record.row):
+                    raise JoinedRunError(
+                        "WRONG_RECORD", "January gives an amount below 0"
+                    )
 
     def _kinds(self, now: int) -> None:
         """What each record pays this month, if it pays."""
@@ -1494,9 +1549,12 @@ class _Group:
             self._colas(row["eligibility_year"], now),
         )
         if record.known[0] != made_from:
-            state = _state_of(
-                *(row, person, record.kind, now, self.law, made_from[-1])
-            )
+            try:
+                state = _state_of(
+                    *(row, person, record.kind, now, self.law, made_from[-1])
+                )
+            except InvalidFamilyInput as error:
+                raise JoinedRunError("WRONG_RECORD", str(error)) from error
             record.known = made_from, state
         return record.known[1]
 
@@ -1915,23 +1973,22 @@ class _Group:
                 yield offer(role, Fraction(715, 1000), credited)
 
     def _uninsured_offers(self, person: Person, now: int) -> list[Place]:
-        """What a widow or widower from 50 to 59 could get, 402(e) and (f),
-        who is disabled and wasn't insured for an own benefit."""
+        """What another's record could give somebody under full retirement age
+        who is disabled and wasn't insured for an own benefit.
+
+        No claim plan counts during a disability. ``cover.py`` names these
+        people too, with an own amount of 0.
+        """
         void = self.void.get(person.id, ())
-        if not any(
+        if now >= self.dates[person.id].full_age or not any(
             p.award in void
             and p.award <= now
             and (p.end is None or now < p.end)
             for p in person.periods
         ):
             return []
-        offers = list(self._offers(person, now))
-        amounts = [inf if a is None else a for _, a in offers]
-        return [
-            place
-            for (place, _), amount in zip(offers, amounts, strict=True)
-            if place.role in _DISABLED_WIDOWS and amount == max(amounts)
-        ]
+        offers = self._offers(person, now)
+        return [place for place, amount in offers if amount != 0]
 
     def _more_offers(self, person: Person, now: int) -> dict[int, Place]:
         """By worker, what is above a disabled person's own amount."""
@@ -2777,6 +2834,7 @@ def price_group(
         raise JoinedRunError(
             "INCREASE_MISSING", f"none for December of {lacking[0]}"
         )
+    opening._fits(lives)
     terms = _Terms(
         *(lives, opening, new_records, law_name, law, percents, after, last)
     )
