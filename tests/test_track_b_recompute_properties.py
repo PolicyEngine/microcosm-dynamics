@@ -87,7 +87,7 @@ def test_original_index_count_and_caps_against_independent_fraction_reference(
 ):
     from tests.track_b_gross_benefit_support import ssa_params
 
-    params = ssa_params(wage_base={1951: cap})
+    params = ssa_params(wage_base={year: cap for year in range(1951, 2021)})
     count = max(2, min(35, year - 1956))
     original = basis(
         eligibility_year=year,
@@ -213,7 +213,7 @@ def test_every_statutory_base_year_requires_explicit_availability(year, omit):
 def test_aime_caps_each_year_before_selection(values, cap):
     from tests.track_b_gross_benefit_support import ssa_params
 
-    params = ssa_params(wage_base={1951: cap})
+    params = ssa_params(wage_base={year: cap for year in range(1951, 2021)})
     history = explicit_early_zeros(
         dict(zip(range(2018, 2021), values, strict=True))
     )
