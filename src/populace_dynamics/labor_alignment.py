@@ -39,10 +39,11 @@ before.
 from __future__ import annotations
 
 import math
+import operator
+from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from fractions import Fraction
-from numbers import Integral, Real
 from types import MappingProxyType
 from typing import Any, NamedTuple
 
@@ -132,6 +133,15 @@ _COLUMNS = (
     "uniform",
     "pay",
 )
+#: What counts as a number. NumPy calls a length of time an integer and Python
+#: a yes, so we name the kinds that are allowed.
+_WHOLE = (int, *(np.dtype(c).type for c in np.typecodes["AllInteger"]))
+_REAL = (
+    *_WHOLE,
+    float,
+    Fraction,
+    *(np.dtype(c).type for c in np.typecodes["Float"]),
+)
 _KEYS = ("margin", "year", "stratum")
 _MARGINS = ("covered_workers", "covered_pay")
 #: Where the next draw reads this year's amounts. It moves ``gen_earn_w2`` to
@@ -148,14 +158,14 @@ def _missing(value: object) -> bool:
 
 
 def _integer(value: object, what: str) -> int:
-    if isinstance(value, (bool, np.bool_)) or not isinstance(value, Integral):
+    if type(value) not in _WHOLE:
         raise InvalidLaborInput(f"{what} must be an integer")
-    return int(value)
+    return operator.index(value)
 
 
 def _number(value: object, what: str) -> float:
     """Return a finite number of at least 0 as a float."""
-    if isinstance(value, (bool, np.bool_)) or not isinstance(value, Real):
+    if type(value) not in _REAL:
         raise InvalidLaborInput(f"{what} must be a number")
     try:
         number = float(value)
@@ -343,35 +353,38 @@ class _Person(NamedTuple):
 def _read_person(cells: tuple) -> _Person:
     person_id, stratum, weight, standing, *numbers = cells
     person_id = _integer(person_id, "a person ID")
-    who = f"person {person_id}'s"
-    standing = _text(standing, f"{who} standing")
+    standing = _text(standing, "a person's standing")
     chance, uniform, pay = (
-        None if _missing(value) else _number(value, f"{who} {name}")
+        None if _missing(value) else _number(value, f"a person's {name}")
         for name, value in zip(_COLUMNS[4:], numbers, strict=True)
     )
     if standing == "drawn":
         if chance is None or uniform is None or max(chance, uniform) > 1:
             raise InvalidLaborInput(
-                f"{who} chance and uniform must be from 0 to 1"
+                "a person's chance and uniform must be from 0 to 1"
             )
         if pay == 0 or (pay is None and chance > 0):
-            raise InvalidLaborInput(f"{who} pay if working must be above 0")
+            raise InvalidLaborInput(
+                "a person's pay if working must be above 0"
+            )
     elif standing == "fixed":
         if pay is None or (chance, uniform) != (None, None):
-            raise InvalidLaborInput(f"{who} pay is known, and nothing else")
+            raise InvalidLaborInput(
+                "a person's pay is known, and nothing else"
+            )
     elif standing == "unknown":
         if (chance, uniform, pay) != (None, None, None):
             raise InvalidLaborInput(
-                f"{who} chance, uniform and pay are unknown"
+                "a person's chance, uniform and pay are unknown"
             )
     else:
         raise InvalidLaborInput(
-            f"{who} standing isn't drawn, fixed or unknown"
+            "a person's standing isn't drawn, fixed or unknown"
         )
     return _Person(
         person_id,
-        _text(stratum, f"{who} stratum"),
-        _number(weight, f"{who} weight"),
+        _text(stratum, "a person's stratum"),
+        _number(weight, "a person's weight"),
         standing,
         chance,
         uniform,
@@ -388,10 +401,20 @@ def _read_table(table: pd.DataFrame) -> list[_Person]:
         raise InvalidLaborInput(
             f"expected a table with the columns {_COLUMNS}"
         )
-    people = [
-        _read_person(cells)
-        for cells in zip(*(table[name] for name in _COLUMNS), strict=True)
-    ]
+    people, faults = [], Counter()
+    for cells in zip(*(table[name] for name in _COLUMNS), strict=True):
+        try:
+            people.append(_read_person(cells))
+        except InvalidLaborInput as error:
+            faults[str(error).removeprefix(f"{error.code}: ")] += 1
+    if faults:
+        # Count the rows and name nobody. The order of the rows is no matter.
+        raise InvalidLaborInput(
+            "; ".join(
+                f"{count} rows: {detail}"
+                for detail, count in sorted(faults.items())
+            )
+        )
     if len({person.person_id for person in people}) < len(people):
         raise InvalidLaborInput("a person has two rows")
     return people
@@ -630,11 +653,17 @@ def align_year(
 
 
 def _floats(column: pd.Series, name: str) -> np.ndarray:
-    """Return a new array with NaN for every missing cell."""
+    """Return a new array with NaN for every missing cell.
+
+    Look at each cell before the conversion, which would read text as a
+    number and a yes as one.
+    """
+    if any(type(v) not in _REAL and not _missing(v) for v in column):
+        raise InvalidLaborInput(f"{name} must hold numbers")
     try:
         return column.to_numpy(dtype=np.float64, na_value=np.nan, copy=True)
-    except (TypeError, ValueError) as error:
-        raise InvalidLaborInput(f"{name} must hold numbers") from error
+    except OverflowError as error:
+        raise InvalidLaborInput(f"{name} is too large") from error
 
 
 def _match(frame: pd.DataFrame, result: YearResult) -> pd.DataFrame:
@@ -642,6 +671,8 @@ def _match(frame: pd.DataFrame, result: YearResult) -> pd.DataFrame:
     needed = {"person_id", "weight"}
     if not isinstance(frame, pd.DataFrame) or not needed <= set(frame.columns):
         raise InvalidLaborInput("the frame needs a person_id and a weight")
+    if not frame.columns.is_unique:
+        raise InvalidLaborInput("the frame has two columns of one name")
     ids = [_integer(value, "a person ID") for value in frame["person_id"]]
     rows = {i: row for row, i in enumerate(result.people["person_id"])}
     if len(ids) != len(rows) or set(ids) != set(rows):
@@ -674,7 +705,8 @@ def write_back(
     Take the frame from ``apply_earnings``. ``earnings`` and ``gen_earn_w2``
     get each amount that changed, and ``gen_earn_refresh_state``, if there,
     becomes missing for those moved. ``gen_earn_w4`` stays, because the next
-    draw moves ``gen_earn_w2`` there.
+    draw moves ``gen_earn_w2`` there. Whoever is outside ``earnings_domain``
+    has to be ``unknown``; without that column nobody is checked for this.
 
     ``factor_in_state`` stores pay after the factor if ``True``, and before it
     if ``False``. The law ranks stored pay against its own wage index, so a
@@ -752,6 +784,10 @@ def _draw_year(
     return drawn.copy(), result
 
 
+def _read_rows(result: YearResult) -> list[_Person]:
+    return _read_table(result.people[list(_COLUMNS)])
+
+
 def _uniforms(result: YearResult) -> dict[int, float]:
     drawn = result.people[result.people["standing"] == "drawn"]
     return dict(zip(drawn["person_id"], drawn["uniform"], strict=True))
@@ -788,6 +824,8 @@ def _margins(
                     continue
                 known[label] += 1
                 amount = int(works) if margin == "covered_workers" else pay
+                # Through a float, as a narrow integer would wrap around.
+                weight = _number(weight, "a weight")
                 totals[label] += Fraction(weight) * Fraction(amount)
             for label in strata:
                 available = known[label] > 0 or unknown[label] == 0
@@ -873,10 +911,12 @@ def run_beside(
     pay: a factor goes to its result, and not into the frame.
 
     Up to the first year with a known target, that year's draw included, both
-    runs must draw equal frames.
+    runs must draw equal frames and equal tables.
     """
     years = _check_run(years, targets)
     _flag(factor_in_state, "factor_in_state")
+    if not callable(start) or not callable(draw):
+        raise InvalidLaborInput("start and draw must be functions")
     first_target = min(
         (
             *(cell.year for cell in targets.people if cell.people is not None),
@@ -898,7 +938,10 @@ def run_beside(
     after_frames, after = {}, {}
     for year in years:
         frame, after[year] = _draw_year(draw, frame, year, targets)
-        if year <= first_target and not frame.equals(before_frames[year]):
+        if year <= first_target and not (
+            frame.equals(before_frames[year])
+            and _read_rows(after[year]) == _read_rows(before[year])
+        ):
             raise ReplayDiffers(
                 f"{year} was drawn differently the second time"
             )

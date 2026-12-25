@@ -798,6 +798,12 @@ def _row(position, value, base=_FIVE[0]):
     [
         _row(0, 1.5),
         _row(0, True),
+        _row(0, None),
+        _row(0, "1"),
+        _row(0, np.timedelta64(1, "D")),
+        _row(2, np.timedelta64(2, "D")),
+        _row(2, True),
+        _row(6, np.timedelta64(9, "D")),
         _row(1, " "),
         _row(1, None),
         _row(2, -1.0),
@@ -839,6 +845,10 @@ def test_refuses_a_malformed_table_target_or_argument():
         lambda: la.align_year(table.assign(more=1), year=2026, targets=known),
         lambda: la.align_year(list(_FIVE), year=2026, targets=known),
         lambda: la.align_year(table, year=2026.0, targets=known),
+        lambda: la.align_year(
+            table, year=np.timedelta64(2026, "D"), targets=known
+        ),
+        lambda: _people(np.timedelta64(6, "D")),
         lambda: _people(-1),
         lambda: _people(float("nan")),
         lambda: _people(1, stratum=""),
@@ -859,6 +869,8 @@ def test_refuses_a_malformed_table_target_or_argument():
         lambda: _beside(years=(2026,)),
         lambda: _beside(_targets(_people(6, year=2030))),
         lambda: _beside(factor_in_state=1),
+        lambda: _beside(start=_start()),
+        lambda: _beside(draw=None),
         lambda: _beside(start=lambda: None),
         lambda: _beside(draw=lambda frame, year: frame),
         lambda: _beside(
@@ -1103,3 +1115,96 @@ def test_refuses_runs_that_do_not_replay():
 
     with _refuses("REPLAY_DIFFERS"):
         _beside(_targets(_people(6)), draw=forgotten)
+
+
+# What earlier reviews of other modules kept finding.
+
+
+def test_a_refused_table_counts_its_rows_and_names_nobody():
+    rows = (
+        (987_001, "all", -7.25, "drawn", 0.9, 0.3, 40_000.0),
+        (987_002, "all", 1.0, "drawn", 0.9, 0.3, 0.0),
+        (987_003, "all", -8.25, "drawn", 0.9, 0.3, 40_000.0),
+        (987_004, "all", 1.0, "retired", 0.9, 0.3, 40_000.0),
+    )
+    seen = set()
+    for order in ((0, 1, 2, 3), (3, 1, 2, 0), (1, 3, 0, 2)):
+        with _refuses("INVALID_LABOR_INPUT") as caught:
+            _align([rows[i] for i in order])
+        seen.add(str(caught.value))
+    (message,) = seen
+    assert "2 rows: a person's weight must be finite" in message
+    assert "1 rows: a person's pay if working" in message
+    for private in ("987", "7.25", "8.25"):
+        assert private not in message
+
+
+@pytest.mark.parametrize("kind", [np.int16, np.uint8, np.float32, Fraction])
+def test_narrow_numbers_give_the_totals_of_wide_ones(kind):
+    weights = pd.Series([kind(40)] * 5, dtype=object)
+    assert type(weights[0]) is kind
+
+    def draw(frame, year):
+        drawn, table = _law(frame.assign(weight=40.0), year)
+        return drawn, table.assign(weight=weights)
+
+    pair = _beside(_targets(_people(120)), draw=draw, years=(2026,))
+    assert pair.aligned.margins.total.tolist() == [120, 40 * 120_000]
+    assert pair.unaligned.margins.total.tolist() == [80, 40 * 100_000]
+
+
+@pytest.mark.parametrize("name", ["weight", "earnings", "gen_earn_w2"])
+def test_a_frame_of_text_yes_or_time_is_refused(name):
+    frame = _frame()
+    result = _align(_FIVE, _people(6))
+    whole = frame[name].astype(int)
+    for wrong in (
+        frame[name].astype(str),
+        whole.astype(object).map(lambda v: np.timedelta64(v, "ns")),
+        pd.Series([True] * 5).to_numpy(),
+    ):
+        with _refuses("INVALID_LABOR_INPUT"):
+            la.write_back(
+                frame.assign(**{name: wrong}), result, factor_in_state=True
+            )
+    # Whole numbers, and the nullable kinds, are as good as floats.
+    for right in (whole, whole.astype("Int64"), whole.astype(object)):
+        written = la.write_back(
+            frame.assign(**{name: right}), result, factor_in_state=True
+        )
+        assert written.earnings.tolist() == [40_000, 20_000, 60_000, 0, 0]
+
+
+def test_a_frame_with_two_columns_of_one_name_is_refused():
+    result = _align(_FIVE, _people(6))
+    for name in ("person_id", "weight", "earnings", "gen_earn_w2"):
+        frame = _frame()
+        frame.insert(0, name, frame[name], allow_duplicates=True)
+        with _refuses("INVALID_LABOR_INPUT"):
+            la.write_back(frame, result, factor_in_state=True)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"chance": [0.9, 0.6, 0.5, 0.65, 0.0]},
+        {"pay": [40_000.0, 20_000.0, 60_000.0, 11_000.0, None]},
+        {"stratum": ["all", "all", "all", "other", "all"]},
+    ],
+)
+def test_a_table_that_answers_differently_the_second_time_is_refused(change):
+    """The frames agree, but other people or amounts would move."""
+    draw = _drawing(lambda table: table.assign(**change), runs=(2,))
+    with _refuses("REPLAY_DIFFERS"):
+        _beside(_targets(_pay(50_000)), draw=draw)
+
+
+def test_nothing_the_caller_keeps_changes_or_is_changed():
+    table = _table(*_FIVE)
+    given = table.copy(deep=True)
+    result = la.align_year(table, year=2026, targets=_targets(_people(6)))
+    assert_frame_equal(table, given)
+    people = result.people.copy(deep=True)
+    table.loc[:, "weight"] = 99.0
+    table.loc[:, "pay"] = 1.0
+    assert_frame_equal(result.people, people)
