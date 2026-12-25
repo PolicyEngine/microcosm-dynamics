@@ -241,3 +241,39 @@ def test_a_girl_of_an_earlier_run_joins_at_15_too():
     people["entry_kind"] = ENTRY_KIND_BIRTH
     run = _run(people, 2025, _live({15: 1.0}))
     assert _birth_years(run) == [2025]
+
+
+@pytest.mark.parametrize("kind", ["zero_outside_fit", "refuse"])
+def test_a_table_that_cannot_take_a_girl_of_an_earlier_run_stops(kind):
+    """Under ``zero_outside_fit`` she'd stay childless without a word."""
+    people = _girl_of_14()
+    people[MARKER] = True
+    people["entry_kind"] = ENTRY_KIND_BIRTH
+    step = _fitted_to_2019(kind, {15: 1.0})
+    step.components.fertility = {
+        cell: chance
+        for cell, chance in step.components.fertility.items()
+        if cell[2] < 2010
+    }
+    with pytest.raises(LaterGenerationUndefined, match=f"2010.*2025.*{kind}"):
+        _run(people, 2030, replace(step))
+
+
+def test_a_step_that_does_not_know_the_last_year_stops_at_her_birth():
+    """Without a stream registry nobody can say that the run ends in time."""
+    given = _fitted_to_2019("zero_outside_fit", {25: 1.0})
+
+    def without_registry(frame, context, marital, rng):
+        def materialize(frame, births, _, marital, rng):
+            return given.materialize(frame, births, context, marital, rng)
+
+        step = replace(
+            given,
+            draws=lambda ids, context: [0.0] * len(ids),
+            materialize=materialize,
+        )
+        blind = replace(context, rng_registry=None)
+        return step(frame, blind, marital, rng)
+
+    with pytest.raises(LaterGenerationUndefined, match="last year is unknown"):
+        _run(_woman_of_24(), 2030, without_registry)
