@@ -36,6 +36,7 @@ Money is in integer cents a row. Weights and sums are exact fractions.
 
 from __future__ import annotations
 
+import operator
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -113,7 +114,10 @@ def _whole(value: object, name: str) -> None:
 def _fraction(value: object, name: str) -> Fraction:
     if type(value) not in (int, Fraction) or value < 0:
         raise InvalidRowError(f"{name} must be a Fraction of at least 0")
-    return Fraction(value)
+    # A NumPy integer inside a Fraction keeps fixed-width arithmetic.
+    return Fraction(
+        operator.index(value.numerator), operator.index(value.denominator)
+    )
 
 
 def _is_year(value: object) -> bool:
@@ -343,7 +347,8 @@ def family_month(
     check that it's the one for ``benefit_month``.
 
     A row's ``own_benefit`` is never added, because that person's own record
-    pays it. So that record must be among the household's.
+    pays it. So that record must be among the household's, also for an own
+    benefit of $0.
     """
     if type(outcome) is not g.FamilyOutcome:
         raise InvalidRowError("outcome must be a FamilyOutcome")
@@ -393,7 +398,9 @@ def family_month(
             paid.append((worker, worker, kind, 100 * dollars))
         for row in record.beneficiaries:
             person = row.beneficiary_id
-            if row.own_benefit and paid_own.get(person) != row.own_benefit:
+            # An own benefit of $0 is declared too, and needs its record.
+            own = row.own_benefit
+            if own is not None and paid_own.get(person) != own:
                 raise OwnRecordMissingError(
                     "no given record pays a person's own benefit"
                 )
@@ -619,6 +626,9 @@ def build_yearly_program_table(
     family_months = _typed(family_months, FamilyMonth)
     people = _typed(people, PersonYear)
     refused_people = _typed(refused_people, RefusedPersonYear)
+    for person in people:
+        # The payroll rules take an ID of spaces; no other row here does.
+        _text(person.person_id, "person_id")
     unit_taxes = _typed(unit_taxes, UnitTax)
     families, answered, refused, units = (defaultdict(list) for _ in range(4))
     for held, rows in (

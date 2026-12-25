@@ -82,13 +82,14 @@ def _pay(person, worker, kind, dollars, weight=1):
 
 
 def _families():
+    """Give each family the sum of its people's weights: 2 + 2, 3 + 3, 1."""
     rows = []
     for i, month in enumerate(MONTHS):
         rows += [
             FamilyMonth(
                 "retired",
                 month,
-                F(2),
+                F(4),
                 (
                     _pay("R", "R", "retirement", 1500, 2),
                     _pay("S", "R", "retirement", 700, 2),
@@ -98,7 +99,7 @@ def _families():
             FamilyMonth(
                 "disabled",
                 month,
-                F(3),
+                F(6),
                 (
                     _pay("D", "D", "disability", 1200, 3),
                     _pay("K", "D", "disability", 300, 3),
@@ -209,9 +210,10 @@ def test_payments_by_fund_with_their_refused_share():
     assert _dollars(row.paid_di) == 54_000
     assert _dollars(row.paid_retirement) == 2 * 2200 * 12
     assert _dollars(row.paid_survivor) == 4_500
+    # Twelve months of 4, 6 and a refused 5, and five months of 1.
     covered = row.payment_coverage
-    assert covered.refused_share == F(60, 125)
-    assert (covered.rows, covered.weight) == (41, 125)
+    assert covered.refused_share == F(60, 185)
+    assert (covered.rows, covered.weight) == (41, 185)
     assert (covered.refused_rows, covered.refused_weight) == (12, 60)
     assert covered.reasons == (("savings_clause_403a5", 12, F(60)),)
 
@@ -221,7 +223,7 @@ def test_each_payment_counts_with_its_own_weight():
         FamilyMonth(
             "couple",
             month,
-            F(100),
+            F(180),
             (
                 (
                     Payment("H", "H", "retirement", 1000_00, 100),
@@ -236,7 +238,7 @@ def test_each_payment_counts_with_its_own_weight():
     ]
     (row,) = _build(family_months=couple)
     assert row.paid_oasi == row.paid_retirement == 140_000_00
-    assert row.payment_coverage.weight == 1200
+    assert row.payment_coverage.weight == 12 * 180
     with pytest.raises(TypeError):
         Payment("H", "H", "retirement", 1000_00)
 
@@ -288,6 +290,7 @@ def test_a_member_of_weight_0_takes_nothing_from_the_family():
         (
             replace(
                 row,
+                weight=F(2),
                 payments=(
                     _pay("R", "R", "retirement", 1500, 2),
                     _pay("S", "R", "retirement", 700, 0),
@@ -327,6 +330,53 @@ def test_contributions_by_fund():
     (row,) = _build(people=_people()[2:])
     assert [getattr(row, name) for name in CONTRIBUTIONS] == [None] * 5
     assert _dollars(row.earnings_unresolved) == 120_000
+
+
+@pytest.mark.parametrize(
+    ("years", "disability"),
+    [((2015, 2016), (270_00, 355_50)), ((2018, 2019), (355_50, 270_00))],
+)
+def test_each_year_takes_its_own_disability_rate(years, disability):
+    """Taxable wages of 15,000 a year, over a change of the DI rate."""
+    known = [
+        FamilyMonth(
+            "known",
+            g.YearMonth(years[0] - 1 + (11 + i) // 12, (11 + i) % 12 + 1),
+            F(1),
+            (),
+            None,
+        )
+        for i in range(24)
+    ]
+    earner = ("covered_wage", 10_000)
+    table = _build(
+        years=years,
+        family_months=known,
+        people=[_person("P", F(3, 2), earner, year=y) for y in years],
+        refused_people=[],
+        payroll_parameters=dict.fromkeys(years, PARAMETERS),
+        unit_taxes=[replace(_units()[0], year=year) for year in years],
+    )
+    assert tuple(row.contributions_di for row in table) == disability
+    # 12.4 percent of 15,000 is 1,860.
+    assert [row.contributions_oasi for row in table] == [
+        1_860_00 - cents for cents in disability
+    ]
+
+
+def test_the_carry_flag_comes_back_as_it_went_in():
+    def flag(*carried):
+        people = [
+            _person(f"P{i}", 1, ("covered_wage", 1_000), carry=carry)
+            for i, carry in enumerate(carried)
+        ]
+        (row,) = _build(people=people)
+        return row.odd_year_carry_affected
+
+    assert flag(True) is True
+    assert flag(False) is False
+    # One person's flag marks the year.
+    assert flag(False, True) is flag(True, False) is True
 
 
 def test_an_unresolved_loss_also_hides_contributions():
@@ -391,7 +441,7 @@ def _hal_and_wen(*, disabled=False, order=("hal", "wen")):
     return {key: records[key] for key in order}
 
 
-def _outcome(records, weight=2):
+def _outcome(records, weight=4):
     return g.evaluate_family(
         "invented",
         weight,
@@ -422,7 +472,7 @@ def _by_fund(row):
 
 def test_a_second_record_is_paid_once():
     row = _month(_hal_and_wen())
-    assert row.weight == 2
+    assert row.weight == 4
     assert sorted(p.cents // 100 for p in row.payments) == [399, 600, 2000]
     assert _by_fund(row) == {"OASI": 2999, "DI": 0}
     row = _month(_hal_and_wen(), F("250.20"))
@@ -436,6 +486,34 @@ def test_an_own_benefit_needs_its_record():
         _month(_hal_and_wen(order=("hal",)))
 
 
+def test_a_declared_own_benefit_of_zero_needs_its_record():
+    """A benefit of $0 is an answer. Only ``None`` says there is none."""
+    zero = g.OwnBenefit(OLD_AGE, F(0), birth_year=1960)
+    records = _hal_and_wen()
+    (wen,) = records["hal"].beneficiaries
+    hal = replace_members(records["hal"], (replace(wen, own_benefit=zero),))
+    alone = {"hal": hal}
+    (row,) = dict(_outcome(alone).benefits.records)["hal"].beneficiaries
+    assert row.own_benefit == 0 and row.own_benefit is not None
+    with pytest.raises(OwnRecordMissingError):
+        _month(alone)
+    # A record that pays her $0 is the record that was asked for.
+    state = g.RecordState(g.FamilyKind.RETIREMENT, F(0), F(0), worker=zero)
+    both = {"hal": hal, "wen": g.HouseholdRecord("Wen", state, ())}
+    paid = _month(both).payments
+    assert sorted((p.person_id, p.worker_id, p.cents) for p in paid) == [
+        ("Hal", "Hal", 2000_00),
+        ("Wen", "Hal", 1000_00),
+        ("Wen", "Wen", 0),
+    ]
+    # Without a benefit of her own she needs no record.
+    none = replace(
+        wen, own_benefit=None, own_benefit_first=None, birth_year=1960
+    )
+    single = {"hal": replace_members(records["hal"], (none,))}
+    assert len(_month(single).payments) == 2
+
+
 def test_an_own_benefit_must_match_its_record():
     """With the workers' IDs swapped, Wen's record pays another amount."""
     with pytest.raises(OwnRecordMissingError):
@@ -445,10 +523,16 @@ def test_an_own_benefit_must_match_its_record():
 def test_family_month_needs_everybodys_weight():
     with pytest.raises(InvalidRowError, match="exactly the people"):
         _month(_hal_and_wen(), person_weights={"Hal": F(2)})
-    first = _month(_hal_and_wen(), person_weights={"Hal": F(2), "Wen": F(3)})
+    records = _hal_and_wen()
+    first = _month(
+        records,
+        outcome=_outcome(records, 5),
+        person_weights={"Hal": F(2), "Wen": F(3)},
+    )
     others = [FamilyMonth("HW", month, F(5), (), None) for month in MONTHS[1:]]
     (row,) = _build(family_months=[first, *others])
     assert _dollars(row.paid_oasi) == 2 * 2_000 + 3 * 999 == 6_997
+    assert row.payment_coverage.weight == 12 * 5
 
 
 def test_a_payment_of_nothing_needs_a_weight_too():
@@ -461,8 +545,13 @@ def test_a_payment_of_nothing_needs_a_weight_too():
 
 
 def test_each_member_keeps_a_weight_through_the_payment_rules():
-    row = _month(_hal_and_wen(), person_weights={"Hal": 100, "Wen": F(80)})
-    assert row.weight == 2
+    records = _hal_and_wen()
+    row = _month(
+        records,
+        outcome=_outcome(records, 180),
+        person_weights={"Hal": 100, "Wen": F(80)},
+    )
+    assert row.weight == 180
     held = {(p.person_id, p.worker_id): p.weight for p in row.payments}
     assert held == {
         ("Hal", "Hal"): 100,
@@ -477,13 +566,15 @@ def test_a_refused_outcome_keeps_its_reason_and_weight():
     records = {
         key: replace_members(record, (kit,)) for key, record in records.items()
     }
-    # Nobody is paid, so nobody's weight is read.
+    # Three people of weight 2. Nobody is paid, so nobody's weight is read.
     for weights in ({"Hal": F(2), "Wen": F(2)}, {}, None):
-        row = _month(records, person_weights=weights)
+        row = _month(
+            records, outcome=_outcome(records, 6), person_weights=weights
+        )
         assert (row.refusal, row.payments, row.weight) == (
             "combined_family_maximum",
             (),
-            F(2),
+            F(6),
         )
 
 
@@ -528,8 +619,8 @@ def test_refused_months_stay_in_the_weight():
     kept = [row for row in families if row.refusal is None]
     (all_rows,) = _build()
     (answered,) = _build(family_months=kept)
-    assert answered.payment_coverage.weight == 65
-    assert all_rows.payment_coverage.weight == 125
+    assert answered.payment_coverage.weight == 125
+    assert all_rows.payment_coverage.weight == 185
     assert all_rows.paid_oasi == answered.paid_oasi
 
 
@@ -565,6 +656,55 @@ def test_fractions_of_weights_and_cents_stay_exact():
     (row,) = _build(unit_taxes=units)
     assert row.tax_oasi == F(1, 30)
     assert row.tax_hi == F(1, 150)
+
+
+@pytest.mark.parametrize("kind", (np.int16, np.int32, np.int64))
+def test_weights_and_amounts_leave_fixed_width_integers_behind(kind):
+    """``Fraction(np.int32(2000))`` counts in 32 bits until it's rebuilt."""
+
+    def families(*weights):
+        return [
+            FamilyMonth(
+                "F",
+                month,
+                sum(F(int(w.numerator), w.denominator) for w in weights),
+                tuple(
+                    Payment(f"P{i}", "P0", "retirement", 1000_00, weight)
+                    for i, weight in enumerate(weights)
+                    if month == NOW or len(weights) == 1
+                ),
+                None,
+            )
+            for month in MONTHS
+        ]
+
+    fixed = F(kind(2000))
+    (row,) = _build(family_months=families(fixed))
+    assert row.paid_oasi == 12 * 2000 * 1000_00 == 2_400_000_000
+    # 2,000 + 1/11 + 10/11 people of $1,000, in both orders.
+    rest = (F(1, 11), F(10, 11))
+    for weights in ((fixed, *rest), (*rest, fixed)):
+        (row,) = _build(family_months=families(*weights))
+        assert row.paid_oasi == 2001 * 1000_00
+    # The month, the refused person and the unit take the same route.
+    small = F(kind(3), kind(2))
+    for held in (
+        Payment("P", "P", "retirement", 1, small),
+        FamilyMonth("F", NOW, small, (), None),
+        RefusedPersonYear("P", 2030, small, "why"),
+        replace(_units()[0], weight=small),
+    ):
+        assert held.weight == F(3, 2)
+        parts = (held.weight.numerator, held.weight.denominator)
+        assert [type(part) for part in parts] == [int, int]
+
+
+@pytest.mark.parametrize("kind", (np.int16, np.int32, np.int64))
+def test_withheld_dollars_leave_fixed_width_integers_behind(kind):
+    # 250.20 off 2,000 leaves 1,749.80, and 1,749 is paid.
+    withheld = {"hal": F(kind(1251), kind(5)), "wen": F(kind(0))}
+    row = _month(_hal_and_wen(), own_withheld=withheld)
+    assert _by_fund(row) == {"OASI": 2748, "DI": 0}
 
 
 # ---- refusals -------------------------------------------------------------
@@ -669,6 +809,16 @@ def test_a_person_has_one_weight(month):
     _build(family_months=[replace(families[0], payments=same), *families[1:]])
 
 
+@pytest.mark.parametrize("blank", (" ", "\t", "\u2003"))
+def test_a_blank_person_is_refused_in_answered_payroll_rows(blank):
+    person = _person(blank, F(3, 2), ("covered_wage", 10_000))
+    for people in ([person], [person, person], [*_people(), person]):
+        with pytest.raises(InvalidRowError, match="person_id"):
+            _build(people=people)
+    with pytest.raises(InvalidRowError, match="person_id"):
+        RefusedPersonYear(blank, 2030, F(1), "why")
+
+
 def test_duplicate_rows():
     families = _families()
     other = replace(families[0], family_id="copy")
@@ -767,8 +917,9 @@ def _draw(rng):
     ]
     for f in range(int(rng.integers(2, 6))):
         kind = str(rng.choice(["retirement", "disability", "survivor"]))
-        size, mass = int(rng.integers(0, 4)), weight()
+        size = int(rng.integers(0, 4))
         own = [weight() for _ in range(size)]
+        mass = sum(own, F(0)) or weight()
         start = 0 if f == 0 else int(rng.integers(0, 20))
         for month in months[start:]:
             why = str(rng.choice(["one", "two"])) if refused() else None
@@ -898,33 +1049,89 @@ def _plain(inputs, year):
     return totals
 
 
+def _has_to_be_missing(inputs, year):
+    """Name the amounts that no answered row knows, from the rows alone."""
+    missing = set()
+    months = [
+        row
+        for row in inputs["family_months"]
+        if row.benefit_month.year + (row.benefit_month.month == 12) == year
+    ]
+    if all(row.refusal for row in months):
+        missing.update(PAID)
+    if all(row.refusal for row in inputs["unit_taxes"] if row.year == year):
+        missing.update(TAX)
+    people = [person for person in inputs["people"] if person.year == year]
+    if not people:
+        missing.update(EARNINGS)
+    # No contribution from anybody, and either nobody answered or somebody
+    # has earnings of unknown coverage.
+    contributed = any(
+        compute_person_year(person, PARAMETERS).total_contributions
+        for person in people
+    )
+    unknown = any(
+        part.amount_cents and part.probabilities.unresolved
+        for person in people
+        for part in person.components
+    )
+    if not contributed and (unknown or not people):
+        missing.update(CONTRIBUTIONS)
+    return missing
+
+
+def _refuse_year(inputs, block, year):
+    """Turn every answered row of a block's year into a refusal."""
+
+    def answered(row):
+        month = getattr(row, "benefit_month", None)
+        held = paid_year(month) if month else row.year
+        return held == year and getattr(row, "refusal", None) is None
+
+    while found := [i for i, r in enumerate(inputs[block]) if answered(r)]:
+        _, inputs = _refuse(inputs, block, found[0])
+    return inputs
+
+
 def _amounts(row):
     return {name: getattr(row, name) for name in (*PAID, *CONTRIBUTIONS, *TAX)}
 
 
 def test_totals_equal_a_plain_loop_in_any_order():
     rng = np.random.default_rng(20301231)
-    hidden = compared = 0
-    for _ in range(25):
+    hidden, compared = set(), 0
+    for number in range(25):
         inputs = _draw(rng)
+        # In every fifth table one block has refusals only in one year.
+        if number % 5 == 0:
+            block = list(BLOCKS)[number // 5 % 3]
+            inputs = _refuse_year(inputs, block, YEARS[number % 2])
         table = _build(**inputs)
         assert table == _build(**_shuffled(rng, inputs))
         assert [row.year for row in table] == list(YEARS)
         for row in table:
+            missing = _has_to_be_missing(inputs, row.year)
+            assert missing == {
+                name
+                for name in (*PAID, *CONTRIBUTIONS, *EARNINGS, *TAX)
+                if getattr(row, name) is None
+            }
+            hidden.add(frozenset(missing))
             plain = _plain(inputs, row.year)
             for name, amount in _amounts(row).items():
-                if amount is None:
-                    hidden += 1
-                    continue
-                assert amount == plain[name]
-                compared += 1
+                if name not in missing:
+                    assert amount == plain[name]
+                    compared += 1
             if row.paid_oasi is not None:
                 assert row.paid_oasi == row.paid_retirement + row.paid_survivor
             if row.contributions_di is not None:
                 assert row.contributions_oasi + row.contributions_di == sum(
                     getattr(row, name) for name in CONTRIBUTIONS[:3]
                 )
-    assert compared > 500 and compared > 5 * hidden
+    assert compared > 500
+    # Each block was missing once, and contributions beside known earnings.
+    assert set().union(*hidden) == {*PAID, *CONTRIBUTIONS, *EARNINGS, *TAX}
+    assert frozenset(CONTRIBUTIONS) in hidden
 
 
 BLOCKS = {
