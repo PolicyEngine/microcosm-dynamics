@@ -52,14 +52,16 @@ categories and sparse columns, may change to Int64, UInt64, boolean, object
 or string storage.
 
 Only add parent_person_id, second_parent_person_id,
-second_parent_unlinked_reason, deceased_parent_person_id, birth_order, foreign_born, synthetic_entry
+second_parent_unlinked_reason, deceased_parent_person_id, birth_order,
+foreign_born, synthetic_entry
 and the five OUT_OF_DOMAIN_COLUMNS. New incumbent cells must be missing.
 Only synthetic_entry and the five domain flags also accept Python or NumPy
 False, never numeric zero. BirthEntryAdapter adds entry_kind and entry_year
 (births.py:91–104).
 
 Keep returned second_parent_person_id and deceased_parent_person_id values
-as Int64 after checking the packet. Accept missing or whole signed int64 values. For floats require
+as Int64 after checking the packet. Accept missing or whole signed int64
+values. For floats require
 an absolute value below 2**(np.finfo(dtype).nmant + 1) and keep the 2**53
 ceiling above. Reject booleans, fractions and all complex cells. OP2(a)
 chooses the second parent (design §5.4).
@@ -69,7 +71,8 @@ mother and birth year, age zero and maternal weight, household and start
 weight where present, and the event order if supplied. Newborn parity must
 be missing or integer zero (docs/design/open_population.md:80,447–448).
 Fertility markers must be Python or NumPy booleans or missing. Only True
-excludes a person, and at 15 to 49 it stops the run for a woman. OP2(a) sets the intended newborn flags.
+excludes a person, and at 15 to 49 it stops the run for a woman. OP2(a)
+sets the intended newborn flags.
 
 Compare shorter horizons only with the same opening roster and full schedule
 within both horizons. The loop numbers even later entrants before the first

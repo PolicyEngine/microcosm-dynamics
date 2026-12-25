@@ -57,7 +57,9 @@ from populace_dynamics.engine.loop import (
 )
 from populace_dynamics.engine.rng import ProjectionModule
 from populace_dynamics.engine.steps import materialize_maternal_births
-from populace_dynamics.open_population import marital_merge
+from populace_dynamics.open_population.marital_merge import (
+    settle_marital_state,
+)
 
 __all__ = [
     "ASFR_FERTILITY_LABEL",
@@ -208,7 +210,7 @@ class AsfrFertilityStep:
         marital: MaritalStepResult,
         rng: np.random.Generator,
     ) -> pd.DataFrame:
-        current = marital_merge.settle_marital_state(frame, context, marital)
+        current = settle_marital_state(frame, context, marital)
         if self.marital_reader is not None:
             current = self.marital_reader(current, context, marital, rng)
         rates = rates_by_age_reached(
