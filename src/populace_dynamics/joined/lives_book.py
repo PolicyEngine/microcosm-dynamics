@@ -544,9 +544,14 @@ class EventBook:
                 "UNKNOWN_PERSON", f"nobody here has the id of this {kind}"
             )
         spouse = lives.spouse(person)
+        last = lives.marriages.get(person, ())[-1:]
+        widowed = bool(last) and last[0].ended == "death"
+        this_year = widowed and last[0].end // 12 == self._last + 1
         if (
             (kind == "divorce" and spouse != other)
-            or (kind == "partner_death" and spouse in lives.here)
+            or (
+                kind == "partner_death" and (spouse in lives.here or this_year)
+            )
             or (
                 kind == "wedding"
                 and (spouse, lives.spouse(other)) != (None, None)
@@ -1007,6 +1012,13 @@ def _opening(
         }
     )
     _refuse({"YEAR_ORDER (past_pay)": past_pay["year"] > year})
+    # A missing amount is unknown. The others have the roster's rules.
+    _refuse(
+        {
+            "EARNINGS_MISSING (past_pay)": past_pay["labor"] == np.inf,
+            "EARNINGS_NEGATIVE (past_pay)": past_pay["labor"] < 0,
+        }
+    )
     end = month_index(year, 12)
     born = (12 * roster["birth_year"] + roster["birth_month"] - 1).set_axis(
         people
@@ -1262,6 +1274,11 @@ def gives_back(
         if len(set(years)) < len(years):
             raise JoinedRunError("YEAR_ORDER", "two rosters of one year")
         rosters = dict(zip(years, rosters, strict=True))
+    no_month = int(book.events["month"].isna().sum())
+    if no_month:
+        raise JoinedRunError(
+            "BOOK_DISAGREES", f"{no_month} event(s) without a month"
+        )
     reader = _Reader(book)
     compared, wrong = 0, {}
     for year, roster in rosters.items():

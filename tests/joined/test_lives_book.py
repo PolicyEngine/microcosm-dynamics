@@ -335,6 +335,22 @@ def test_pay_of_the_past_and_of_the_run():
     assert of(book.pay, 8)["year"].tolist() == [2025, 2026]
 
 
+def test_known_pay_of_the_first_year_is_compared():
+    book = begun(pay=[(5, 2024, 7.0, "reported", None)]).book()
+    good = changed(village(), 5, earnings=7.0)
+    assert gives_back(book, [good]) == 8
+    assert "2024: earnings in 1" in refused(
+        "BOOK_DISAGREES", gives_back, book, [village()]
+    )
+
+
+def test_a_guessed_marriage_stays_marked():
+    guessed = couple_rows(1, 2, WEDDING, known=False)
+    for marriages, known in ((guessed, False), (None, True)):
+        found = begun(marriages=marriages).book().marriages
+        assert found["known"].tolist() == [known, known]
+
+
 def test_pay_outside_the_earnings_law_is_unknown():
     groups = (*STAGE_1, "pay_memory")
 
@@ -752,6 +768,11 @@ def test_what_the_projections_tables_need():
         ("MARRIAGES_DISAGREE", [("divorce", 2025, 1, 8)]),
         ("MARRIAGES_DISAGREE", [("wedding", 2025, 8, 1)]),
         ("MARRIAGES_DISAGREE", [("partner_death", 2025, 1)]),
+        # Her husband's own death has ended this marriage already.
+        (
+            "MARRIAGES_DISAGREE",
+            [("death", 2025, 2), ("partner_death", 2025, 1)],
+        ),
     ],
 )
 def test_an_event_that_cannot_be(code, events):
@@ -843,13 +864,17 @@ def test_two_weddings_of_one_person_in_one_year():
     close, _ = year(None, None)
     refused("WRONG_ORDER", close)
     close, book = year(at(2025, 11), at(2025, 2))
-    # Number 8 has to die by November, or she couldn't marry number 7.
-    try:
-        close()
-    except lives_book.JoinedRunError as error:
-        assert error.code == "WRONG_ORDER"
-    else:
-        assert len(of(book.book().marriages, 4)) == 2
+    # Number 8 dies in July, before she marries number 7.
+    _, months = close()
+    assert months == [at(2025, month) for month in (11, 12, 2, 7)]
+    assert ends(book.book(), 4) == [
+        (at(2025, 7), "death"),
+        (at(2025, 12), "death"),
+    ]
+    # With another seed he's still alive in November.
+    book = begun(seed=11)
+    close, _ = year(at(2025, 11), at(2025, 5))
+    refused("WRONG_ORDER", partial(close.func, book, random.Random(5)))
 
 
 START = {"marriages": couple_rows(1, 2, WEDDING), "awards": [(7, MARCH_2019)]}
@@ -867,6 +892,8 @@ START = {"marriages": couple_rows(1, 2, WEDDING), "awards": [(7, MARCH_2019)]}
         ("UNKNOWN_PERSON", {"awards": [(77, MARCH_2019)]}),
         ("UNKNOWN_PERSON", {"pay": [(77, 2020, 1.0, "filled", None)]}),
         ("YEAR_ORDER", {"pay": [(5, 2025, 1.0, "filled", None)]}),
+        ("EARNINGS_NEGATIVE", {"pay": [(5, 2020, -1.0, "filled", None)]}),
+        ("EARNINGS_MISSING", {"pay": [(5, 2020, 1e999, "filled", None)]}),
         ("UNKNOWN_PERSON", {"marriages": couple_rows(3, 77, WEDDING)}),
         ("MARRIAGES_DISAGREE", {"marriages": []}),
         ("MARRIAGES_DISAGREE", {"marriages": START["marriages"][:1]}),
@@ -1066,6 +1093,14 @@ def test_newcomers_who_left_need_cells():
     refused("BAD_WEIGHT", book.close_year, roster, cells.assign(weight=0.0))
     extra = cells.assign(monthly_retirement=0.0)
     refused("WRONG_COLUMNS", book.close_year, roster, extra)
+    # Their disability and birth date have to fit the events, too.
+    for wrong in (
+        {"di_entitled": True},
+        {"entry_kind": "maternal_birth"},
+        {"birth_year": 2025, "birth_month": 12, "age": 0},
+    ):
+        wrong = cells.assign(**wrong)
+        refused("EVENT_DISAGREES", book.close_year, roster, wrong)
     book.close_year(roster, cells)
     assert gives_back(book.book(), [roster]) == 8
 
@@ -1114,6 +1149,16 @@ def test_rosters_that_gives_back_cannot_read():
     refused("WRONG_COLUMNS", gives_back, book, [last.drop(columns="sex")])
     refused("BOOK_DISAGREES", gives_back, book, {2027: last.iloc[:0]})
     refused("BOOK_DISAGREES", gives_back, book, [last.iloc[1:]])
+
+
+def test_a_book_with_an_event_without_a_month():
+    rosters, book, _ = three_years()
+    tables = {name: getattr(book, name) for name in BOOKS}
+    more = (2025, None, "partner_death", 3, None, "drawn")
+    tables["events"] = pd.concat([book.events, rows("events", more)])
+    wrong = Book(**tables, known_through=book.known_through)
+    message = refused("BOOK_DISAGREES", gives_back, wrong, rosters)
+    assert "1 event(s) without a month" in message
 
 
 def test_the_book_and_its_digest():
