@@ -48,6 +48,7 @@ from populace_dynamics.baselines import (
     project_track_a,
     track_a_config_for,
 )
+from populace_dynamics.baselines.base import last_birthday_chance
 from populace_dynamics.baselines.fertility import AsfrFertilityStep
 from populace_dynamics.cola_track_a import run_track_a
 from populace_dynamics.cola_track_a.config import TrackAConfig
@@ -141,6 +142,8 @@ def test_the_projection_uses_the_baselines_mortality(projected):
         frame = results[2011].slices[-1][["age", "sex"]]
         expected = np.minimum(frame["age"].to_numpy(), 120)
         qx = baseline.qx(year)
+        if baseline.name != "tr2008_intermediate":
+            qx = {sex: last_birthday_chance(q) for sex, q in qx.items()}
         observed = model.probabilities_for_year(frame, year)
         sexes = frame["sex"].to_numpy()
         assert np.array_equal(
@@ -251,7 +254,7 @@ def open_population_modules(baseline, births, expected, deaths):
 
     def marital(frame, context, rng):
         return MaritalStepResult(
-            sim_years=frame[["person_id"]].copy(),
+            sim_years=frame[["person_id", "year"]].copy(),
             births=pd.DataFrame(columns=["parent_person_id", "birth_year"]),
         )
 

@@ -1,0 +1,39 @@
+name: Scratch run
+on:
+  push:
+    branches: ['scratch/coord-**']
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 38
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+          cache: 'pip'
+      - name: Install
+        run: pip install -q -e ".[dev]" black ruff
+      - name: Run
+        run: |
+          mkdir -p "$RUNNER_TEMP/back"
+          cp scratch-run.sh "$RUNNER_TEMP/run.sh"
+          git config user.name scratch
+          git config user.email noreply@anthropic.com
+          git rm -q scratch-run.sh .github/workflows/scratch-run.yml
+          git commit -q -m 'Master plus the files under test'
+          set +e
+          timeout 1800 bash "$RUNNER_TEMP/run.sh" > "$RUNNER_TEMP/back/log.txt" 2>&1
+          echo $? > "$RUNNER_TEMP/back/exit.txt"
+          for f in ""; do if [ -f "$f" ]; then cp --parents "$f" "$RUNNER_TEMP/back/"; fi; done
+          exit "$(cat "$RUNNER_TEMP/back/exit.txt")"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: back
+          path: ${{ runner.temp }}/back
+          retention-days: 3
