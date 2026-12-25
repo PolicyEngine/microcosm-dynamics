@@ -155,6 +155,8 @@ def reference_group(
             "BAD_PANEL": ~(np.isfinite(pay) & (pay >= 0))
             | ~(np.isfinite(weight) & (weight > 0))
             | ~panel["age"].between(AGE_MIN, AGE_MAX)
+            | panel["person_id"].isna()
+            | (panel["period"] % 1 != 0)
             | panel.duplicated(["person_id", "period"])
         }
     )

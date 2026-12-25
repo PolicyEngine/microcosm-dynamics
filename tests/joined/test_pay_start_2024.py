@@ -510,8 +510,12 @@ def test_the_reference_group_has_a_mean_and_the_last_weight():
         ("age", 65),
         ("weight", 0.0),
         ("period", 2022),
+        ("period", 2022.5),
+        ("period", UNKNOWN),
+        ("person_id", UNKNOWN),
     ):
-        wrong = rows.copy()
+        wrong = rows.astype({"person_id": float, "period": float})
+        wrong["age"] = wrong["age"].astype(float)
         wrong.loc[1, column] = cell
         refused("BAD_PANEL", reference_group, wrong, index)
     refused("BAD_PANEL", reference_group, rows.iloc[:0], index)
