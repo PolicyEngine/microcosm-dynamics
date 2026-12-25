@@ -110,12 +110,17 @@ class PeriodMeasures:
 
 @dataclass(frozen=True)
 class SummaryResult:
-    """The module retains the accounts' full-range depletion years."""
+    """The module retains the accounts' full-range depletion years.
+
+    ``account_result`` is the accounts run that every measure comes from. It
+    shows what the payable path paid, its tax on benefits and its reserves.
+    """
 
     annual: tuple[AnnualMeasures, ...]
     separate_payable: tuple[SeparatePayableRatio, ...]
     period: tuple[PeriodMeasures, ...]
     depletion_years: Mapping[str, int | None]
+    account_result: accounts.AccountResult
 
 
 def _integer(value: object, label: str) -> None:
@@ -332,7 +337,7 @@ def summarize_funds(
         for fund, rows in period_rows.items()
     )
     return SummaryResult(
-        tuple(annual), separate, period, result.depletion_years
+        tuple(annual), separate, period, result.depletion_years, result
     )
 
 

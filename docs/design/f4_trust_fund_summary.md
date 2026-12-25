@@ -61,8 +61,11 @@ to prevent fixed-width overflow.
   for the kind and target keys, and exact `Fraction` interest rates.
   The entry point validates records without coercion.
 
-`SummaryResult(annual, separate_payable, period, depletion_years)` holds
-three tuples of frozen rows and the accounts' read-only depletion mapping.
+`SummaryResult(annual, separate_payable, period, depletion_years,
+account_result)` holds three tuples of frozen rows, the accounts' read-only
+depletion mapping and the `AccountResult` that the summary was made from. The
+last one shows the cost paid, the tax on it and the closing reserves of the
+payable path.
 The module orders annual rows by year then OASI, DI, `OASDI_combined`,
 separate rows by year and period rows in the same fund order.
 
@@ -182,6 +185,7 @@ bounds for ranges and directions of change.
 19. A string subclass that always compares unequal still gives the exact opening-balance discounts and a plain string on every row. `test_interest_convention_snapshot`
 
 `test_the_summary_hands_on_the_tax_on_paid_benefits`,
+`test_the_summary_holds_the_one_result_that_it_was_made_from`,
 `test_the_reserve_left_by_a_smaller_payment_reaches_the_next_ratio` and
 `test_a_taxed_shortfall_without_a_function_stops_by_name` check the tax on
 paid benefits. `test_two_year_period` and `test_year_zero_ends_period_early` check hand

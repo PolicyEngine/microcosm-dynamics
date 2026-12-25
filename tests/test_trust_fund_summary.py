@@ -1041,23 +1041,46 @@ def taxed_case(rows, taxes, **changes):
     )
 
 
+def one_person_short():
+    """INVENTED dollars: payroll tax 18000, no reserves, 24000 due, 1020 tax."""
+    return taxed_case(
+        [(1_800_000, 2_400_000, 0, 0, 10_000_000, F(0))],
+        {2030: (102_000, 0)},
+        first=2030,
+    )
+
+
 @BOTH
 def test_the_summary_hands_on_the_tax_on_paid_benefits(convention):
-    # INVENTED dollars: payroll tax 18000, benefits 24000, no reserves. One
-    # person owes 300 + 0.03 P, so P = 18300 / 0.97 = 18865.98.
+    # The person owes 300 + 0.03 P, so P = 18300 / 0.97 = 18865.98.
     def paid_tax(fund, year, paid):
         return int(30_000 + F(3, 100) * paid + F(1, 2))
 
-    case = taxed_case(
-        [(1_800_000, 2_400_000, 0, 0, 10_000_000, F(0))], [(102_000, 0)]
-    )
-    alone = accounts.account_funds(
+    case = one_person_short()
+    result = run(case, convention, paid_benefit_tax=paid_tax)
+    assert result.account_result == accounts.account_funds(
         case["flows"],
         opening_reserves=case["opening_reserves"],
         interest_rates=case["interest_rates"],
         interest_convention=convention,
         paid_benefit_tax=paid_tax,
     )
+    for fund in ("OASI", "OASDI_combined"):
+        row = next(
+            row
+            for row in result.account_result.rows
+            if row.fund == fund and row.path == "payable"
+        )
+        assert (row.cost_paid, row.benefit_tax) == (1_886_598, 86_598)
+        assert row.closing_reserves == 0
+        assert result.depletion_years[fund] == 2030
+    # The rates keep the scheduled tax: 18000 + 1020 over 100000.
+    assert result.annual[0].income_rate == F(1902, 10_000)
+    assert result.annual[0].cost_rate == F(24, 100)
+
+
+@BOTH
+def test_the_summary_holds_the_one_result_that_it_was_made_from(convention):
     original, kept = accounts.account_funds, []
 
     def keep(*args, **kwargs):
@@ -1065,20 +1088,10 @@ def test_the_summary_hands_on_the_tax_on_paid_benefits(convention):
         return kept[-1]
 
     with patch.object(accounts, "account_funds", keep):
-        result = run(case, convention, paid_benefit_tax=paid_tax)
-    assert [row.rows for row in kept] == [alone.rows]
-    for fund in ("OASI", "OASDI_combined"):
-        row = next(
-            row
-            for row in kept[0].rows
-            if row.fund == fund and row.path == "payable"
-        )
-        assert (row.cost_paid, row.benefit_tax) == (1_886_598, 86_598)
-        assert row.closing_reserves == 0
-        assert result.depletion_years[fund] == 0
-    # The rates keep the scheduled tax: 18000 + 1020 over 100000.
-    assert result.annual[0].income_rate == F(1902, 10_000)
-    assert result.annual[0].cost_rate == F(24, 100)
+        result = run(sample_case(), convention)
+    assert len(kept) == 1
+    assert result.account_result is kept[0]
+    assert fields(result)[-1].name == "account_result"
 
 
 @BOTH
@@ -1103,9 +1116,8 @@ def test_the_reserve_left_by_a_smaller_payment_reaches_the_next_ratio(
 
 @BOTH
 def test_a_taxed_shortfall_without_a_function_stops_by_name(convention):
-    short = taxed_case([(18, 24, 0, 0, 100, F(0))], [(1, 0)])
-    with pytest.raises(accounts.PaidTaxMissingError, match="OASI .* 0"):
-        run(short, convention)
+    with pytest.raises(accounts.PaidTaxMissingError, match="OASI .* 2030"):
+        run(one_person_short(), convention)
     # The pooled account asks for itself when each fund alone can pay.
     pooled = taxed_case(
         [(0, 50, 0, 0, 1, F(0)), (0, 0, 5, 100, 1, F(0))],

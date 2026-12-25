@@ -22,10 +22,10 @@ cleared definitions extract for them. This note supplies no formula for them.
 
 - `AnnualFlow(fund, year, noninterest_income, scheduled_cost, benefit_tax)`
   accepts `OASI` or `DI`, a built-in integer year and built-in integer cents.
-  `benefit_tax` is the income tax on the fund's scheduled benefits of the
-  year. It has no default, and `noninterest_income` leaves it out.
-  `noninterest_income` and `scheduled_cost` are non-negative. The tax may be
-  negative, but not by more than `noninterest_income`.
+  `noninterest_income` and `scheduled_cost` are non-negative. `benefit_tax`
+  is the income tax on the fund's scheduled benefits of the year, in built-in
+  integer cents, and has no default. `noninterest_income` leaves it out. It
+  may be negative, but not by more than `noninterest_income`.
 - `AnnualRate(year, rate)` accepts a built-in integer year and a non-negative
   `fractions.Fraction`. Each year's rate applies to both funds. The engine
   rebuilds each rate from plain integers, because a NumPy integer inside a
@@ -33,9 +33,8 @@ cleared definitions extract for them. This note supplies no formula for them.
 - `AccountRow(fund, year, path, opening_reserves, noninterest_income,
   interest, scheduled_cost, cost_paid, shortfall, closing_reserves,
   benefit_tax)` records every money field as a `Fraction` of cents. `path`
-  names `scheduled` or `payable`. Here `noninterest_income` is all income
-  without interest, and `benefit_tax` is the part of it that the path really
-  used as tax on benefits.
+  names `scheduled` or `payable`. `benefit_tax` is the tax that the path
+  really used, and `noninterest_income` includes it.
 - `AccountResult(rows, separate_payable, depletion_years)` holds tuples of
   rows and a read-only mapping of fund names to depletion years or `None`.
 
@@ -48,16 +47,16 @@ account_funds(
     opening_reserves: Mapping[str, int],
     interest_rates: Iterable[AnnualRate],
     interest_convention: Literal["opening_balance", "mid_year_flows"],
-    paid_benefit_tax: Callable[[str, int, int], int] | None = None,
+    paid_benefit_tax: PaidBenefitTax | None = None,
 ) -> AccountResult
 ```
 
-`paid_benefit_tax(fund, year, cost_paid)` returns the tax on benefits, in
-built-in integer cents, if only `cost_paid` whole cents of the year's
-scheduled cost are paid. `fund` is `OASI`, `DI` or `OASDI_combined`. The
-engine asks only in a year in which that account falls short. Whoever writes
-the function knows which part of the cost is benefits and assumes how a
-shortfall falls on people; no law says how.
+The function `(fund, year, cost_paid) -> tax` works in whole cents and is
+asked for `OASI`, `DI` and `OASDI_combined`, only in a year that falls short.
+`summarize_funds` hands it on. It returns the tax on benefits if only
+`cost_paid` of the year's scheduled cost is paid. Whoever writes it knows
+which part of the cost is benefits, and must name a rule for how a shortfall
+falls on people; we know of none in the statute.
 
 The caller supplies exactly `OASI` and `DI` opening reserves, non-negative
 integer cents. Both funds must cover the same nonempty contiguous range;
@@ -70,9 +69,10 @@ Constructing a record stores values; `account_funds` validates them.
 then payable OASI, DI, `OASDI_combined`. The scheduled combined row sums
 the separate scheduled rows in every money field. The engine independently
 runs the payable combined account with summed income, cost and opening
-reserves, and asks for its tax as `OASDI_combined`. `separate_payable` contains one `OASDI_separate` payable row per
-year, summing the separate funds in every money field. It allows callers to
-compare pooling with separate accounting without confusing either result.
+reserves, and asks for its tax as `OASDI_combined`. `separate_payable`
+contains one `OASDI_separate` payable row per year, summing the separate
+funds in every money field. It allows callers to compare pooling with
+separate accounting without confusing either result.
 Metadata labels identify rows; the sum identities concern the eight money
 fields. The engine reports depletion for OASI, DI and `OASDI_combined`.
 
@@ -90,10 +90,10 @@ Every domain refusal derives from `AccountInputError`, a `ValueError`:
 | Error | Caller input that the engine refuses |
 | --- | --- |
 | `ExactValueError` | Wrong record type; non-integer year, flow, benefit tax or reserve; non-`Fraction` rate |
-| `NegativeFlowError` | Negative noninterest income or scheduled cost; a negative tax on benefits larger than the other income |
+| `NegativeFlowError` | Negative noninterest income or scheduled cost; income and tax on benefits together below 0, scheduled or paid |
 | `PaidTaxMissingError` | A year with tax on benefits falls short and `paid_benefit_tax` is `None`; the message names fund and year |
 | `PaidTaxInvalidError` | `paid_benefit_tax` returns something other than a built-in integer, or contradicts the tax on scheduled benefits |
-| `PaidTaxUnsettledError` | The tax on paid benefits neither repeats nor swaps after 100 rounds |
+| `PaidTaxUnsettledError` | No stable tax on paid benefits after 100 rounds |
 | `NegativeOpeningReservesError` | Negative opening reserves |
 | `NegativeRateError` | Negative rate |
 | `DuplicateYearError` | Repeated year within one fund or within the rate series |
@@ -113,10 +113,9 @@ reports the first validation defect it reaches.
 
 ## Annual arithmetic and the closed-form solve
 
-Let B denote the path's opening reserves, I all income without interest, the
-tax on benefits included, C scheduled
-cost, P cost actually paid, r the year's common rate, J interest and E
-closing reserves. The engine always uses E = B + I + J − P and records
+Let B denote the path's opening reserves, I all income without interest, C
+scheduled cost, P cost actually paid, r the year's common rate, J interest
+and E closing reserves. The engine always uses E = B + I + J − P and records
 shortfall C − P. Next year's B equals this year's E.
 
 The scheduled path sets P = C, including after reserves become negative.
@@ -138,17 +137,12 @@ P = min(C, capacity)
 
 The denominator is strictly positive for every allowed rate. Substitution
 into the interest definition gives exact zero closing reserves when the
-fund runs short.
+fund runs short, unless the tax swaps.
 
-The note to 42 U.S.C. 401 credits a fund with the tax due on "payments from
-such payor fund", so benefits that are not paid bring no tax. The scheduled
-path takes the tax on scheduled benefits. The payable path starts with the
-same I. If C exceeds capacity, it rounds P down to whole cents, asks
-`paid_benefit_tax` for the tax on it, and works out P again, until the tax
-repeats. If the tax swaps between two values, the engine takes the smaller
-payment with the tax that belongs to it, and the difference stays in the
-fund. The part of the tax that the 1993 law gives to Hospital Insurance
-stays outside.
+I holds the tax on benefits, which depends on P. In a shortfall year the
+engine works out P with the scheduled tax, asks for the tax on P in whole
+cents, and repeats until the tax repeats. If rounding makes it swap between
+two values, the smaller payment holds and the difference stays in the fund.
 
 The engine carries no shortfall to a later year. Positive
 later income can fund full payment even after an earlier shortfall. It
@@ -194,13 +188,16 @@ choices. The combined scenario does not implement a statutory merger.
 
 Scheduled cost and noninterest income are inputs. The engine does not know
 whether they include benefits, administrative expenses, the railroad
-interchange or general fund transfers. Taxes on benefits belong in
-`benefit_tax` and not in `noninterest_income`. The caller must
-choose their contents and avoid double counting. A caller who needs
-fund-specific rates must run funds separately, for example by pairing the
-active fund with a zero-flow, zero-reserve second account and supplying the
-active fund's rate series. The `OASDI_combined` run does not apply across
-funds with different rates.
+interchange or general fund transfers. The caller must choose their contents
+and avoid double counting. A caller who needs fund-specific rates must run
+funds separately, for example by pairing the active fund with a zero-flow,
+zero-reserve second account and supplying the active fund's rate series. The
+`OASDI_combined` run does not apply across funds with different rates.
+
+Income tax on benefits follows what each path pays. The note to 42 U.S.C.
+401 credits a fund with the tax due on "payments from such payor fund", so
+benefits that aren't paid bring no tax. The part of the tax that the 1993 law
+gives to Hospital Insurance stays outside.
 
 ## Invariants and tests
 
@@ -224,6 +221,7 @@ checks a forty-year range.
 | At zero rates, cumulative combined payment never falls below cumulative separate payment | `test_zero_rate_cumulative_combined_payment_bound` under both conventions |
 | Mid-year shortfall solution satisfies its defining equation exactly | `test_closed_form_substitution` |
 | Only paid benefits bring tax, on each account by its own payment | `test_only_paid_benefits_bring_tax`; `test_each_account_asks_for_the_tax_on_its_own_payment`; `test_paid_tax_invariants_and_independent_solution` |
+| If the tax swaps between two values, the smaller payment holds and the difference stays in the fund | `test_a_tax_that_swaps_takes_the_smaller_payment` |
 | Repeat calls and arbitrary input row orders preserve results | `test_determinism_and_row_order` |
 | A separate end-balance recurrence reproduces every exact field for each account and path | `test_path_invariants_and_independent_recomputation` with `independent_path` |
 
