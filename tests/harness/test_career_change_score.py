@@ -39,8 +39,13 @@ UNKNOWN = float("nan")
 LN2 = math.log(2)
 
 
-def careers(rows, name="a set", concept="labor income"):
-    return CareerSet(name, concept, pd.DataFrame(rows, columns=COLUMNS))
+def a_set(rows, copied_years=()):
+    return CareerSet("a set", "labor income", rows, copied_years)
+
+
+def careers(rows, name="a set", concept="labor income", copied_years=()):
+    frame = pd.DataFrame(rows, columns=COLUMNS)
+    return CareerSet(name, concept, frame, copied_years)
 
 
 def score(
@@ -274,6 +279,31 @@ def test_equal_pay_against_the_index_ties_at_the_start_and_at_the_end(varied):
     assert_refused(cell(result, "persistence"), "no_spread")
 
 
+def test_equal_real_pay_ties_however_it_was_computed():
+    """The logs of this pay lie on both sides of a step of 12 decimals."""
+    index = {2010: 1_300, 2011: 1_000, 2012: 1_300}
+    rows = [
+        (person, year, 30 + year - 2010, "female", 23_712 / 7 * level, 1)
+        for person in range(4)
+        for year, level in index.items()
+    ]
+    result = score(careers(rows), start_years=(2010, 2011), index=index)
+    assert_refused(cell(result, "rank_persistence"), "no_spread")
+    assert_refused(cell(result, "persistence"), "no_spread")
+    assert_cell(cell(result, "growth_mean"), 0, 0)
+    assert_cell(cell(result, "growth_sd"), 0, 0)
+
+
+def test_a_cent_on_ten_million_dollars_is_no_tie():
+    pay = [10_000_000.00, 10_000_000.01, 10_000_000.02]
+    rows = [
+        (person, 2010 + n, 30 + n, "female", amount, 1)
+        for person, amount in enumerate(pay)
+        for n in (0, 1)
+    ]
+    assert_cell(cell(score(careers(rows)), "rank_persistence"), 1, 1)
+
+
 # --- refusals -------------------------------------------------------------
 
 
@@ -316,8 +346,8 @@ def drawn_careers(respondents):
 
 def test_copies_of_a_respondent_are_one_person():
     rows = drawn_careers(respondents=4)
-    plain = CareerSet("a set", "labor income", rows[COLUMNS])
-    drawn = CareerSet("a set", "labor income", rows)
+    plain = a_set(rows[COLUMNS])
+    drawn = a_set(rows)
     result = score(plain, drawn, min_people=10)
     for measure in MEASURES:
         found = cell(result, measure)
@@ -333,8 +363,8 @@ def test_copies_of_a_respondent_are_one_person():
 
 def test_the_respondents_change_no_statistic_and_no_count():
     rows = drawn_careers(respondents=4)
-    plain = CareerSet("a set", "labor income", rows[COLUMNS])
-    drawn = CareerSet("a set", "labor income", rows)
+    plain = a_set(rows[COLUMNS])
+    drawn = a_set(rows)
     result = score(plain, drawn, min_people=1)
     women = result.cells[result.cells["sex"] == "female"]
     assert list(women["reference"]) == list(women["candidate"])
@@ -345,7 +375,7 @@ def test_the_respondents_change_no_statistic_and_no_count():
 
 
 def test_as_many_respondents_as_min_people_are_enough():
-    drawn = CareerSet("a set", "labor income", drawn_careers(respondents=10))
+    drawn = a_set(drawn_careers(respondents=10))
     found = cell(score(drawn, min_people=10), "persistence")
     assert found["people_reference"] == 10
     assert found["refusal_reference"] == ""
@@ -353,13 +383,25 @@ def test_as_many_respondents_as_min_people_are_enough():
     assert_refused(found, "too_few_people")
 
 
-@pytest.mark.parametrize("missing", [None, UNKNOWN, pd.NA])
+@pytest.mark.parametrize("mark", ["support_clone_index", "support_channel"])
+def test_copies_of_nobody_known_are_refused(mark):
+    rows = drawn_careers(respondents=4).assign(**{mark: 0})
+    a_set(rows)
+    with pytest.raises(CareersNotComparable) as caught:
+        a_set(rows.drop(columns="source_person_id"))
+    assert caught.value.reason == "source_person_missing"
+    assert caught.value.details == {"marks": [mark]}
+
+
+@pytest.mark.parametrize("missing", [None, UNKNOWN, pd.NA, "", b""])
 def test_a_missing_respondent_is_refused(missing):
     rows = drawn_careers(respondents=4)
     rows["source_person_id"] = rows["source_person_id"].astype(object)
-    rows.loc[3, "source_person_id"] = missing
-    with pytest.raises(ValueError, match="needs a source_person_id"):
-        CareerSet("a set", "labor income", rows)
+    rows.at[3, "source_person_id"] = missing
+    with pytest.raises(CareersNotComparable) as caught:
+        a_set(rows)
+    assert caught.value.reason == "source_person_gaps"
+    assert caught.value.details == {"rows": 1}
 
 
 def test_rank_persistence_needs_three_pairs():
@@ -438,6 +480,47 @@ def test_index_year_missing_stops_the_score(year):
     assert caught.value.details == {"years": [year]}
 
 
+def every_second_year(copied_years):
+    """Pay drawn in 2010 and 2012, each time repeated in the next year."""
+    drawn_pay = {2010: (100, 200, 400, 800), 2012: (200, 100, 800, 400)}
+    rows = [
+        (person, year + n, 30 + year + n - 2010, "female", amount, 1)
+        for year, amounts in drawn_pay.items()
+        for person, amount in enumerate(amounts)
+        for n in (0, 1)
+    ]
+    return careers(rows, copied_years=copied_years)
+
+
+@pytest.mark.parametrize("side", SIDES)
+@pytest.mark.parametrize(
+    ("starts", "copied"),
+    [((2010,), [2011]), ((2011,), [2011]), ((2010, 2012), [2011, 2013])],
+    ids=["at the end", "at the start", "two end years"],
+)
+def test_a_copied_start_or_end_year_stops_the_score(side, starts, copied):
+    sets = dict.fromkeys(SIDES, every_second_year(()))
+    sets[side] = every_second_year((2011, 2013))
+    with pytest.raises(CareersNotComparable) as caught:
+        score(**sets, start_years=starts)
+    assert caught.value.reason == "years_copied"
+    assert caught.value.details == {"set": side, "years": copied}
+
+
+def test_the_years_that_were_drawn_are_scored():
+    result = score(every_second_year((2011, 2013)), horizon=2)
+    for measure in ("persistence", "rank_persistence"):
+        assert_cell(cell(result, measure), 0.6, 0.6)
+
+
+def test_a_set_has_to_say_which_years_are_copied():
+    rows = pd.DataFrame(pairs((10, 20)), columns=COLUMNS)
+    with pytest.raises(TypeError, match="copied_years"):
+        CareerSet("a set", "labor income", rows)
+    assert a_set(rows, [2011]).copied_years == (2011,)
+    assert_plain_value_error(lambda: a_set(rows, (2010.5,)))
+
+
 def assert_plain_value_error(call):
     with pytest.raises(ValueError) as caught:
         call()
@@ -447,9 +530,7 @@ def assert_plain_value_error(call):
 @pytest.mark.parametrize("column", COLUMNS)
 def test_a_missing_column_is_refused(column):
     rows = pd.DataFrame(pairs((10, 20)), columns=COLUMNS)
-    assert_plain_value_error(
-        lambda: CareerSet("a set", "labor income", rows.drop(columns=column))
-    )
+    assert_plain_value_error(lambda: a_set(rows.drop(columns=column)))
 
 
 @pytest.mark.parametrize(
@@ -474,10 +555,10 @@ def test_a_missing_column_is_refused(column):
 )
 def test_a_malformed_row_is_refused(column, value):
     rows = pd.DataFrame(pairs((10, 20), (30, 40)), columns=COLUMNS)
-    CareerSet("a set", "labor income", rows)
+    a_set(rows)
     rows[column] = rows[column].astype(object)
     rows.loc[0, column] = value
-    assert_plain_value_error(lambda: CareerSet("a set", "labor income", rows))
+    assert_plain_value_error(lambda: a_set(rows))
 
 
 def test_two_rows_for_a_person_and_year_are_refused():
@@ -539,7 +620,7 @@ def test_an_index_value_must_be_positive_and_finite(value, year):
 
 def test_a_set_keeps_its_own_copy_and_the_score_changes_nothing():
     rows = pd.DataFrame(pairs((10, 20), (30, 40)), columns=COLUMNS)
-    kept = CareerSet("a set", "labor income", rows)
+    kept = a_set(rows)
     before = rows.copy()
     first = score(kept)
     rows["earnings"] = 0
@@ -594,7 +675,7 @@ def test_unknown_pay_is_whatever_pandas_calls_missing(missing):
     rows = pd.DataFrame(pairs((10, 15), (10, 20)), columns=COLUMNS)
     rows["earnings"] = rows["earnings"].astype(object)
     rows.loc[1, "earnings"] = missing
-    result = score(CareerSet("a set", "labor income", rows))
+    result = score(a_set(rows))
     assert_cell(cell(result, "growth_mean"), LN2, LN2)
     counts = result.counts.set_index("class").loc["end_unknown"]
     assert counts["rows"].sum() == 2  # one in each set
@@ -734,7 +815,7 @@ def planted(persistence, seed):
                 }
             )
         )
-    return CareerSet("drawn", "labor income", pd.concat(years))
+    return CareerSet("drawn", "labor income", pd.concat(years), ())
 
 
 def test_a_planted_change_in_persistence_shows():

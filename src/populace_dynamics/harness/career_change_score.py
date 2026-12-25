@@ -65,17 +65,23 @@ MEASURES: dict[str, tuple[str, ...]] = {
     "rank_persistence": ("both",),
 }
 _COLUMNS = ("person_id", "year", "age", "sex", "earnings", "weight")
-#: Log pay is rounded to this many decimals, so that equal pay ties.
-_LOG_DECIMALS = 12
+#: Columns that say that a set holds copies of its respondents.
+_COPY_MARKS = ("support_clone_index", "support_channel")
+#: Log pay this close to the next lower one ties with it. Equal real pay,
+#: computed in two years, differs by about 1e-15; a cent on $10 million is
+#: 1e-9, so different pay in one year never ties.
+_SAME_LOG_PAY = 1e-10
 #: ``weighted_spearman`` gives no correlation for fewer pairs.
 _FEWEST_RANKED_PAIRS = 3
 
 
 class CareersNotComparable(ValueError):
-    """The two sets can't be scored against each other.
+    """A set can't be scored, or not against the other one.
 
-    ``reason`` is ``concept_differs``, ``years_not_covered`` or
-    ``index_year_missing``; ``details`` says what differs or is missing.
+    ``reason`` is ``source_person_missing`` or ``source_person_gaps`` for a
+    set whose respondents aren't known, and ``concept_differs``,
+    ``years_not_covered``, ``years_copied`` or ``index_year_missing`` for a
+    score; ``details`` says what differs, is missing or is copied.
     """
 
     def __init__(self, reason: str, **details: object) -> None:
@@ -97,12 +103,21 @@ class CareerSet:
     In a set of drawn careers, one survey respondent can stand behind many
     people. The further column ``source_person_id`` then names each row's
     respondent, and a pair takes that of its start row. Without the column,
-    every ``person_id`` is a respondent.
+    every ``person_id`` is a respondent, unless ``support_clone_index`` or
+    ``support_channel`` says that the rows hold copies: such a set is
+    refused, and so is one with a gap in ``source_person_id``.
+
+    ``copied_years`` names the years whose pay only repeats or averages a
+    neighboring year, as where a law draws pay in every second year; it is
+    empty if there are none. Between a year and its repeat, pay shows no
+    spread in growth and a persistence of 1, so none of these years can be a
+    start or end year.
     """
 
     name: str
     concept: str
     rows: pd.DataFrame
+    copied_years: tuple[int, ...]
 
     def __post_init__(self) -> None:
         for field in ("name", "concept"):
@@ -111,7 +126,9 @@ class CareerSet:
                 raise ValueError(f"a career set needs a {field}, not {text!r}")
         rows = self.rows.copy()
         _checked_rows(rows)
+        years = tuple(_integer(y, "a copied year") for y in self.copied_years)
         object.__setattr__(self, "rows", rows)
+        object.__setattr__(self, "copied_years", years)
 
 
 @dataclass(frozen=True)
@@ -195,10 +212,8 @@ def score_career_changes(
         )
     starts = settings.start_years
     needed = sorted({*starts, *(year + settings.horizon for year in starts)})
-    sides = {
-        "reference": _checked_rows(reference.rows),
-        "candidate": _checked_rows(candidate.rows),
-    }
+    sets = {"reference": reference, "candidate": candidate}
+    sides = {side: _checked_rows(held.rows) for side, held in sets.items()}
     for side, rows in sides.items():
         covered = set(rows["year"])
         absent = [year for year in needed if year not in covered]
@@ -206,6 +221,9 @@ def score_career_changes(
             raise CareersNotComparable(
                 "years_not_covered", set=side, years=absent
             )
+        copied = [year for year in needed if year in sets[side].copied_years]
+        if copied:
+            raise CareersNotComparable("years_copied", set=side, years=copied)
     absent = [year for year in needed if year not in index]
     if absent:
         raise CareersNotComparable("index_year_missing", years=absent)
@@ -252,6 +270,20 @@ def _numbers(rows: pd.DataFrame, column: str) -> np.ndarray:
         raise ValueError(f"{column} holds something but numbers") from error
 
 
+def _respondents(rows: pd.DataFrame) -> pd.Series:
+    """The respondent behind each row; copies are no evidence of many."""
+    if "source_person_id" not in rows.columns:
+        marks = [mark for mark in _COPY_MARKS if mark in rows.columns]
+        if marks:
+            raise CareersNotComparable("source_person_missing", marks=marks)
+        return rows["person_id"]
+    source = rows["source_person_id"]
+    gaps = source.isna() | source.isin(["", b""])
+    if gaps.any():
+        raise CareersNotComparable("source_person_gaps", rows=int(gaps.sum()))
+    return source
+
+
 def _checked_rows(rows: pd.DataFrame) -> pd.DataFrame:
     """The columns that the score uses, or a ValueError for malformed rows."""
     absent = [column for column in _COLUMNS if column not in rows.columns]
@@ -259,16 +291,10 @@ def _checked_rows(rows: pd.DataFrame) -> pd.DataFrame:
         raise ValueError(f"the career rows lack the column(s) {absent}")
     if rows["person_id"].isna().any():
         raise ValueError("every career row needs a person_id")
-    # Copies of one respondent's career are no evidence of many careers.
-    respondent = "person_id"
-    if "source_person_id" in rows.columns:
-        respondent = "source_person_id"
-        if rows[respondent].isna().any():
-            raise ValueError("every career row needs a source_person_id")
     checked = pd.DataFrame(
         {
             "person": pd.factorize(rows["person_id"])[0],
-            "respondent": pd.factorize(rows[respondent])[0],
+            "respondent": pd.factorize(_respondents(rows))[0],
             "year": _numbers(rows, "year"),
             "age": _numbers(rows, "age"),
             "sex": rows["sex"].to_numpy(dtype=object),
@@ -291,6 +317,18 @@ def _checked_rows(rows: pd.DataFrame) -> pd.DataFrame:
     if (checked.groupby("person")["sex"].nunique() > 1).any():
         raise ValueError("a person's sex changes between rows")
     return checked
+
+
+def _tied(values: np.ndarray) -> np.ndarray:
+    """The values; one as close as ``_SAME_LOG_PAY`` to the next lower one
+    takes the same value.
+    """
+    order = np.argsort(values, kind="stable")
+    ascending = values[order]
+    first = np.diff(ascending, prepend=-np.inf) > _SAME_LOG_PAY
+    tied = np.empty_like(values)
+    tied[order] = ascending[first][np.cumsum(first) - 1]
+    return tied
 
 
 def _classified(
@@ -344,7 +382,7 @@ def _classified(
     def log_real_pay(pay: np.ndarray, years: pd.Series) -> np.ndarray:
         real = np.full(len(rows), np.nan)
         levels = np.array([index[y] for y in years[both]], dtype=np.float64)
-        real[both] = np.round(np.log(pay[both] / levels), _LOG_DECIMALS)
+        real[both] = _tied(np.log(pay[both] / levels))
         return real
 
     return pd.DataFrame(
