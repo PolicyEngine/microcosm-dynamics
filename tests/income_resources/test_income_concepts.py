@@ -480,13 +480,21 @@ def test_refused_people(change):
 
 
 @pytest.mark.parametrize("definition, choice", CASES)
-def test_refusals_that_need_somebody_alone(definition, choice):
+def test_refusals_that_a_couple_would_hide(definition, choice):
     # In a couple, another refusal would answer for each of these.
     elsewhere = person(2, household=2, family=2, year=2011)
     for people, words in (
         (frame(person(1, household=None)), "household_id is missing"),
         (frame(person(1, spouse_person_id=9)), "isn't there"),
         (frame(person(1, spouse_person_id=2), elsewhere), "isn't there"),
+        (
+            frame(
+                person(1, spouse_person_id=2),
+                person(2, spouse_person_id=3),
+                person(3, spouse_person_id=2),
+            ),
+            "person 1 in 2012 isn't there or doesn't link back",
+        ),
     ):
         with pytest.raises(ValueError, match=words):
             add_up_income(people, definition, co_resident_assets=choice)
