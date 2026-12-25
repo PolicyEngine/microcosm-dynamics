@@ -319,17 +319,15 @@ def test_the_spread_rest_of_the_pile_stays_ahead():
 
 def test_the_label_names_the_limit_that_sets_the_month():
     reform = r.Law(780, 760)
-    # 757 moves by -24 to 733, before both limits.
+    # 770 falls by 24 to 746, before the reform's first month.
     for not_before, month, label in (
         (745, 760, "RAISED_TO_FIRST_AGE"),
-        (757, 760, "RAISED_TO_FIRST_AGE"),
+        (760, 760, "RAISED_TO_FIRST_AGE"),
+        (765, 765, "RAISED_TO_ENTRY"),
     ):
-        moved = move(757, reform=reform, not_before=not_before)
-        assert (moved.month, moved.labels[-1]) == (month, label)
-        assert "RAISED_TO_ENTRY" not in moved.labels
-    moved = move(770, reform=reform, not_before=765)
-    assert (moved.month, moved.labels[-1]) == (765, "RAISED_TO_ENTRY")
-    assert "RAISED_TO_FIRST_AGE" not in moved.labels
+        moved = move(770, reform=reform, not_before=not_before)
+        assert moved.month == month
+        assert moved.labels == ("COUPLES_CHOOSE_ALONE", "OUTSIDE_PAST", label)
 
 
 def test_whoever_has_claimed_already_is_not_moved():

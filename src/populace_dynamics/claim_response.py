@@ -57,7 +57,8 @@ CLAIMS_HELD_FIXED = "CLAIMS_HELD_FIXED"
 #: the person now claims.
 RAISED_TO_FIRST_AGE = "RAISED_TO_FIRST_AGE"
 #: The month lay in the past, so the person claims in the first month in
-#: which they still can. Of the two limits, the later one gives the label.
+#: which they still can. Of the two limits, the later one gives the label,
+#: and the first age if they are the same month.
 RAISED_TO_ENTRY = "RAISED_TO_ENTRY"
 #: The reform's FRA is above 67, which no cohort has seen, or below the
 #: person's own today, and no FRA has fallen yet.
