@@ -346,6 +346,14 @@ def test_post_review_sources_are_outside_historical_reducer_identity():
             "src/populace_dynamics/income_resources/ssi/parameter_evidence.py"
         ),
         Path("src/populace_dynamics/income_resources/ssi/parameters.py"),
+        Path("src/populace_dynamics/income_resources/ssi/example_outcomes.py"),
+        Path(
+            "src/populace_dynamics/income_resources/ssi/worked_example_answers.json"
+        ),
+        Path(
+            "src/populace_dynamics/income_resources/ssi/worked_example_facts.json"
+        ),
+        Path("src/populace_dynamics/income_resources/ssi/worked_examples.py"),
         Path("src/populace_dynamics/income_resources/contribution_limits.py"),
         Path("src/populace_dynamics/income_resources/early_distribution.py"),
         Path("src/populace_dynamics/income_resources/pension_cola.py"),
@@ -356,6 +364,8 @@ def test_post_review_sources_are_outside_historical_reducer_identity():
         Path("src/populace_dynamics/data/psid_job_crosswalk.py"),
         Path("src/populace_dynamics/data/psid_job_crosswalk_evidence.py"),
         Path("src/populace_dynamics/data/psid_job_crosswalk_registry.py"),
+        Path("src/populace_dynamics/income_resources/starting_wealth.py"),
+        Path("src/populace_dynamics/income_resources/rank_ageing.py"),
     )
     assert reducer.POST_REVIEW_SHARED_SOURCE_BLOBS == {
         Path(
@@ -707,11 +717,13 @@ def test_post_review_exclusions_are_unreachable_from_birth_evidence():
         "populace_dynamics.income_resources.ssi._child",
         "populace_dynamics.income_resources.ssi.contract",
         "populace_dynamics.income_resources.ssi.dataset_worker",
+        "populace_dynamics.income_resources.ssi.example_outcomes",
         "populace_dynamics.income_resources.ssi.parameter_evidence",
         "populace_dynamics.income_resources.ssi.parameters",
         "populace_dynamics.income_resources.ssi.pinning",
         "populace_dynamics.income_resources.ssi.records",
         "populace_dynamics.income_resources.ssi.runner",
+        "populace_dynamics.income_resources.ssi.worked_examples",
     }
     assert ssi_modules.issubset(module_paths)
     assert ssi_modules.isdisjoint(reachable), (

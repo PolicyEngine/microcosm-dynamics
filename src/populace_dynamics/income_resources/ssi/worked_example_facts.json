@@ -1,0 +1,3307 @@
+{
+  "about": [
+    "Every household here is invented. None describes a real person, and none comes from a survey or a case file.",
+    "Each row asks what federal law gives an invented household. Its own words, plus the defaults below for every field it leaves out, are all the facts there are.",
+    "A sentence that begins with 'Suppose' states a premise. Take it as given and work out the amount from there. The file also takes as given whether a person meets SSI's definitions of blindness and disability.",
+    "The numbers hide the order the rows were written in and the result each should have, and nothing more. Some rows use the benefit rates of an earlier year. A reader who knows SSA's published examples could recognise those rows by their rates. In this set, seven pairs of rates belong only to rows based on SSA's examples.",
+    "All amounts are dollars, written as strings so that they stay exact."
+  ],
+  "fields": {
+    "id": "The household's number. It hides the order the rows were written in and the result each should have.",
+    "year": "The calendar year whose rules apply.",
+    "individual_rate": "The monthly federal benefit rate for one person. Use it in every month, in place of the published rate for the year.",
+    "couple_rate": "The monthly federal benefit rate for a couple. Use it in every month, in place of the published rate for the year.",
+    "people": "The people whose income, property or claim matters. Others are described in the row's words.",
+    "asked": "Whose figure is wanted, which quantity, and for which months.",
+    "timing": "Whether anything changes during the year, and how things stood before it.",
+    "residence": "Where the people live, and whether anyone is in a public institution.",
+    "home": "Who owns or rents the home, who lives there, and who pays for housing and food.",
+    "public_assistance": "Payments based on need that anyone in the home receives.",
+    "property": "What the people own beyond the balances listed.",
+    "other_income_and_help": "Whether there is income or help that this row doesn't state.",
+    "published_amounts": "Other official dollar amounts for the year.",
+    "circumstances": "Further facts about this household.",
+    "person": "The person's name in this row.",
+    "age": "Age in years, the same all year.",
+    "applies_for_ssi": "Whether the person claims SSI.",
+    "blind": "Whether the person meets SSI's definition of blindness.",
+    "disabled": "Whether the person meets SSI's definition of disability.",
+    "student": "Whether the person regularly attends school.",
+    "couple_with": "The person listed whom this person is married to, or presents as a spouse, and lives with. Null means neither.",
+    "parents_in_home": "The person's parents among the people listed.",
+    "immigration": "Citizenship or immigration status, with dates where they matter.",
+    "work_quarters": "Social Security quarters of coverage from the person's own work, by the start of the year. Null means the row leaves it out because the person is a citizen or the count can't matter.",
+    "medical_facility": "Any stay in a hospital or nursing home, and who pays for it.",
+    "monthly_income": "Dollars received in every month of the year, by kind.",
+    "balances": "Dollars held at the start of every month, by kind. These are not monthly income."
+  },
+  "quantities": {
+    "federal_benefit": "The person's monthly federal SSI payment in dollars, without any state supplement. Zero if the person isn't eligible.",
+    "federal_benefit_by_income_month": "The monthly federal SSI payment worked out from the income of the months named. Don't assign it a payment date.",
+    "federal_and_state_benefit": "The person's monthly federal SSI payment plus the state supplement that SSA pays with it, in dollars.",
+    "within_resource_limit": "Whether the person meets the SSI limit on resources: true or false.",
+    "countable_earned_income": "The person's monthly earned income in dollars after every exclusion that applies, the general one included.",
+    "unearned_income_before_general_exclusion": "Unearned income in dollars over the months named, after every exclusion that applies except the monthly general one."
+  },
+  "kinds": {
+    "monthly_income": {
+      "social_security": "Social Security benefit before anything is withheld from it",
+      "pension": "Private, union or government pension that isn't based on need",
+      "wages": "Gross wages",
+      "interest": "Interest paid on the balances listed"
+    },
+    "balances": {
+      "bank_account": "Money in a bank account the person owns alone, at the start of every month"
+    }
+  },
+  "defaults": {
+    "household": {
+      "timing": "Nothing changes during the year. In the two months before the year, everyone's income, help, property, relationships and living arrangements were the same as in the year. Everyone who applies had applied well before then, so no month is a first month. Results from self-employment, the tax returns filed and the tax paid were the same in the taxable year before. Housing costs, and what each person paid toward them, were the same for the two years before, unless the row dates a change then.",
+      "residence": "Everyone lives in one of the 50 states all year, and nobody is in a prison or other public institution.",
+      "home": "The people listed live together in a home that one of the adults listed owns. Nobody else lives there. They pay all their own housing costs and buy all their own food.",
+      "public_assistance": "Nobody in the home receives SNAP, TANF or any other payment based on need. Only the people listed as applying might receive SSI.",
+      "property": "Nobody owns anything of value beyond any home they are said to own, everyday household goods and the balances listed.",
+      "other_income_and_help": "Nobody has any income, gift, loan or help beyond what this row states.",
+      "published_amounts": {},
+      "circumstances": []
+    },
+    "person": {
+      "applies_for_ssi": true,
+      "blind": false,
+      "disabled": false,
+      "student": false,
+      "couple_with": null,
+      "parents_in_home": [],
+      "immigration": "US citizen",
+      "work_quarters": null,
+      "medical_facility": "Not in one at any time in the year.",
+      "monthly_income": {},
+      "balances": {}
+    }
+  },
+  "households": [
+    {
+      "id": "household-001",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "property": "p1 owns the home, worth 400000, and one car, worth 30000 and used for daily transport. p1 owns nothing else of value beyond everyday household goods and the balance listed.",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "balances": {
+            "bank_account": "1500"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-002",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "circumstances": [
+        "p1 is self-employed. The business makes a net profit of 6000 for the year after its expenses, the same in every month. p1 files the tax return that is due and pays Social Security tax on the profit. The 6000 hasn't been reduced for that tax."
+      ],
+      "people": [
+        {
+          "person": "p1",
+          "age": 70
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-003",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "circumstances": [
+        "A brother who lives elsewhere pays a lawn service 60 a month to mow p1's lawn. He pays the service directly."
+      ],
+      "people": [
+        {
+          "person": "p1",
+          "age": 70
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-004",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "circumstances": [
+        "p1 gets no state supplement."
+      ],
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "monthly_income": {
+            "pension": "1013.50"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-005",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "home": "p1 moved out of the couple's home for good and pays nothing toward it.",
+      "circumstances": [
+        "p1 is married. The spouse still lives in the couple's home, has no income, and has a bank account of 1900. They don't intend to live together again."
+      ],
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "medical_facility": "In a nursing home since the summer before, for every whole month of the year. Medicaid pays 80 percent of the cost of care. The person doesn't expect to leave.",
+          "balances": {
+            "bank_account": "1900"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-006",
+      "year": 2026,
+      "individual_rate": "674",
+      "couple_rate": "1011",
+      "circumstances": [
+        "p1 is a man and p2 is a woman. They aren't legally married. They aren't related. They live together and present themselves to their community as married."
+      ],
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "couple_with": "p2",
+          "monthly_income": {
+            "social_security": "400"
+          }
+        },
+        {
+          "person": "p2",
+          "age": 70,
+          "couple_with": "p1"
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-007",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "home": "p1 and p2 rent the home at the market rent from someone who isn't a relative. p2 lives there alone while p1 is away, pays the other housing costs and buys all the food. A son who lives elsewhere pays all the rent of 900 a month.",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "couple_with": "p2",
+          "medical_facility": "In a nursing home since the summer before, for every whole month of the year. Medicaid pays 80 percent of the cost of care. The stay is meant to end, and the person intends to return to the shared home. SSA had no word, from a doctor or anyone else, that the stay was likely to last three months or less. The person had no earnings in the year before the stay or during it."
+        },
+        {
+          "person": "p2",
+          "age": 70,
+          "couple_with": "p1",
+          "monthly_income": {
+            "pension": "120"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-008",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "home": "p1 lives in the home of a sister, who owns it and isn't listed here. p1 neither owns nor rents it. The sister gives p1 housing, worth 600 a month as p1's share of the costs, and some meals. p1 pays nothing for housing but buys the other meals.",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "monthly_income": {
+            "pension": "120"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-009",
+      "year": 2025,
+      "individual_rate": "967",
+      "couple_rate": "1450",
+      "published_amounts": {
+        "student_month": "2350",
+        "student_year": "9460"
+      },
+      "timing": "p1's wages change during the year, as stated. Nothing else changes in the year. p1 had no wages in the two months before it, and nothing else was different then. p1 had applied well before then, so no month is a first month. Nobody was self-employed in the year or in the taxable year before. Housing costs, and what each person paid toward them, were the same for the two years before.",
+      "home": "p1 lives with grandparents, who aren't listed here. p1 pays an equal share of all housing and food costs. p1's parents live elsewhere.",
+      "circumstances": [
+        "p1 attends college full time. Classes stop from June to August, and p1 goes back in September.",
+        "p1 earns 2540 a month in June, July and August, 1270 a month in September and October, and nothing in the other months. p1 is paid each month's wages in that month and can't get at them sooner.",
+        "student_month and student_year are the monthly and yearly amounts that SSA published for students for this year."
+      ],
+      "people": [
+        {
+          "person": "p1",
+          "age": 17,
+          "disabled": true,
+          "student": true
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "countable_earned_income",
+          "months": "June to August"
+        },
+        {
+          "person": "p1",
+          "quantity": "countable_earned_income",
+          "months": "September"
+        },
+        {
+          "person": "p1",
+          "quantity": "countable_earned_income",
+          "months": "October"
+        }
+      ]
+    },
+    {
+      "id": "household-010",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "home": "p1 and p2 own a home, keep it while they are away, and pay its costs. Nobody else lives there.",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "couple_with": "p2",
+          "medical_facility": "In a nursing home since the summer before, for every whole month of the year. Medicaid pays 80 percent of the cost of care. The stay is meant to end, and the person intends to return to the shared home. SSA had no word, from a doctor or anyone else, that the stay was likely to last three months or less. The person had no earnings in the year before the stay or during it.",
+          "monthly_income": {
+            "pension": "50"
+          }
+        },
+        {
+          "person": "p2",
+          "age": 70,
+          "couple_with": "p1",
+          "medical_facility": "In a nursing home since the summer before, for every whole month of the year. Medicaid pays 80 percent of the cost of care. The stay is meant to end, and the person intends to return to the shared home. SSA had no word, from a doctor or anyone else, that the stay was likely to last three months or less. The person had no earnings in the year before the stay or during it."
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-011",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "monthly_income": {
+            "pension": "12",
+            "wages": "400"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-012",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "circumstances": [
+        "Social Security withholds 200 of p1's benefit each month for Medicare premiums, and pays the other 700."
+      ],
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "monthly_income": {
+            "social_security": "900"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-013",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "home": "p1 owns the home. A son, who isn't listed here, lives there too. The son pays all the housing costs of 900 a month and provides every meal. p1 pays nothing.",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "monthly_income": {
+            "pension": "120"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-014",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "couple_with": "p2",
+          "balances": {
+            "bank_account": "1500"
+          }
+        },
+        {
+          "person": "p2",
+          "age": 70,
+          "couple_with": "p1",
+          "balances": {
+            "bank_account": "1501"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-015",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "circumstances": [
+        "p1 has never served in the armed forces, nor has any spouse or parent. p1 wasn't receiving SSI in August 1996.",
+        "p1 earned no work quarter while receiving a federal benefit based on need."
+      ],
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "immigration": "Entered as a lawful permanent resident in 2010",
+          "work_quarters": 40
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-016",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "monthly_income": {
+            "pension": "15"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-017",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "monthly_income": {
+            "pension": "1012"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-018",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "circumstances": [
+        "p1 has never served in the armed forces, nor has any spouse or parent. p1 wasn't receiving SSI in August 1996."
+      ],
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "immigration": "Admitted as a refugee in January 2018, and still a refugee",
+          "work_quarters": 8
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-019",
+      "year": 2026,
+      "individual_rate": "545",
+      "couple_rate": "817",
+      "home": "p1 lives in the home of a cousin, who owns it and isn't listed here. p1 neither owns nor rents it. The cousin gives p1 housing and every meal, and p1 pays nothing.",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "monthly_income": {
+            "pension": "200"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-020",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "property": "p1 owns two cars. One is used for daily transport. The other could be sold for 2500, with nothing owed on it, and p1 doesn't need it. p1 owns nothing else of value beyond the home and everyday household goods.",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-021",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "couple_with": "p2"
+        },
+        {
+          "person": "p2",
+          "age": 60,
+          "couple_with": "p1",
+          "applies_for_ssi": false,
+          "monthly_income": {
+            "pension": "1500"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-022",
+      "year": 2026,
+      "individual_rate": "943",
+      "couple_rate": "1415",
+      "public_assistance": "p2 receives a veterans pension of 850 a month from the Department of Veterans Affairs, based on need. The pension includes no amount for p1. Nobody in the home receives any other payment based on need. Only the people listed as applying might receive SSI.",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "couple_with": "p2"
+        },
+        {
+          "person": "p2",
+          "age": 60,
+          "couple_with": "p1",
+          "applies_for_ssi": false
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-023",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "property": "p1 and p1's brother, who lives elsewhere, both own a bank account holding 3000 at the start of every month. Either may withdraw all of it. Nobody has shown whose money it is. The brother neither receives nor claims SSI. p1 owns nothing else of value beyond the home and everyday household goods.",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-024",
+      "year": 2026,
+      "individual_rate": "314",
+      "couple_rate": "472",
+      "people": [
+        {
+          "person": "p1",
+          "age": 45,
+          "couple_with": "p2",
+          "disabled": true
+        },
+        {
+          "person": "p2",
+          "age": 45,
+          "couple_with": "p1",
+          "applies_for_ssi": false,
+          "monthly_income": {
+            "wages": "1065"
+          }
+        },
+        {
+          "person": "p3",
+          "age": 10,
+          "parents_in_home": [
+            "p1",
+            "p2"
+          ],
+          "disabled": true
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        },
+        {
+          "person": "p3",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-025",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "circumstances": [
+        "p1 is self-employed. Net earnings from self-employment, as defined for Social Security tax, are 2400 for the year, the same in every month."
+      ],
+      "people": [
+        {
+          "person": "p1",
+          "age": 70
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-026",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "home": "p1 owns a home, lives there alone and pays all the housing costs. A neighbour gives p1 all the food p1 eats.",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "monthly_income": {
+            "pension": "120"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-027",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "home": "p1 gave up the former home on entering the facility.",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "medical_facility": "In a private nursing home since the summer before, for every whole month of the year. Medicaid pays exactly 50 percent of the cost of care. A charity pays the nursing home the other 50 percent."
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-028",
+      "year": 2026,
+      "individual_rate": "674",
+      "couple_rate": "1011",
+      "home": "p1 rents a home alone at the market rent from someone who isn't a relative, pays all the housing costs and buys all the food.",
+      "circumstances": [
+        "p1 is married but separated in the spring of the year before. The spouse lives in another home, has Social Security of 500 a month and claims SSI separately."
+      ],
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "monthly_income": {
+            "social_security": "250"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-029",
+      "year": 2026,
+      "individual_rate": "579",
+      "couple_rate": "869",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "couple_with": "p2",
+          "monthly_income": {
+            "pension": "225"
+          }
+        },
+        {
+          "person": "p2",
+          "age": 70,
+          "couple_with": "p1"
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-030",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "home": "p1 owns a home and lives there alone. A daughter who lives elsewhere pays the heating bills of 200 a month, and p1 has shown SSA the bills. p1 pays the other housing costs and buys all the food.",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "monthly_income": {
+            "pension": "120"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-031",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "property": "p1 has 5000 in a retirement fund at work. p1 could get at it only by leaving the job, and it offers no regular payments. p1 owns nothing else of value beyond the home and everyday household goods.",
+      "circumstances": [
+        "p1 is still employed there, on unpaid leave all year."
+      ],
+      "people": [
+        {
+          "person": "p1",
+          "age": 70
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-032",
+      "year": 2026,
+      "individual_rate": "545",
+      "couple_rate": "817",
+      "home": "p1 rents a home alone at the market rent of 700 from someone who isn't a relative. A relative who lives elsewhere pays all the rent. p1 pays the other housing costs and buys all the food.",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "monthly_income": {
+            "pension": "200"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-033",
+      "year": 2024,
+      "individual_rate": "943",
+      "couple_rate": "1415",
+      "home": "p1 owns a home, lives there alone and pays all the housing costs. A neighbour gives p1 all the food p1 eats. The food would cost 400 a month.",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit_by_income_month",
+          "months": "January to August"
+        },
+        {
+          "person": "p1",
+          "quantity": "federal_benefit_by_income_month",
+          "months": "October to December"
+        }
+      ]
+    },
+    {
+      "id": "household-034",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "circumstances": [
+        "p1 has never served in the armed forces, nor has any spouse or parent. p1 wasn't receiving SSI in August 1996.",
+        "p1 is a citizen of Brazil and of no other country, and was paroled in to see a sick relative."
+      ],
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "immigration": "Paroled into the United States in March 2025 for two years, and no other status",
+          "work_quarters": 0
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-035",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "residence": "p1 lives in California all year, on their own and with cooking facilities. p1 isn't in a prison or other public institution.",
+      "published_amounts": {
+        "california_aged_supplement": "239.94"
+      },
+      "circumstances": [
+        "california_aged_supplement is the full monthly supplement for an aged person living this way."
+      ],
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "monthly_income": {
+            "pension": "1120"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_and_state_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-036",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "circumstances": [
+        "p1 borrows 800 a month from a bank against the home, under a loan that must be repaid, and spends it in the month it arrives."
+      ],
+      "people": [
+        {
+          "person": "p1",
+          "age": 70
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-037",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "circumstances": [
+        "Social Security withholds 20 of p1's benefit each month to recover an old overpayment, and pays the other 180. p1 was on SSI when the overpayment arose, and SSI counted the overpaid amount as income then."
+      ],
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "monthly_income": {
+            "social_security": "200"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-038",
+      "year": 2026,
+      "individual_rate": "512",
+      "couple_rate": "769",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "couple_with": "p2",
+          "monthly_income": {
+            "social_security": "400"
+          }
+        },
+        {
+          "person": "p2",
+          "age": 70,
+          "couple_with": "p1",
+          "monthly_income": {
+            "social_security": "200"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-039",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "timing": "p1 has two receipts in the year, as stated. Nothing else changes in the year, and nothing else was different in the two months before it. p1 had applied well before then, so no month is a first month. Nobody was self-employed in the year or in the taxable year before. Housing costs, and what each person paid toward them, were the same for the two years before.",
+      "property": "Until July a friend owed p1 500 under a loan agreement. They made it when p1 lent the money. It legally binds the friend to repay the 500 with interest, as both of them acknowledge, and p1 could have sold it to someone else. The friend was to repay from wages on a set schedule that the friend could afford, with nothing due before the next year. Nobody owns anything else of value beyond the home and everyday household goods.",
+      "circumstances": [
+        "In July, long before anything is due, the friend repays the 500 that p1 had lent, with 50 in interest. In August the same friend gives p1 football tickets that p1 could sell for 100. The friend gives or pays p1 nothing else in the year, and p1 couldn't have expected either receipt."
+      ],
+      "people": [
+        {
+          "person": "p1",
+          "age": 70
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "unearned_income_before_general_exclusion",
+          "months": "July and August together"
+        }
+      ]
+    },
+    {
+      "id": "household-040",
+      "year": 2026,
+      "individual_rate": "674",
+      "couple_rate": "1011",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "couple_with": "p2",
+          "monthly_income": {
+            "social_security": "400"
+          }
+        },
+        {
+          "person": "p2",
+          "age": 70,
+          "couple_with": "p1",
+          "monthly_income": {
+            "pension": "200"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-041",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "public_assistance": "p1 receives a veterans pension of 300 a month from the Department of Veterans Affairs. It is based on need and paid for by the federal government. Nobody in the home receives any other payment based on need. Only the people listed as applying might receive SSI.",
+      "circumstances": [
+        "p1 served in the armed forces and has no dependants."
+      ],
+      "people": [
+        {
+          "person": "p1",
+          "age": 70
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-042",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "circumstances": [
+        "A daughter who lives elsewhere gives p1 200 in cash every month. p1 may spend it on anything."
+      ],
+      "people": [
+        {
+          "person": "p1",
+          "age": 70
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-043",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "home": "The people listed rent the home at the market rent from someone who isn't a relative. Nobody else lives there. They buy all their own food. Their son, who lives elsewhere, pays all the rent of 900 a month. They pay the other housing costs.",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "couple_with": "p2",
+          "monthly_income": {
+            "pension": "120"
+          }
+        },
+        {
+          "person": "p2",
+          "age": 70,
+          "couple_with": "p1"
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-044",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "home": "p1 lives in the home of a sister, who owns it and isn't listed here. p1 neither owns nor rents it. The sister gives p1 housing and every meal, and p1 pays nothing.",
+      "public_assistance": "p1 and the sister both receive SNAP. Nobody in the home receives any other payment based on need. Only the people listed as applying might receive SSI.",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-045",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "circumstances": [
+        "p1 has never served in the armed forces, nor has any spouse or parent. p1 wasn't receiving SSI in August 1996."
+      ],
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "immigration": "Admitted as a refugee in January 2023, and still a refugee",
+          "work_quarters": 8
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-046",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "home": "p1 gave up the former home on entering the facility.",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "medical_facility": "In a nursing home since the summer before, for every whole month of the year. Medicaid pays 80 percent of the cost of care. The person doesn't expect to leave.",
+          "monthly_income": {
+            "pension": "40"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-047",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-048",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "circumstances": [
+        "p1 has never served in the armed forces, nor has any spouse or parent. p1 wasn't receiving SSI in August 1996.",
+        "p1 earned no work quarter while receiving a federal benefit based on need."
+      ],
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "immigration": "Lawful permanent resident since 1990",
+          "work_quarters": 40
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-049",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "residence": "p1 lives in Puerto Rico all year, and has never lived elsewhere. p1 isn't in a prison or other public institution.",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-050",
+      "year": 2026,
+      "individual_rate": "512",
+      "couple_rate": "769",
+      "home": "p1 gave up the former home on entering the nursing home.",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "medical_facility": "In a nursing home since the summer before, for every whole month of the year. Medicaid pays 80 percent of the cost of care. The person doesn't expect to leave.",
+          "monthly_income": {
+            "pension": "240"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-051",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "circumstances": [
+        "p1 is married. In the summer of the year before, the spouse moved for good to a nursing home, where Medicaid pays most of the cost, and has no income and a bank account of 1900. They don't intend to live together again."
+      ],
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "balances": {
+            "bank_account": "1900"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-052",
+      "year": 2026,
+      "individual_rate": "336",
+      "couple_rate": "504",
+      "people": [
+        {
+          "person": "p1",
+          "age": 50,
+          "couple_with": "p2",
+          "disabled": true
+        },
+        {
+          "person": "p2",
+          "age": 60,
+          "couple_with": "p1",
+          "applies_for_ssi": false,
+          "monthly_income": {
+            "wages": "401",
+            "pension": "252"
+          }
+        },
+        {
+          "person": "p3",
+          "age": 10,
+          "parents_in_home": [
+            "p1",
+            "p2"
+          ],
+          "applies_for_ssi": false
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-053",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "home": "The people listed rent the home at the market rent from someone who isn't a relative. Nobody else lives there. They buy all their own food. Their son, who lives elsewhere, pays all the rent of 900 a month. They pay the other housing costs.",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "couple_with": "p2"
+        },
+        {
+          "person": "p2",
+          "age": 70,
+          "couple_with": "p1"
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-054",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "monthly_income": {
+            "pension": "120",
+            "interest": "5"
+          },
+          "balances": {
+            "bank_account": "1500"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-055",
+      "year": 2023,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "home": "p1 and p2 live in the home of a cousin, who owns it and isn't listed here. They neither own nor rent it. The cousin gives both of them housing and every meal, and they pay nothing.",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "couple_with": "p2",
+          "monthly_income": {
+            "pension": "120"
+          }
+        },
+        {
+          "person": "p2",
+          "age": 70,
+          "couple_with": "p1"
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-056",
+      "year": 2026,
+      "individual_rate": "422",
+      "couple_rate": "633",
+      "people": [
+        {
+          "person": "p1",
+          "age": 10,
+          "parents_in_home": [
+            "p2",
+            "p3"
+          ],
+          "disabled": true
+        },
+        {
+          "person": "p2",
+          "age": 40,
+          "applies_for_ssi": false,
+          "couple_with": "p3",
+          "monthly_income": {
+            "pension": "365"
+          }
+        },
+        {
+          "person": "p3",
+          "age": 42,
+          "couple_with": "p2",
+          "applies_for_ssi": false,
+          "monthly_income": {
+            "wages": "1165"
+          }
+        },
+        {
+          "person": "p4",
+          "age": 12,
+          "parents_in_home": [
+            "p2",
+            "p3"
+          ],
+          "applies_for_ssi": false
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-057",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "home": "p1 lives in the home of a sister, who owns it and isn't listed here. p1 neither owns nor rents it. The sister gives p1 housing and every meal, and p1 pays nothing.",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-058",
+      "year": 2026,
+      "individual_rate": "422",
+      "couple_rate": "633",
+      "circumstances": [
+        "p2 sponsors one noncitizen, who isn't listed here or related to anyone listed. p2 signed the older affidavit of support, Form I-134, as a condition of that person's admission. p2 never signed the newer one, Form I-864. That person has no other sponsor.",
+        "The sponsored person was admitted for permanent residence in March 2024 and first claimed SSI after that. The person is 70, isn't blind or disabled, and has never been a refugee or been granted asylum. The person's late husband, a US soldier, died on active duty after ten years of marriage, and she hasn't remarried.",
+        "The sponsored person lives elsewhere, receives SSI and has no other income."
+      ],
+      "people": [
+        {
+          "person": "p1",
+          "age": 10,
+          "parents_in_home": [
+            "p2"
+          ],
+          "disabled": true
+        },
+        {
+          "person": "p2",
+          "age": 40,
+          "applies_for_ssi": false,
+          "monthly_income": {
+            "pension": "924"
+          }
+        },
+        {
+          "person": "p3",
+          "age": 8,
+          "parents_in_home": [
+            "p2"
+          ],
+          "disabled": true
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        },
+        {
+          "person": "p3",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-059",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "people": [
+        {
+          "person": "p1",
+          "age": 40,
+          "disabled": true
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-060",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "balances": {
+            "bank_account": "2001"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-061",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "circumstances": [
+        "p1 has never served in the armed forces, nor has any spouse or parent. p1 wasn't receiving SSI in August 1996.",
+        "p1 isn't a citizen of Cuba or Haiti."
+      ],
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "immigration": "Temporary protected status since 2015, and no other status",
+          "work_quarters": 0
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-062",
+      "year": 2026,
+      "individual_rate": "422",
+      "couple_rate": "633",
+      "people": [
+        {
+          "person": "p1",
+          "age": 10,
+          "parents_in_home": [
+            "p2",
+            "p3"
+          ],
+          "disabled": true
+        },
+        {
+          "person": "p2",
+          "age": 40,
+          "applies_for_ssi": false,
+          "couple_with": "p3",
+          "monthly_income": {
+            "pension": "350"
+          }
+        },
+        {
+          "person": "p3",
+          "age": 42,
+          "couple_with": "p2",
+          "applies_for_ssi": false,
+          "monthly_income": {
+            "wages": "1525"
+          }
+        },
+        {
+          "person": "p4",
+          "age": 12,
+          "parents_in_home": [
+            "p2",
+            "p3"
+          ],
+          "applies_for_ssi": false
+        },
+        {
+          "person": "p5",
+          "age": 8,
+          "parents_in_home": [
+            "p2",
+            "p3"
+          ],
+          "applies_for_ssi": false
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-063",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "couple_with": "p2",
+          "monthly_income": {
+            "social_security": "500"
+          }
+        },
+        {
+          "person": "p2",
+          "age": 70,
+          "couple_with": "p1",
+          "monthly_income": {
+            "social_security": "300"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-064",
+      "year": 2026,
+      "individual_rate": "967",
+      "couple_rate": "1450",
+      "circumstances": [
+        "Suppose that p1's immigration status allows SSI, and that SSA counts the sponsor's income under its older sponsor rules, with no exception.",
+        "p1's sponsor is p1's child, who lives elsewhere with a spouse. The sponsor has 1919.50 a month. The spouse has no income and isn't a sponsor, and the sponsor may claim the spouse as a dependent for federal income tax. Nobody else depends on them, and they give p1 nothing."
+      ],
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "immigration": "Lawful permanent resident with a sponsor. See the row's premise."
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-065",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "home": "p1 lives with two friends, who aren't listed here, in a home that one of them owns. p1 neither owns nor rents it. The household's housing costs are 900 a month. p1 pays 200 a month toward them, and the friends pay the rest. The friends buy all the food and provide every meal p1 eats. The friend who owns the home has confirmed these amounts to SSA.",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-066",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "circumstances": [
+        "p1 has never served in the armed forces, nor has any spouse or parent. p1 wasn't receiving SSI in August 1996."
+      ],
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "immigration": "Admitted as a refugee in January 2023. Lawful permanent resident since January 2025.",
+          "work_quarters": 8
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-067",
+      "year": 2026,
+      "individual_rate": "674",
+      "couple_rate": "1011",
+      "home": "p1 rents a home alone at the market rent from someone who isn't a relative, pays all the housing costs and buys all the food.",
+      "circumstances": [
+        "p1 is married but separated in the spring of the year before. The spouse lives in another home, has Social Security of 250 a month and claims SSI separately."
+      ],
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "monthly_income": {
+            "social_security": "500"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-068",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "public_assistance": "p1 and p2 receive SNAP together, as one SNAP household, and p2's pension was counted in setting the amount. Nobody in the home receives any other payment based on need. Only the people listed as applying might receive SSI.",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "couple_with": "p2"
+        },
+        {
+          "person": "p2",
+          "age": 60,
+          "couple_with": "p1",
+          "applies_for_ssi": false,
+          "monthly_income": {
+            "pension": "1500"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-069",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "monthly_income": {
+            "pension": "500"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-070",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "couple_with": "p2",
+          "monthly_income": {
+            "social_security": "500"
+          }
+        },
+        {
+          "person": "p2",
+          "age": 50,
+          "couple_with": "p1",
+          "disabled": true
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-071",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "timing": "p1's wages start in January and stop halfway through the year, as stated. Nothing else changes. p1 had no income in the year before and had applied for SSI well before then. Nobody was self-employed in the year or in the taxable year before. Housing costs, and what each person paid toward them, were the same for the two years before.",
+      "circumstances": [
+        "p1 earns wages of 4000 a month from January to June and nothing from July to December. p1 is paid each month's wages in that month, can't get at them sooner, and spends them in that month."
+      ],
+      "people": [
+        {
+          "person": "p1",
+          "age": 70
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit_by_income_month",
+          "months": "January to June"
+        },
+        {
+          "person": "p1",
+          "quantity": "federal_benefit_by_income_month",
+          "months": "July to December"
+        }
+      ]
+    },
+    {
+      "id": "household-072",
+      "year": 2026,
+      "individual_rate": "674",
+      "couple_rate": "1011",
+      "circumstances": [
+        "p1's spouse died in the spring of the year before."
+      ],
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "monthly_income": {
+            "wages": "500",
+            "social_security": "240"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-073",
+      "year": 2026,
+      "individual_rate": "943",
+      "couple_rate": "1415",
+      "home": "p1 rents a home alone from p1's child, who lives elsewhere. The rent is 280 a month and the market rent is 410. The child charges less because they are family. p1 pays all the other housing costs and buys all the food.",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-074",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "couple_with": "p2",
+          "balances": {
+            "bank_account": "1500"
+          }
+        },
+        {
+          "person": "p2",
+          "age": 70,
+          "couple_with": "p1",
+          "balances": {
+            "bank_account": "1500"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-075",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "circumstances": [
+        "p1 is also self-employed. The business makes a net loss of 1200 for the year, spread evenly over the months."
+      ],
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "monthly_income": {
+            "pension": "320"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-076",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "home": "p1 and p2 own a home. p2 lives there alone while p1 is away, pays all the housing costs and buys all the food.",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "couple_with": "p2",
+          "medical_facility": "In a nursing home since the summer before, for every whole month of the year. Medicaid pays 80 percent of the cost of care. The stay is meant to end, and the person intends to return to the shared home. SSA had no word, from a doctor or anyone else, that the stay was likely to last three months or less. The person had no earnings in the year before the stay or during it.",
+          "monthly_income": {
+            "social_security": "1600"
+          }
+        },
+        {
+          "person": "p2",
+          "age": 70,
+          "couple_with": "p1"
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-077",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "home": "p1 and p2 own a home. p2 lives there alone while p1 is away, pays all the housing costs and buys all the food.",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "couple_with": "p2",
+          "medical_facility": "In a nursing home since the summer before, for every whole month of the year. Medicaid pays 80 percent of the cost of care. The stay is meant to end, and the person intends to return to the shared home. SSA had no word, from a doctor or anyone else, that the stay was likely to last three months or less. The person had no earnings in the year before the stay or during it.",
+          "monthly_income": {
+            "social_security": "1510"
+          }
+        },
+        {
+          "person": "p2",
+          "age": 70,
+          "couple_with": "p1"
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-078",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "circumstances": [
+        "p1 is also self-employed. The business makes a net loss of 1200 for the year, spread evenly over the months."
+      ],
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "monthly_income": {
+            "wages": "485"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-079",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "home": "The people listed rent the home at the market rent from someone who isn't a relative. Nobody else lives there. They buy all their own food. Their son, who lives elsewhere, pays all the rent of 200 a month, and they have shown SSA the rent receipts. They pay the other housing costs.",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "couple_with": "p2",
+          "monthly_income": {
+            "pension": "120"
+          }
+        },
+        {
+          "person": "p2",
+          "age": 70,
+          "couple_with": "p1"
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-080",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "property": "p1 and p2 own a joint bank account of 1000 at the start of every month and two burial plots worth 500 each, meant for themselves. p2's employer runs a pension fund that holds 5000 for p2, who can withdraw it at any time. They own nothing else of value beyond the home and everyday household goods.",
+      "people": [
+        {
+          "person": "p1",
+          "age": 50,
+          "couple_with": "p2",
+          "disabled": true
+        },
+        {
+          "person": "p2",
+          "age": 60,
+          "couple_with": "p1",
+          "applies_for_ssi": false
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "within_resource_limit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-081",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "residence": "p1 is in a state prison all year.",
+      "home": "p1 has no home outside the prison.",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-082",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "home": "p1 and p2 own the home together and split all housing costs equally. Each buys their own food. Nobody else lives there.",
+      "circumstances": [
+        "p1 and p2 are friends. They have never been a couple or presented themselves as one."
+      ],
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "monthly_income": {
+            "social_security": "500"
+          }
+        },
+        {
+          "person": "p2",
+          "age": 70
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-083",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "home": "p1 rents a home from a private landlord. The only other person there is a foster child of 8, who isn't listed here and doesn't claim SSI. p1 pays the rent that the housing subsidy doesn't cover, all other housing costs and all the food.",
+      "public_assistance": "The housing subsidy described in this row is the only help based on need that anyone in the home receives.",
+      "timing": "p1 receives one tax refund in the year, as stated. Nothing else changes in the year, and nothing else was different in the two months before it. p1 had applied well before then, so no month is a first month. Nobody was self-employed in the year or in the taxable year before. Housing costs, and what each person paid toward them, were the same for the two years before.",
+      "circumstances": [
+        "In March p1 receives a federal income tax refund of 300. All of it comes from the earned income tax credit, for wages from a job p1 had the year before. p1 stopped work in June of that year and hasn't worked since.",
+        "A public child placement agency pays p1 600 a month for fostering the child, whom it placed there three years before.",
+        "The Department of Housing and Urban Development pays 400 a month of the rent under the United States Housing Act of 1937.",
+        "p1 spends all of this money in the month it arrives."
+      ],
+      "people": [
+        {
+          "person": "p1",
+          "age": 70
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-084",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "circumstances": [
+        "The disability keeps p1 from driving and from using public transport. Each month p1 pays 100 in money, from wages earned and paid in that month, for that month's taxi rides to and from work. p1 needs the rides to work, and they cost the ordinary local fare. No other source pays or could repay any of it.",
+        "p1 isn't blind."
+      ],
+      "people": [
+        {
+          "person": "p1",
+          "age": 40,
+          "disabled": true,
+          "monthly_income": {
+            "wages": "885"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-085",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "balances": {
+            "bank_account": "2000"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-086",
+      "year": 2026,
+      "individual_rate": "422",
+      "couple_rate": "633",
+      "people": [
+        {
+          "person": "p1",
+          "age": 10,
+          "parents_in_home": [
+            "p2"
+          ],
+          "disabled": true
+        },
+        {
+          "person": "p2",
+          "age": 40,
+          "applies_for_ssi": false,
+          "monthly_income": {
+            "pension": "542"
+          }
+        },
+        {
+          "person": "p3",
+          "age": 8,
+          "parents_in_home": [
+            "p2"
+          ],
+          "disabled": true
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        },
+        {
+          "person": "p3",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-087",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "property": "p1 owns an individual retirement account holding 50000, which p1 can cash at any time without a penalty. It offers no regular payments. p1 owns nothing else of value beyond the home and everyday household goods.",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-088",
+      "year": 2026,
+      "individual_rate": "545",
+      "couple_rate": "817",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "monthly_income": {
+            "social_security": "205"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-089",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "people": [
+        {
+          "person": "p1",
+          "age": 64
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-090",
+      "year": 2026,
+      "individual_rate": "545",
+      "couple_rate": "817",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "couple_with": "p2",
+          "monthly_income": {
+            "social_security": "320"
+          }
+        },
+        {
+          "person": "p2",
+          "age": 70,
+          "couple_with": "p1",
+          "monthly_income": {
+            "social_security": "151"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-091",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "property": "p1 and p1's brother, who lives elsewhere, both own a bank account holding 3000 at the start of every month. Either may withdraw all of it. Nobody has shown whose money it is. The brother also claims SSI. p1 owns nothing else of value beyond the home and everyday household goods.",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-092",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "timing": "The retirement account shrinks from January, as stated. Nothing else changes in the year, and nothing else was different in the two months before it. p1 had applied well before then, so no month is a first month. Nobody was self-employed in the year or in the taxable year before. Housing costs, and what each person paid toward them, were the same for the two years before.",
+      "property": "p1 owns an individual retirement account, which p1 can cash at any time without a penalty. It offers no regular payments. It held 1900 until January. From January, p1 withdraws 100 every month and spends it that month. p1 owns nothing else of value beyond the home and everyday household goods.",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "monthly_income": {
+            "pension": "120"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-093",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "circumstances": [
+        "p1 has never served in the armed forces, nor has any spouse or parent. p1 wasn't receiving SSI in August 1996.",
+        "p1 earned no work quarter while receiving a federal benefit based on need.",
+        "p1 has no quarters from a spouse's or parent's work."
+      ],
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "immigration": "Lawful permanent resident since 1990",
+          "work_quarters": 39
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-094",
+      "year": 2026,
+      "individual_rate": "336",
+      "couple_rate": "504",
+      "people": [
+        {
+          "person": "p1",
+          "age": 50,
+          "couple_with": "p2",
+          "disabled": true,
+          "monthly_income": {
+            "pension": "100"
+          }
+        },
+        {
+          "person": "p2",
+          "age": 60,
+          "couple_with": "p1",
+          "applies_for_ssi": false,
+          "monthly_income": {
+            "wages": "201"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-095",
+      "year": 2026,
+      "individual_rate": "336",
+      "couple_rate": "504",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "couple_with": "p2"
+        },
+        {
+          "person": "p2",
+          "age": 60,
+          "couple_with": "p1",
+          "applies_for_ssi": false,
+          "monthly_income": {
+            "pension": "252"
+          }
+        },
+        {
+          "person": "p3",
+          "age": 10,
+          "parents_in_home": [
+            "p1",
+            "p2"
+          ],
+          "applies_for_ssi": false
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-096",
+      "year": 2026,
+      "individual_rate": "512",
+      "couple_rate": "769",
+      "home": "p1 and p2 own a home. p2 lives there alone while p1 is away, pays all the housing costs and buys all the food.",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "couple_with": "p2",
+          "medical_facility": "In a nursing home since the summer before, for every whole month of the year. Medicaid pays 80 percent of the cost of care. The stay is meant to end, and the person intends to return to the shared home. SSA had no word, from a doctor or anyone else, that the stay was likely to last three months or less. The person had no earnings in the year before the stay or during it.",
+          "monthly_income": {
+            "social_security": "400"
+          }
+        },
+        {
+          "person": "p2",
+          "age": 70,
+          "couple_with": "p1",
+          "monthly_income": {
+            "social_security": "200"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-097",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "public_assistance": "p1 receives 200 a month from a state program that is based on need and paid for wholly by the state. It isn't a supplement to SSI. Nobody in the home receives any other payment based on need. Only the people listed as applying might receive SSI.",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-098",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "circumstances": [
+        "p2 has never served in the armed forces, nor has p1 or any parent of p2. p2 wasn't receiving SSI in August 1996. p2 isn't a citizen of Cuba or Haiti."
+      ],
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "couple_with": "p2",
+          "monthly_income": {
+            "social_security": "500"
+          }
+        },
+        {
+          "person": "p2",
+          "age": 70,
+          "couple_with": "p1",
+          "immigration": "Temporary protected status since 2015, and no other status",
+          "work_quarters": 0
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-099",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "home": "p1 owns the home and lets one room to a lodger, who isn't a relative or listed here and buys their own food. p1 pays all the housing costs and buys all p1's food.",
+      "circumstances": [
+        "The lodger pays rent of 50 a month. For the rented room, p1 pays mortgage interest of 150 a month. There is no other expense."
+      ],
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "monthly_income": {
+            "wages": "1000"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-100",
+      "year": 2026,
+      "individual_rate": "314",
+      "couple_rate": "472",
+      "people": [
+        {
+          "person": "p1",
+          "age": 45,
+          "couple_with": "p2",
+          "blind": true
+        },
+        {
+          "person": "p2",
+          "age": 45,
+          "couple_with": "p1",
+          "applies_for_ssi": false,
+          "monthly_income": {
+            "wages": "605"
+          }
+        },
+        {
+          "person": "p3",
+          "age": 10,
+          "parents_in_home": [
+            "p1",
+            "p2"
+          ],
+          "disabled": true
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        },
+        {
+          "person": "p3",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-101",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "monthly_income": {
+            "pension": "600",
+            "wages": "40"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-102",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "residence": "p1 lives in California all year, on their own and with cooking facilities. p1 isn't in a prison or other public institution.",
+      "published_amounts": {
+        "california_aged_supplement": "239.94"
+      },
+      "circumstances": [
+        "california_aged_supplement is the full monthly supplement for an aged person living this way."
+      ],
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "monthly_income": {
+            "pension": "1013"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_and_state_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-103",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "circumstances": [
+        "Social Security withholds 20 of p1's benefit each month to recover an old overpayment, and pays the other 180. p1 wasn't on SSI when the overpayment arose."
+      ],
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "monthly_income": {
+            "social_security": "200"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-104",
+      "year": 2026,
+      "individual_rate": "336",
+      "couple_rate": "504",
+      "circumstances": [
+        "p2 sponsors one noncitizen, who isn't listed here or related to anyone listed. p2 signed the older affidavit of support, Form I-134, as a condition of that person's admission. p2 never signed the newer one, Form I-864. That person has no other sponsor.",
+        "The sponsored person was admitted for permanent residence in March 2024 and first claimed SSI after that. The person is 70, isn't blind or disabled, and has never been a refugee or been granted asylum. The person's late husband, a US soldier, died on active duty after ten years of marriage, and she hasn't remarried.",
+        "The sponsored person lives elsewhere, receives SSI and has no other income."
+      ],
+      "people": [
+        {
+          "person": "p1",
+          "age": 50,
+          "couple_with": "p2",
+          "disabled": true,
+          "monthly_income": {
+            "pension": "100"
+          }
+        },
+        {
+          "person": "p2",
+          "age": 60,
+          "couple_with": "p1",
+          "applies_for_ssi": false,
+          "monthly_income": {
+            "wages": "405"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-105",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "circumstances": [
+        "p1 has never served in the armed forces, nor has any spouse or parent. p1 wasn't receiving SSI in August 1996.",
+        "p1 earned no work quarter while receiving a federal benefit based on need."
+      ],
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "immigration": "Lawful permanent resident since January 2023. Lived and worked here on temporary work visas from 2005 until then.",
+          "work_quarters": 40
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-106",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "home": "p1 owns the home and lets one room to a lodger, who isn't a relative or listed here and buys their own food. p1 pays all the housing costs and buys all p1's food.",
+      "circumstances": [
+        "The lodger pays rent of 500 a month. For the rented room, p1 pays mortgage interest of 200 a month and claims depreciation of 100 a month on the tax return. There is no other expense."
+      ],
+      "people": [
+        {
+          "person": "p1",
+          "age": 70
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-107",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "couple_with": "p2"
+        },
+        {
+          "person": "p2",
+          "age": 70,
+          "couple_with": "p1"
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-108",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "home": "p1 rents a home alone from a daughter, who lives elsewhere. The rent is 352 a month and the market rent is 700. p1 pays the rent, all the other housing costs and all the food.",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "monthly_income": {
+            "pension": "120"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-109",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "circumstances": [
+        "p1 has never served in the armed forces, nor has any spouse or parent. p1 wasn't receiving SSI in August 1996."
+      ],
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "immigration": "Conditional entrant since 1979, and no other status",
+          "work_quarters": 0
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-110",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "home": "p1 lives with two friends, who aren't listed here, in a home that one of them owns. p1 neither owns nor rents it. The household's housing costs are 900 a month. p1 pays 300 a month toward them, and the friends pay the rest. The friends buy all the food and provide every meal p1 eats. The friend who owns the home has confirmed these amounts to SSA.",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-111",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "couple_with": "p2",
+          "monthly_income": {
+            "wages": "285"
+          }
+        },
+        {
+          "person": "p2",
+          "age": 70,
+          "couple_with": "p1",
+          "monthly_income": {
+            "wages": "285"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-112",
+      "year": 2023,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "home": "p2 lives in the home of p2's sister, who owns it and isn't listed here, as p1 did before the nursing home. Neither p1 nor p2 owns or rents it. The sister gives p2 housing and every meal, and p2 pays nothing.",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "couple_with": "p2",
+          "medical_facility": "In a nursing home since the summer before, for every whole month of the year. Medicaid pays 80 percent of the cost of care. The stay is meant to end, and the person intends to return to the shared home. SSA had no word, from a doctor or anyone else, that the stay was likely to last three months or less. The person had no earnings in the year before the stay or during it."
+        },
+        {
+          "person": "p2",
+          "age": 70,
+          "couple_with": "p1"
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-113",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "home": "p1 and p2 rent the home at the market rent from someone who isn't a relative. p2 lives there alone while p1 is away, pays the other housing costs and buys all the food. A son who lives elsewhere pays all the rent of 900 a month.",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "couple_with": "p2",
+          "medical_facility": "In a nursing home since the summer before, for every whole month of the year. Medicaid pays 80 percent of the cost of care. The stay is meant to end, and the person intends to return to the shared home. SSA had no word, from a doctor or anyone else, that the stay was likely to last three months or less. The person had no earnings in the year before the stay or during it.",
+          "monthly_income": {
+            "social_security": "1300"
+          }
+        },
+        {
+          "person": "p2",
+          "age": 70,
+          "couple_with": "p1"
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-114",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "monthly_income": {
+            "wages": "485"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-115",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "home": "p1 lives in the home of a sister, who owns it and isn't listed here. p1 neither owns nor rents it. The sister gives p1 housing and every meal, and p1 pays nothing.",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "monthly_income": {
+            "pension": "120"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    },
+    {
+      "id": "household-116",
+      "year": 2026,
+      "individual_rate": "994",
+      "couple_rate": "1491",
+      "people": [
+        {
+          "person": "p1",
+          "age": 70,
+          "monthly_income": {
+            "pension": "1014"
+          }
+        }
+      ],
+      "asked": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month"
+        }
+      ]
+    }
+  ]
+}

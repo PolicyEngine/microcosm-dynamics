@@ -527,6 +527,16 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     # captures; nothing in the historical projection imports them.
     Path("src/populace_dynamics/income_resources/ssi/parameter_evidence.py"),
     Path("src/populace_dynamics/income_resources/ssi/parameters.py"),
+    # The worked SSI examples and their answers are opt-in checks; nothing in
+    # the historical projection imports them.
+    Path("src/populace_dynamics/income_resources/ssi/example_outcomes.py"),
+    Path(
+        "src/populace_dynamics/income_resources/ssi/worked_example_answers.json"
+    ),
+    Path(
+        "src/populace_dynamics/income_resources/ssi/worked_example_facts.json"
+    ),
+    Path("src/populace_dynamics/income_resources/ssi/worked_examples.py"),
     # The income-and-resources retirement-plan rules (WP2) are opt-in
     # statutory references; nothing in the historical projection imports
     # them.
@@ -545,6 +555,8 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     Path("src/populace_dynamics/data/psid_job_crosswalk.py"),
     Path("src/populace_dynamics/data/psid_job_crosswalk_evidence.py"),
     Path("src/populace_dynamics/data/psid_job_crosswalk_registry.py"),
+    Path("src/populace_dynamics/income_resources/starting_wealth.py"),
+    Path("src/populace_dynamics/income_resources/rank_ageing.py"),
 )
 POST_REVIEW_SHARED_SOURCE_BLOBS = {
     Path(
