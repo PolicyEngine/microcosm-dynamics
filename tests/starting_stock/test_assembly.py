@@ -240,6 +240,7 @@ def test_schema_and_provenance(people, invented_ssa_parameters, empty):
         "limit_earnings_test": "bool",
         "spouse_person_id": "Int64",
         "linked_worker_person_id": "Int64",
+        "spouse_amount_may_be_cut": "bool",
         "person_weight": "float64",
     }
     assert stock.provenance == {

@@ -160,14 +160,11 @@ def test_pia_placement(invented_ssa_parameters, seed, size):
 def test_draws_follow_person(invented_ssa_parameters, seed, size):
     people = cases(seed, size)
     fields = ["single_year_age", "claim_age_months"]
-    alike = [*fields, "claimed"]
-
-    sizes = []
+    alike = [*fields, "claimed", "limit_earnings_test", *PIAS]
 
     def draws(table):
         rows = assemble(table, invented_ssa_parameters, seed=seed).persons
         rows = rows.set_index("person_id").sort_index()
-        sizes.append(rows[PIAS])
         return rows[alike]
 
     original = draws(people)
@@ -182,14 +179,6 @@ def test_draws_follow_person(invented_ssa_parameters, seed, size):
     pd.testing.assert_frame_equal(
         draws(expanded).loc[alone.index], alone, check_exact=True
     )
-    # Only a link to a flagged spouse can take a PIA away, and with the same
-    # people nothing changes at all.
-    pd.testing.assert_frame_equal(sizes[0], sizes[1], check_exact=True)
-    for other in sizes[2:]:
-        shared = sizes[0].index.intersection(other.index)
-        one, two = sizes[0].loc[shared], other.loc[shared]
-        both = one.notna() & two.notna()
-        assert (one.where(both, 0.0) == two.where(both, 0.0)).all().all()
 
 
 @LIGHT
@@ -263,9 +252,9 @@ def test_counts(invented_ssa_parameters, seed, size, payment_year):
         & people.spouse_person_id.isin(people.person_id[worker])
         & (people.spouse_person_id != people.person_id)
     )
-    own = above & (retirement | survivor | dependent)
-    cut = own | (
-        linked & people.spouse_person_id.isin(people.person_id[own & retired])
+    cut = above & (retirement | survivor | dependent)
+    spouses_cut = linked & people.spouse_person_id.isin(
+        people.person_id[cut & retired]
     )
     pias = rows.set_index("person_id").pia_in_payment_year
     halves = people.spouse_person_id.map(pias).astype("float64") / 2
@@ -273,7 +262,8 @@ def test_counts(invented_ssa_parameters, seed, size, payment_year):
     assert rows.limit_all_four_components.equals(four)
     assert rows.limit_needs_linked_pia.equals(survivor | dependent)
     assert rows.limit_top_coded_age.equals(top)
-    assert rows.limit_earnings_test.equals(cut.astype(bool))
+    assert rows.limit_earnings_test.equals(cut)
+    assert rows.spouse_amount_may_be_cut.equals(spouses_cut.astype(bool))
     young_homes = set(people.household_id[age < 16])
     counted = {
         "dual_entitlement_proxy": worker & two,
@@ -290,6 +280,7 @@ def test_counts(invented_ssa_parameters, seed, size, payment_year):
         & (rows.monthly_dependents > halves + 1e-6),
         "survivor_without_worker": survivor,
         "earnings_test": cut,
+        "spouse_amount_may_be_cut": spouses_cut,
         "could_have_been_withheld": above & (age >= 62) & ~receiving,
         "disability_record_assumed_own": disabled,
         "disability_after_early_claim": disabled & (age >= 62),

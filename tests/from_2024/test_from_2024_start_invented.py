@@ -313,6 +313,7 @@ def test_the_invented_file_gives_a_table():
     # The file has what the stock's repairs are about.
     for name in (
         "earnings_test",
+        "spouse_amount_may_be_cut",
         "could_have_been_withheld",
         "disability_record_assumed_own",
         "dependents_dollars_unlinked",
@@ -353,6 +354,26 @@ def test_a_worker_whom_the_earnings_test_may_have_cut():
     assert worker["monthly_retirement"] == pytest.approx(663.33, abs=0.005)
     assert worker[["full_benefit", "claim_factor"]].isna().all()
     assert worker["first_paid_year"] == 2022
+
+
+def test_a_husbands_pay_leaves_his_wife_her_own_full_benefit():
+    """Claimed at 63 at a full retirement age of 66 and 8 months."""
+    persons = reader_rows(
+        {"age": 66, "retirement": 800.0, "dependents": 300.0, "spouse": 2}
+        | {"why": (1, 4), "code": 1},
+        {"age": 64, "retirement": 500.0, "pay": 40_000.0, "spouse": 1}
+        | {"why": (1, 0), "code": 1},
+    )
+    table, _ = start(persons)
+    full = 800 / (1 - 0.2 - 8 * 5 / 1200)
+    assert table["cut_by_earnings_test"].tolist() == [False, True]
+    assert table["full_benefit"].notna().tolist() == [True, False]
+    assert table["full_benefit"].iloc[0] == pytest.approx(full)
+    assert table["monthly_retirement"].tolist() == [800, 500]
+    assert table["monthly_dependents"].tolist() == [300, 0]
+    limits = benefits(persons).limits
+    assert limits["earnings_test"].rows == 1
+    assert limits["spouse_amount_may_be_cut"].rows == 1
 
 
 def test_who_is_disabled_on_another_record_is_no_disabled_worker():

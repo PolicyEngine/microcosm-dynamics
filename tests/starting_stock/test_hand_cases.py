@@ -270,27 +270,77 @@ def test_a_spouses_amount_above_half_keeps_its_link():
     assert counted(stock_of(*rows), "dependents_dollars_above_half") == 0
 
 
-def test_a_spouse_of_a_flagged_worker_is_flagged_and_linked():
+#: Claimed at 62 at a full retirement age of 66 and 8 months.
+HER_FULL_BENEFIT = 800 / (1 - 0.2 - 20 * 5 / 1200)
+
+
+@pytest.mark.parametrize(
+    "own, own_pay, husband, cut, spouses, full",
+    [
+        (800.0, 0.0, dict(ret=500.0, pay=40_000.0), False, True, True),
+        (800.0, 30_000.0, dict(ret=500.0, pay=40_000.0), True, True, False),
+        (800.0, 0.0, dict(ret=500.0), False, False, True),
+        (0.0, 0.0, dict(ret=500.0, pay=40_000.0), False, True, False),
+        (
+            800.0,
+            0.0,
+            dict(dis=900.0, pay=60_000.0, why=(2, 0)),
+            False,
+            False,
+            True,
+        ),
+    ],
+    ids=["his_pay", "both", "no_pay", "no_own_amount", "disabled_husband"],
+)
+def test_whose_benefit_a_husbands_pay_cuts(
+    own, own_pay, husband, cut, spouses, full
+):
+    """403(b)(1): the worker's own and those on the worker's record."""
+    why = (1, 4) if own else (4, 0)
     stock = stock_of(
-        dict(age=66, dep=300.0, why=(4, 0), spouse=2),
+        dict(age=66, ret=own, dep=300.0, pay=own_pay, why=why, spouse=2),
+        dict(age=64, why=(1, 0), spouse=1) | husband,
+    )
+    woman, man = stock.persons.iloc[0], stock.persons.iloc[1]
+    assert woman.linked_worker_person_id == 2
+    assert [woman.monthly_retirement, woman.monthly_dependents] == [own, 300]
+    assert bool(woman.limit_earnings_test) == cut
+    assert bool(woman.spouse_amount_may_be_cut) == spouses
+    if full:
+        assert woman.pia_in_payment_year == pytest.approx(HER_FULL_BENEFIT)
+        assert woman.pia_at_eligibility == pytest.approx(HER_FULL_BENEFIT)
+    else:
+        assert pd.isna(woman.pia_in_payment_year)
+        assert pd.isna(woman.pia_at_eligibility)
+    # He has no spouse's amount, and only a retired man's pay is tested.
+    his = "ret" in husband and "pay" in husband
+    assert bool(man.limit_earnings_test) == his
+    assert not man.spouse_amount_may_be_cut
+    assert stock.limits["earnings_test"].rows == cut + his
+    assert stock.limits["spouse_amount_may_be_cut"] == LimitCount(
+        int(spouses), 2.5 * spouses
+    )
+
+
+def test_the_spouses_part_of_two_who_work():
+    """Each pay cuts the own benefit and the other's spouse's amount."""
+    row = dict(age=64, ret=800.0, dep=100.0, pay=40_000.0, why=(1, 4))
+    stock = stock_of(row | dict(spouse=2), row | dict(spouse=1, pay=0.0))
+    persons = stock.persons
+    assert persons.linked_worker_person_id.tolist() == [2, 1]
+    assert persons.limit_earnings_test.tolist() == [True, False]
+    assert persons.spouse_amount_may_be_cut.tolist() == [False, True]
+    assert persons.pia_in_payment_year.notna().tolist() == [False, True]
+
+
+def test_an_amount_that_is_not_linked_is_not_counted_as_cut():
+    """An amount for a child isn't a spouse's, whoever the husband is."""
+    stock = stock_of(
+        dict(age=64, ret=800.0, dep=400.0, why=(1, 7), spouse=2),
         dict(age=64, ret=500.0, pay=40_000.0, why=(1, 0), spouse=1),
-        dict(age=66, dep=300.0, why=(4, 0), spouse=4),
-        dict(age=64, ret=500.0, why=(1, 0), spouse=3),
     )
-    assert stock.persons.linked_worker_person_id[0] == 2
-    flags = stock.persons.limit_earnings_test.tolist()
-    assert flags == [True, True, False, False]
-    assert counted(stock, "dependents_dollars_above_half") == 0
-
-
-def test_a_disabled_workers_pay_does_not_cut_the_spouses_amount():
-    """403(b)(1)(B) takes off for the excess pay of a retired worker only."""
-    stock = stock_of(
-        dict(age=66, dep=300.0, why=(4, 0), spouse=2),
-        dict(age=64, dis=900.0, sur=50.0, pay=60_000.0, why=(2, 0), spouse=1),
-    )
-    assert stock.persons.linked_worker_person_id[0] == 2
-    assert stock.persons.limit_earnings_test.tolist() == [False, True]
+    assert not stock.persons.spouse_amount_may_be_cut.any()
+    assert counted(stock, "spouse_amount_may_be_cut") == 0
 
 
 def test_the_limit_is_that_of_the_rows_own_year_and_age():
