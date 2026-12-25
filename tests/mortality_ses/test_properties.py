@@ -94,6 +94,7 @@ def invented_spec(*, risk=2.0, rule="refuse", path=None):
         invented_dimensions(),
         path or HoldLastCoefficientPath(invented_table(risk=risk)),
         unclassified_rule=rule,
+        describes="not_disabled",
     )
 
 
