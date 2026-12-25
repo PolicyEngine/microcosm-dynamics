@@ -243,6 +243,16 @@ def _checked_people(
                 "MONTH_BEFORE_BIRTH": np.logical_or.reduce(
                     [_known(people[name] < born) for name in _MONTHS]
                 ),
+                "MONTHS_OUT_OF_ORDER": np.logical_or.reduce(
+                    [
+                        _known(people[later] < people[earlier])
+                        for earlier, later in (
+                            ("arrival_month", "death_month"),
+                            ("arrival_month", "departure_month"),
+                            ("departure_month", "death_month"),
+                        )
+                    ]
+                ),
             }
         )
     return people.set_index("person_id")

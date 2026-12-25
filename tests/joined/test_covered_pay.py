@@ -408,6 +408,26 @@ def test_wrong_people(code, change):
     refused(code, covered_rows, pay_of(), people, (), invented=True)
 
 
+@pytest.mark.parametrize(
+    "months",
+    [
+        {"arrival_month": (2025, 3), "death_month": (2025, 2)},
+        {"arrival_month": (2025, 3), "departure_month": (2025, 2)},
+        {"death_month": (2025, 3), "departure_month": (2025, 4)},
+    ],
+)
+def test_months_out_of_order(months):
+    row = person(1, 1980) | {k: month_index(*m) for k, m in months.items()}
+    if "arrival_month" in months:
+        row["entry_kind"] = "immigrant_cohort"
+    ask = {"invented": True}
+    code = "MONTHS_OUT_OF_ORDER"
+    refused(code, covered_rows, pay_of(), people_of(row), RULES, **ask)
+    # All in one month can be.
+    same = dict.fromkeys(months, month_index(2025, 3))
+    covered_rows(pay_of(), people_of(row | same), RULES, **ask)
+
+
 def test_pay_after_a_departure():
     people = people_of(
         person(1, 1980, departure_month=month_index(2025, 3)),
