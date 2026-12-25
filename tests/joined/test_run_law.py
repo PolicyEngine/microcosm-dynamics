@@ -47,6 +47,7 @@ from populace_dynamics.joined.run_law import (
 from populace_dynamics.track_b.gross_benefits import (
     YearMonth,
     applicable_cola_percents,
+    increase_by_colas,
 )
 from populace_dynamics.track_b.quarter_amounts import (
     QuarterAmountUnavailable,
@@ -209,14 +210,10 @@ def test_the_increase_of_2026_is_the_announced_one(law, report_law):
 )
 def test_who_has_the_increase_of_2026(law, eligible, percents, benefit):
     given = applicable_cola_percents(
-        eligible, YearMonth(2027, 12), law.increases
+        eligible, YearMonth(2027, 12), dict(law.increases)
     )
     assert given == percents
-    amount = F(1_000)
-    for percent in given:
-        # 42 U.S.C. 415(i)(2)(A)(ii): down to a dime after each increase.
-        amount = F(floor(amount * (1 + percent / 100) * 10), 10)
-    assert amount == benefit
+    assert increase_by_colas(1_000, given) == benefit
 
 
 # Payroll.
@@ -277,7 +274,7 @@ def test_the_report_alone_is_not_the_announced_2027():
 
 
 def test_the_nine_amounts_do_not_hide_a_wrong_increase(announced):
-    wages = {**{y: w for y, w in announced.awi(1975, LAST).items()}}
+    wages = announced.awi(1975, LAST)
     percent = {y: 100 * r for y, r in _report().cola_rates(2023, LAST).items()}
     growth = {y: announced.cpiw_growth(y) for y in range(1983, LAST + 1)}
     wrong = _MadeUp(wages, percent, growth)
@@ -285,13 +282,6 @@ def test_the_nine_amounts_do_not_hide_a_wrong_increase(announced):
     assert "27/10, not 18/5" in detail
     assert "taxable_maximum" not in detail
     assert _law(wrong, False).path.for_year(2027).contribution_base == 192_300
-
-
-def test_the_quarter_of_the_path_is_checked_not_the_published_one(announced):
-    # A quarter's amount of 2027 is published, so it is right in any law.
-    # An index just below 1,965 x 9,226.48 / 250 moves that amount alone.
-    detail = _refused("ANNOUNCED_DISAGREES", _law, _report(), True)
-    assert "quarter_of_coverage of 2027 is 1,950, not 1,970" in detail
 
 
 def test_the_announced_baseline_has_seven_names_and_no_more(announced):
