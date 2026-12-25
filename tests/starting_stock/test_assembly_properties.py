@@ -160,11 +160,15 @@ def test_pia_placement(invented_ssa_parameters, seed, size):
 def test_draws_follow_person(invented_ssa_parameters, seed, size):
     people = cases(seed, size)
     fields = ["single_year_age", "claim_age_months"]
-    alike = [*fields, "claimed", *PIAS]
+    alike = [*fields, "claimed"]
+
+    sizes = []
 
     def draws(table):
         rows = assemble(table, invented_ssa_parameters, seed=seed).persons
-        return rows.set_index("person_id")[alike].sort_index()
+        rows = rows.set_index("person_id").sort_index()
+        sizes.append(rows[PIAS])
+        return rows[alike]
 
     original = draws(people)
     shuffled = people.sample(frac=1, random_state=seed).reset_index(drop=True)
@@ -178,6 +182,14 @@ def test_draws_follow_person(invented_ssa_parameters, seed, size):
     pd.testing.assert_frame_equal(
         draws(expanded).loc[alone.index], alone, check_exact=True
     )
+    # Only a link to a flagged spouse can take a PIA away, and with the same
+    # people nothing changes at all.
+    pd.testing.assert_frame_equal(sizes[0], sizes[1], check_exact=True)
+    for other in sizes[2:]:
+        shared = sizes[0].index.intersection(other.index)
+        one, two = sizes[0].loc[shared], other.loc[shared]
+        both = one.notna() & two.notna()
+        assert (one.where(both, 0.0) == two.where(both, 0.0)).all().all()
 
 
 @LIGHT

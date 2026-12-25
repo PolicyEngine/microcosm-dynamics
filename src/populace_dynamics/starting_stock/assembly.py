@@ -39,8 +39,9 @@ Invariants tested on invented frames in test_assembly_properties.py:
 1. Keep one row per person in order. Monthly amounts times twelve
    reproduce annual amounts to floating-point precision.
 2. At that precision, the payment-year PIA times the claim factor
-   recovers the worker benefit of whoever isn't flagged. The unrounded forward rule recovers it
-   from a retired worker's eligibility PIA wherever the rule's
+   recovers the worker benefit of whoever isn't flagged. The unrounded
+   forward rule recovers it from a retired worker's eligibility PIA
+   wherever the rule's
    intermediate and returned amounts stay in the domain documented in
    :mod:`~populace_dynamics.starting_stock.pia`. The assembly does not
    run that rule, so it accepts a row on which the rule would raise.
@@ -49,7 +50,8 @@ Invariants tested on invented frames in test_assembly_properties.py:
    unflagged ones an eligibility PIA. ``claimed`` is never missing.
    All inferred PIAs are nonnegative.
 4. For fixed inputs and seed, changing the other rows or their order
-   cannot affect a person's draws or PIAs. Links can change.
+   cannot affect a person's draws, or the size of a PIA. Links can change,
+   and with them whether a linked retired worker is flagged and has one.
 5. Repeating a call gives identical tables, limits and provenance.
 6. Preserve spouse ids. Each linked worker is a different person,
    the recipient's spouse, and has a payment-year PIA or is a flagged
@@ -289,6 +291,7 @@ def _int64(value: int) -> int:
 
 
 def _worker_type(retirement, disability, age, reasons, past_full_age):
+    """The row's own record, or that its disability benefit is on another."""
     if retirement > 0:
         if disability > 0:
             return "two_worker_amounts"
