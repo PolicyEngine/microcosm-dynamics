@@ -313,6 +313,25 @@ def test_institutions_stay_in_their_cell():
     assert line(counted, cell, "household") == [0, 0, 0]
 
 
+def test_each_stratum_has_its_own_count():
+    rows = [
+        person(1, "female", 50, 80, "household"),
+        person(2, "female", 50, 20, "institutional"),
+        person(3, "female", 50, 10, "noninstitutional"),
+        person(4, "female", 50, 5, None),
+    ]
+    rows = [{**row, "foreign_born": True, "entry_year": 1995} for row in rows]
+    result = simulate(people(2018, rows), 2019)
+    for counted, cell in (
+        (on(result, date(2019, 4, 1), None), "population|female|50-54"),
+        (on(result, date(2019, 12, 31), None), "population|female|50-54"),
+        (during(result, 2019, None), "foreign_born|to-1999"),
+    ):
+        assert [line(counted, cell, stratum) for stratum in STRATA] == [
+            near([weight] * 3) for weight in (80, 20, 10, 5)
+        ]
+
+
 def test_least_counts_who_stays_and_most_counts_everybody():
     result, entrants = census_case()
     counted = on(result, CENSUS_DAY, entrants)
@@ -344,6 +363,26 @@ def test_somebody_who_came_and_left_counts():
     assert by_cell(counted)["population|female|40-44"] == near(12_604)
     survey, arrivals = survey_case()
     assert during(survey, 2019, arrivals).values["value"].sum() == near(168)
+
+
+def test_a_short_stay_has_a_birthday_too():
+    # Half of 2020 is gone on 1 July, so half of the 80 are there. One half
+    # of those is still 44, and the other half is 45.
+    entrants = {2020: people(2019, [person(2, "male", 44, 80)])}
+    result = simulate(
+        people(2019, [person(1, "female", 39, 80)]),
+        2020,
+        abroad={(2020, 2)},
+        entrants=entrants,
+    )
+    assert filled(on(result, date(2020, 7, 1), entrants)) == near(
+        {
+            "population|female|35-39": 40,
+            "population|female|40-44": 40,
+            "population|male|40-44": 20,
+            "population|male|45-49": 20,
+        }
+    )
 
 
 def test_last_day_is_the_slice_itself():
@@ -690,7 +729,20 @@ def test_each_refusal_has_its_own_code():
     assert OpenPopulationError.code not in codes
 
 
-@pytest.mark.parametrize("slice_day", [(7, 1), (4, 1), (31, 12), "12-31"])
+@pytest.mark.parametrize(
+    "slice_day",
+    [
+        (7, 1),
+        (4, 1),
+        (31, 12),
+        "12-31",
+        (12.0, 31.0),
+        (12, 31, 0),
+        (12, pd.NA),
+        (pd.NA, 31),
+        pd.NA,
+    ],
+)
 def test_only_december_slices_are_supported(slice_day):
     with pytest.raises(SliceDayUnsupported):
         DateRule(slice_day, INVENTED)
@@ -738,23 +790,102 @@ def test_survey_years_without_their_decembers_are_refused(year):
 
 def test_a_day_is_a_date_without_a_clock():
     result, entrants = census_case()
-    for day in (datetime(2020, 4, 1), "2020-04-01"):
+    for day in (datetime(2020, 4, 1), "2020-04-01", pd.NaT, pd.NA):
         with pytest.raises(TypeError):
             on(result, day, entrants)
 
 
-@pytest.mark.parametrize("case", ["none", "year", "person", "weight"])
+@pytest.mark.parametrize(
+    "case", ["none", "missing", "year", "nobody", "person", "weight", "close"]
+)
 def test_short_stays_need_their_record(case):
     result, entrants = census_case()
     cohort = entrants[2020]
     entrants = {
         "none": None,
+        "missing": pd.NA,
         "year": {2019: cohort},
+        "nobody": {2020: cohort.iloc[:0]},
         "person": {2020: cohort.loc[cohort["person_id"] != 5]},
         "weight": {2020: cohort.assign(weight=33_490.0)},
+        "close": {2020: cohort.assign(weight=33_489.0001)},
     }[case]
     with pytest.raises(EntrantRecordMissing):
         on(result, CENSUS_DAY, entrants)
+
+
+def short_stay():
+    """Run 2020 with man 1, who comes and leaves, and man 9, who stays."""
+    entrants = {2020: people(2019, [person(1, "male", 44, 40)])}
+    result = simulate(
+        people(2019, [person(9, "male", 60, 7)]),
+        2020,
+        abroad={(2020, 1)},
+        entrants=entrants,
+    )
+    return result, entrants
+
+
+def test_a_short_stay_needs_its_weight_exactly():
+    result, entrants = short_stay()
+    entrants = {2020: entrants[2020].assign(weight=40.0001)}
+    with pytest.raises(EntrantRecordMissing, match="another weight"):
+        on(result, CENSUS_DAY, entrants)
+
+
+def test_a_short_stay_in_float32_needs_its_weight_exactly():
+    # 40.1 rounds to 40.099998 in float32, and Python would round the other
+    # weight as well before it compares the two.
+    cohort = people(2019, [person(1, "male", 44, 40)])
+    cohort["weight"] = pd.Series([np.float32(40.1)], dtype=object)
+    result = simulate(
+        people(2019, [person(9, "male", 60, 7)]),
+        2020,
+        abroad={(2020, 1)},
+        entrants={2020: cohort},
+    )
+    counted = on(result, date(2020, 7, 1), {2020: cohort})
+    assert by_cell(counted).sum() == near(7 + float(np.float32(40.1)) / 2)
+    with pytest.raises(EntrantRecordMissing, match="another weight"):
+        on(result, date(2020, 7, 1), {2020: cohort.assign(weight=40.1)})
+
+
+@pytest.mark.parametrize("storage", ["object", "bool", "boolean"])
+def test_a_yes_is_not_person_1(storage):
+    # The man of 44 is gone from the records, and a woman of 22 has ``True``.
+    result, entrants = short_stay()
+    woman = people(2019, [person(True, "female", 22, 40)])
+    woman["person_id"] = woman["person_id"].astype(storage)
+    with pytest.raises(InvalidRunRows, match="person_id"):
+        on(result, date(2020, 7, 1), {2020: woman})
+
+
+@pytest.mark.parametrize("value", [np.True_, 1.0, 1.5, "1", None, pd.NA])
+def test_every_entrant_has_a_whole_number(value):
+    # The row beside the man's is wrong, and its person stays.
+    result, entrants = short_stay()
+    cohort = people(
+        2019, [person(1, "male", 44, 40), person(2, "male", 30, 5)]
+    )
+    cohort["person_id"] = pd.Series([1, value], dtype=object)
+    with pytest.raises(InvalidRunRows, match="person_id"):
+        on(result, CENSUS_DAY, {2020: cohort})
+
+
+@pytest.mark.parametrize("storage", ["Int64", "uint64", "int32", "object"])
+def test_whole_numbers_match_in_any_storage(storage):
+    result, entrants = census_case()
+    expected = on(result, CENSUS_DAY, entrants)
+
+    def stored(frame):
+        return frame.astype({"person_id": storage})
+
+    counted = on(
+        with_slices(result, map(stored, result.projection.slices)),
+        CENSUS_DAY,
+        {2020: stored(entrants[2020])},
+    )
+    pd.testing.assert_frame_equal(counted.detail, expected.detail)
 
 
 def changed(result, column, value, *, place=0, slices=slice(None)):
@@ -781,6 +912,9 @@ def changed(result, column, value, *, place=0, slices=slice(None)):
         ("weight", None, "a weight is missing"),
         ("weight", -1.0, "a weight is negative"),
         ("person_id", 4, "somebody twice"),
+        ("person_id", True, "person_id"),
+        ("person_id", 1.0, "person_id"),
+        ("person_id", None, "person_id"),
     ],
 )
 def test_bad_rows_stop_a_census_day(column, value, message):
@@ -822,6 +956,7 @@ def test_only_newborns_are_0_in_their_december(place, age):
     [
         ("foreign_born", None, "foreign_born is missing"),
         ("foreign_born", "yes", "foreign_born is not a boolean"),
+        ("foreign_born", 1, "foreign_born is not a boolean"),
         ("entry_year", 2020, "entered after 2019"),
         ("entry_year", 1995.5, "an entry year is not whole"),
         ("stratum", "barracks", "a stratum is not one of"),
@@ -868,14 +1003,57 @@ def test_needed_columns_stop_a_survey_year(column):
         during(without, 2019, entrants)
 
 
+def twice(frame, column):
+    """Return the frame with one column repeated at its end."""
+    return pd.concat([frame, frame[[column]]], axis=1)
+
+
+@pytest.mark.parametrize(
+    "column", ["person_id", "sex", "age", "weight", "stratum"]
+)
+def test_a_column_there_twice_stops_a_census_day(column):
+    result, entrants = census_case()
+    doubled = with_slices(
+        result, (twice(frame, column) for frame in result.projection.slices)
+    )
+    for day in (CENSUS_DAY, date(2020, 12, 31)):
+        with pytest.raises(InvalidRunRows, match=f"twice.*{column}"):
+            on(doubled, day, entrants)
+    with pytest.raises(InvalidRunRows, match=f"twice.*{column}"):
+        on(result, CENSUS_DAY, {2020: twice(entrants[2020], column)})
+
+
+@pytest.mark.parametrize("column", ["foreign_born", "entry_year"])
+def test_a_column_there_twice_stops_a_survey_year(column):
+    result, entrants = survey_case()
+    doubled = with_slices(
+        result, (twice(frame, column) for frame in result.projection.slices)
+    )
+    with pytest.raises(InvalidRunRows, match=f"twice.*{column}"):
+        during(doubled, 2019, entrants)
+
+
+def test_a_column_nobody_reads_may_be_there_twice():
+    result, entrants = census_case()
+    expected = on(result, CENSUS_DAY, entrants)
+    doubled = with_slices(
+        result, (twice(frame, "year") for frame in result.projection.slices)
+    )
+    counted = on(doubled, CENSUS_DAY, entrants)
+    pd.testing.assert_frame_equal(counted.values, expected.values)
+
+
 @pytest.mark.parametrize(
     "change",
     [
         {"source": "bootstrap"},
         {"source": None},
+        {"source": pd.NA},
+        {"source": ["run"]},
         {"repeat": -1},
         {"repeat": 0.5},
         {"repeat": True},
+        {"repeat": pd.NA},
     ],
 )
 def test_unknown_repeats_are_refused(change):
@@ -887,7 +1065,44 @@ def test_unknown_repeats_are_refused(change):
         during(survey, 2019, arrivals, **change)
 
 
-@pytest.mark.parametrize("top_age", [84, -5, 85.0, None])
+@pytest.mark.parametrize(
+    "number", [np.uint8, np.uint16, np.int16, np.int64, np.uint64]
+)
+def test_limits_may_be_numpy_numbers(number):
+    result, entrants = census_case()
+    pd.testing.assert_frame_equal(
+        on(result, CENSUS_DAY, entrants, top_age=number(85)).detail,
+        on(result, CENSUS_DAY, entrants).detail,
+    )
+    pd.testing.assert_frame_equal(
+        reference(census(), top_age=number(85)), reference(census())
+    )
+    pd.testing.assert_frame_equal(
+        entry_cells(survey_year(), PERIODS, min_records=number(2)),
+        entry_cells(survey_year(), PERIODS, min_records=2),
+    )
+
+
+@pytest.mark.parametrize("number", [np.uint16, np.int16, np.int64, np.uint64])
+def test_years_may_be_numpy_numbers(number):
+    periods = [
+        (None if first is None else number(first), number(last))
+        for first, last in PERIODS
+    ]
+    result, entrants = survey_case()
+    pd.testing.assert_frame_equal(
+        during(result, number(2019), entrants, periods=periods).detail,
+        during(result, 2019, entrants).detail,
+    )
+    pd.testing.assert_frame_equal(
+        entry_cells(survey_year(), periods, min_records=1),
+        entry_cells(survey_year(), PERIODS, min_records=1),
+    )
+    with pytest.raises(DateOutsideRun, match="31 December 2017"):
+        during(result, number(2018), entrants, periods=((None, 2018),))
+
+
+@pytest.mark.parametrize("top_age", [84, -5, 85.0, None, pd.NA, True])
 def test_open_groups_start_at_a_multiple_of_five(top_age):
     result, entrants = census_case()
     with pytest.raises(InvalidReference):
@@ -911,6 +1126,11 @@ def test_open_groups_start_at_a_multiple_of_five(top_age):
         ((None, 1999), (2000.0, 2019)),
         ((None, None),),
         (2019,),
+        ((pd.NA, 1999), (2000, 2019)),
+        ((None, 1999), (pd.NA, 2019)),
+        ((None, pd.NA),),
+        ((None, 1999), (2000, pd.NA)),
+        pd.NA,
     ],
 )
 def test_periods_must_join_up_to_the_survey_year(periods):
@@ -955,6 +1175,19 @@ def test_incomplete_census_tables_are_refused(table):
         reference(table)
 
 
+@pytest.mark.parametrize("column", ["sex", "age", "people"])
+def test_a_census_column_there_twice_is_refused(column):
+    with pytest.raises(InvalidReference, match=f"twice.*{column}"):
+        reference(twice(census(), column))
+    assert len(reference(twice(census().assign(note="-"), "note"))) == 36
+
+
+def test_a_census_is_a_table():
+    for table in (None, pd.NA, {"sex": [], "age": [], "people": []}):
+        with pytest.raises(InvalidReference, match="people"):
+            reference(table)
+
+
 def test_the_open_group_starts_within_the_table():
     aside = {f"population|{sex}|85+": "none" for sex in ("female", "male")}
     with pytest.raises(InvalidReference, match="above the last age"):
@@ -977,6 +1210,10 @@ def test_a_zero_can_be_set_aside():
     [
         {"unit": "millions"},
         {"unit": None},
+        {"unit": pd.NA},
+        {"set_aside": None},
+        {"set_aside": pd.NA},
+        {"set_aside": {"population|male|85+": pd.NA}},
         {"set_aside": {"population|male|90+": "invented"}},
         {"set_aside": {"population|male|85+": " "}},
         {"set_aside": {"population|male|85+": None}},
@@ -988,7 +1225,7 @@ def test_unknown_units_and_cells_are_refused(change):
 
 
 @pytest.mark.parametrize(
-    "universe", [ControlUniverse.SOCIAL_SECURITY_AREA, None]
+    "universe", [ControlUniverse.SOCIAL_SECURITY_AREA, None, pd.NA]
 )
 def test_only_residents_are_compared(universe):
     with pytest.raises(UniverseBridgeUnresolved):
@@ -1008,7 +1245,7 @@ def test_unusable_survey_years_are_refused(change):
         entry_cells(survey_year(**change), PERIODS, min_records=1)
 
 
-@pytest.mark.parametrize("min_records", [-1, 0, 1.5, None])
+@pytest.mark.parametrize("min_records", [-1, 0, 1.5, None, pd.NA, True])
 def test_min_records_must_leave_no_eligible_zero(min_records):
     # With 0 the period without immigrants would be eligible at 0.
     with pytest.raises(InvalidReference):

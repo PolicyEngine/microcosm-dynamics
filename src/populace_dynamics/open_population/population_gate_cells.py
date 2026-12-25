@@ -118,7 +118,11 @@ class DateRule:
     source: ConventionSource
 
     def __post_init__(self) -> None:
-        if type(self.slice_day) is not tuple or self.slice_day != SLICE_DAY:
+        if (
+            type(self.slice_day) is not tuple
+            or not all(map(_is_integer, self.slice_day))
+            or self.slice_day != SLICE_DAY
+        ):
             raise SliceDayUnsupported(
                 f"the rule reads slices of {SLICE_DAY}, not {self.slice_day!r}"
             )
@@ -147,6 +151,45 @@ def _is_integer(value: object) -> bool:
     return isinstance(value, Integral) and not isinstance(
         value, (bool, np.bool_)
     )
+
+
+def _check_columns(
+    frame: object,
+    needed: Sequence[str],
+    where: str,
+    refusal: Refusal,
+    *,
+    optional: Sequence[str] = (),
+) -> None:
+    """Require each needed column once, and an optional one at most once."""
+    if not isinstance(frame, pd.DataFrame):
+        raise refusal(f"{where} are not a table")
+    lacking = [name for name in needed if name not in frame.columns]
+    if lacking:
+        raise refusal(f"{where} lack the columns {lacking}")
+    repeated = set(frame.columns[frame.columns.duplicated()])
+    twice = [name for name in (*needed, *optional) if name in repeated]
+    if twice:
+        raise refusal(f"{where} hold twice the columns {twice}")
+
+
+def _person_ids(values: pd.Series, where: str) -> np.ndarray:
+    """Read whole numbers, as the gate does; refuse floats and booleans.
+
+    ``True`` equals 1, so it could otherwise stand for person 1.
+    """
+    if values.isna().any() or (
+        values.dtype.kind not in "iu" and not all(map(_is_integer, values))
+    ):
+        raise InvalidRunRows(
+            f"{where} hold a person_id that is not a whole number"
+        )
+    try:
+        return np.array(values.tolist(), dtype=np.int64)
+    except OverflowError as error:
+        raise InvalidRunRows(
+            f"{where} hold a person_id outside the gate's range"
+        ) from error
 
 
 def _numbers(values: pd.Series, what: str, refusal: Refusal) -> np.ndarray:
@@ -222,23 +265,22 @@ def _read(
     frame: pd.DataFrame, columns: Sequence[str], where: str
 ) -> pd.DataFrame:
     """Read weight, stratum and ``columns``, ordered by person."""
-    lacking = [
-        name
-        for name in ("person_id", "weight", *columns)
-        if name not in frame.columns
-    ]
-    if lacking:
-        raise InvalidRunRows(f"{where} lack the columns {lacking}")
-    if frame["person_id"].duplicated().any():
+    _check_columns(
+        frame,
+        ("person_id", "weight", *columns),
+        where,
+        InvalidRunRows,
+        optional=("stratum",),
+    )
+    index = pd.Index(_person_ids(frame["person_id"], where), name="person_id")
+    if not index.is_unique:
         raise InvalidRunRows(f"{where} hold somebody twice")
     read = {
         "weight": _numbers(frame["weight"], "a weight", InvalidRunRows),
         "stratum": _strata(frame),
         **{name: _READERS[name](frame[name]) for name in columns},
     }
-    return pd.DataFrame(
-        read, index=pd.Index(frame["person_id"].to_numpy(), name="person_id")
-    ).sort_index()
+    return pd.DataFrame(read, index=index).sort_index()
 
 
 # --- Who was there during a year -------------------------------------------
@@ -249,7 +291,7 @@ def _check_request(
 ) -> None:
     if type(rule) is not DateRule:
         raise TypeError("supply a DateRule")
-    if source not in VALUE_SOURCES:
+    if not isinstance(source, str) or source not in VALUE_SOURCES:
         raise InvalidRunRows(f"{source!r} is not one of {VALUE_SOURCES}")
     if not _is_integer(repeat) or repeat < 0:
         raise InvalidRunRows("a repeat is a whole number from 0")
@@ -276,24 +318,24 @@ def _short_stays(
     entered, gone = {}, set()
     for event in result.events:
         if event.year == year and event.kind in ADDITION_KINDS:
-            entered[event.person_id] = event.weight
+            entered[event.person_id] = float(event.weight)
         elif event.year == year:
             gone.add(event.person_id)
     stays = sorted(entered.keys() & gone)
     if not stays:
         return None
-    cohort = None if entrants is None else entrants.get(year)
+    cohort = entrants.get(year) if isinstance(entrants, Mapping) else None
     if cohort is None:
         raise EntrantRecordMissing(
             f"{len(stays)} people came and left in {year}, and entrants "
             "hold nobody for that year"
         )
-    if "person_id" not in cohort:
-        raise InvalidRunRows(f"the entrants of {year} lack person_id")
-    rows = cohort.loc[cohort["person_id"].isin(stays)]
+    where = f"the entrants of {year}"
+    _check_columns(cohort, ("person_id",), where, InvalidRunRows)
+    rows = cohort.loc[np.isin(_person_ids(cohort["person_id"], where), stays)]
     if "entry_year" in columns:
         rows = rows.assign(entry_year=year)
-    read = _read(rows, columns, f"the entrants of {year}")
+    read = _read(rows, columns, where)
     if len(read) != len(stays):
         raise EntrantRecordMissing(
             f"entrants lack {len(stays) - len(read)} of the {len(stays)} "
@@ -410,10 +452,14 @@ def _tally(
 # --- Cells -----------------------------------------------------------------
 
 
-def _age_sex_names(top_age: int) -> list[str]:
-    """Name five-year groups by sex, the last from ``top_age`` upwards."""
+def _checked_top_age(top_age: object) -> int:
     if not _is_integer(top_age) or top_age < 0 or top_age % 5:
         raise InvalidReference("top_age is a multiple of 5, from 0")
+    return int(top_age)
+
+
+def _age_sex_names(top_age: int) -> list[str]:
+    """Name five-year groups by sex, the last from ``top_age`` upwards."""
     groups = [f"{first}-{first + 4}" for first in range(0, top_age, 5)]
     return [
         f"population|{sex}|{group}"
@@ -433,28 +479,32 @@ def _age_sex_cell(
 def _checked_periods(
     periods: Periods, year: int
 ) -> tuple[tuple[int | None, int], ...]:
-    """Require periods that join without a gap and end in ``year``."""
+    """Require periods that join without a gap and end in ``year``.
+
+    Look at the type first: a missing year has no truth value to compare.
+    """
     try:
         pairs = tuple((first, last) for first, last in periods)
     except (TypeError, ValueError) as error:
         raise InvalidReference(
             "a period is a pair of first and last entry year"
         ) from error
-    start = None
+    start, checked = None, []
     for first, last in pairs:
         if (
-            first != start
-            or not (first is None or _is_integer(first))
+            not (first is None or _is_integer(first))
             or not _is_integer(last)
+            or first != start
             or (first is not None and last < first)
         ):
             raise InvalidReference(
                 "periods start with None and follow each other without a gap"
             )
-        start = last + 1
+        start = int(last) + 1
+        checked.append((None if first is None else int(first), int(last)))
     if start != year + 1:
         raise InvalidReference(f"the last period must end in {year}")
-    return pairs
+    return tuple(checked)
 
 
 def _entry_names(periods: tuple[tuple[int | None, int], ...]) -> list[str]:
@@ -535,10 +585,11 @@ def census_cells(
         )
     if type(unit) is not str or unit not in _UNITS:
         raise InvalidReference(f"{unit!r} is not one of {tuple(_UNITS)}")
+    top_age = _checked_top_age(top_age)
     names = _age_sex_names(top_age)
-    lacking = {"sex", "age", "people"} - set(people.columns)
-    if lacking:
-        raise InvalidReference(f"people lacks the columns {sorted(lacking)}")
+    _check_columns(
+        people, ("sex", "age", "people"), "people", InvalidReference
+    )
     sex = _places(people["sex"], SEXES, "a sex", InvalidReference)
     age = _whole(people["age"], "an age", InvalidReference)
     count = _numbers(people["people"], "a number of people", InvalidReference)
@@ -553,6 +604,8 @@ def census_cells(
             )
     if top_age > age.max():
         raise InvalidReference(f"top_age {top_age} is above the last age")
+    if not isinstance(set_aside, Mapping):
+        raise InvalidReference("set_aside maps cells to reasons")
     unknown = set(set_aside) - set(names)
     if unknown:
         raise InvalidReference(f"no such cell to set aside: {unknown}")
@@ -644,6 +697,7 @@ def population_on(
     _check_request(result, rule, source, repeat)
     if type(day) is not date:
         raise TypeError("day must be a datetime.date")
+    top_age = _checked_top_age(top_age)
     names = _age_sex_names(top_age)
     columns = ("sex", "age")
     if (day.month, day.day) == rule.slice_day:
@@ -705,6 +759,7 @@ def foreign_born_during(
     _check_request(result, rule, source, repeat)
     if not _is_integer(year):
         raise TypeError("year must be a whole number")
+    year = int(year)
     periods = _checked_periods(periods, year)
     people = _present(
         result, year, entrants, (FOREIGN_BORN_COLUMN, "entry_year")
