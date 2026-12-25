@@ -155,6 +155,37 @@ def test_an_open_end_is_left_out_and_counted(deaths, reason):
     )
 
 
+def test_people_left_out_do_not_add_up_across_calls():
+    """A stretch over New Year counts in the call for either year."""
+    rows = [(1, "2019-10-01", "2020-10-01", 3.0)]
+    for years, days in (([2019], 92), ([2020], 274), ([2019, 2020], 366)):
+        left_out = _count(rows, years=years).left_out
+        assert left_out["people"].sum() == 1
+        assert left_out["weight"].sum() == 3.0
+        # The time does add up.
+        assert left_out["person_years"].sum() * DAYS_PER_YEAR == (
+            pytest.approx(3 * days)
+        )
+
+
+@pytest.mark.parametrize("dtype", [None, object, "int64"])
+def test_nobody_on_record_as_dead_is_an_empty_table(dtype):
+    nobody = pd.DataFrame(
+        columns=["person_id", "first_year", "last_year"], dtype=dtype
+    )
+    rows = [
+        (1, "2005-07-01", "2007-07-01", 3.0),
+        (1, "2007-07-01", "2009-07-01", 3.0),
+    ]
+    table = _count(rows, nobody)
+    assert _totals(table) == (0, pytest.approx(3 * 730 / DAYS_PER_YEAR))
+    assert set(table.left_out["reason"]) == {NOT_SEEN_AGAIN}
+    assert table.left_out["people"].sum() == 1
+    assert table.left_out["weight"].sum() == 3.0
+    # The columns are still needed.
+    assert _code(lambda: _count(rows, pd.DataFrame())) == "COLUMN_MISSING"
+
+
 def test_earlier_stretches_of_people_who_drop_out_stay():
     table = _count(
         [
@@ -164,6 +195,35 @@ def test_earlier_stretches_of_people_who_drop_out_stay():
     )
     assert _totals(table) == (0, pytest.approx(730 / DAYS_PER_YEAR))
     assert table.left_out["people"].sum() == 1
+
+
+def test_a_range_of_years_has_one_middle_and_not_one_for_each_year():
+    """1 October 2019 to 1 October 2020, dead in 2019 to 2021."""
+    table = _count([(1, "2019-10-01", "2020-10-01", 1.0)], [(1, 2019, 2021)])
+    deaths, time = _totals(table)
+    # 92 days of 2019, 366 of 2020 and 365 of 2021 are possible.
+    assert deaths == pytest.approx((92 + 366) / 823)
+    # The 366 days of the stretch have their middle after 183 days.
+    one_middle = (458 * 183 + 365 * 366) / 823
+    # A middle for each year: 46 days, and 92 + 274 / 2 = 229 days.
+    by_year = (92 * 46 + 366 * 229 + 365 * 366) / 823
+    assert round(one_middle, 1) == 264.2
+    assert round(by_year, 1) == 269.3
+    assert time * DAYS_PER_YEAR == pytest.approx(one_middle)
+    # 183 days after 1 October 2019 is 1 April 2020.
+    died = table.cells[table.cells["deaths"] > 0]
+    assert died["year"].tolist() == [2020]
+
+
+def test_a_range_that_begins_before_the_interview_counts_from_it_on():
+    """Seen on 1 October 2019, dead in 2018 to 2020: not before it."""
+    rows = [(1, "2019-10-01", "2021-10-01", 1.0)]
+    table = _count(rows, [(1, 2018, 2020)])
+    # 1 October 2019 to 31 December 2020 are 458 days.
+    assert _totals(table) == (1, pytest.approx(229 / DAYS_PER_YEAR))
+    # The same days are possible with a range from 2019 on.
+    again = _count(rows, [(1, 2019, 2020)])
+    pd.testing.assert_frame_equal(table.cells, again.cells)
 
 
 def test_a_death_in_the_interview_year_counts_from_the_interview_on():
@@ -381,15 +441,81 @@ def test_chances_feed_the_banded_model():
     ]
 
 
+def test_each_sex_has_the_chance_of_its_own_deaths():
+    """A woman dies halfway through 365 days, and a man lives on."""
+    start, end = "2007-01-01", "2008-01-01"
+    rows = _interviews(
+        [(1, start, end, 1.0), (2, start, end, 1.0), (2, end, None, 1.0)]
+    ).assign(sex=["female", "male", "male"])
+    found = chances(_count(rows, [(1, 2007, 2007)]), ALL)
+    # One death in 182.5 days. Both sexes together would give 0.4868.
+    assert found == {
+        ("0+", "female"): pytest.approx(1 - np.exp(-365.25 / 182.5)),
+        ("0+", "male"): 0.0,
+    }
+    assert found[KEY] == pytest.approx(0.864850, abs=1e-6)
+
+
+def test_bands_can_come_from_an_iterator_and_cannot_be_empty():
+    """Without a band, no chance would come out and nobody would notice."""
+    bands = ((0, 66), (67, 120))
+    want = {("0-66", "female"), ("67+", "female")}
+    table = _count(
+        [
+            (1, "2006-01-01", "2008-01-01", 1.0),
+            (1, "2008-01-01", None, 1.0),
+        ]
+    )
+    assert set(chances(table, iter(bands))) == want
+    assert chances(table, iter(bands)) == chances(table, bands)
+    for none in ((), iter(())):
+        assert _code(lambda none=none: chances(table, none)) == "BANDS_INVALID"
+
+
+@pytest.mark.parametrize(
+    ("man", "years"),
+    [
+        # Not seen again: he is only among the people left out.
+        ([(2, "2007-01-01", "2008-01-01", 1.0)], EVER),
+        # Seen once, in the last round: he has no stretch.
+        ([(2, "2007-01-01", None, 1.0)], EVER),
+        # All his time is weighted with zero.
+        (
+            [
+                (2, "2007-01-01", "2008-01-01", 0.0),
+                (2, "2008-01-01", None, 0.0),
+            ],
+            EVER,
+        ),
+        # He was seen again, but before the years of the table.
+        (
+            [
+                (2, "2001-01-01", "2002-01-01", 1.0),
+                (2, "2002-01-01", None, 1.0),
+            ],
+            [2007],
+        ),
+    ],
+)
+def test_a_sex_without_time_at_risk_is_refused(man, years):
+    """The model needs both sexes, so a missing one has to be named."""
+    rows = _interviews([(1, "2007-01-01", "2008-01-01", 1.0), *man])
+    rows["sex"] = np.where(rows["person_id"] == 1, "female", "male")
+    table = _count(rows, [(1, 2007, 2007)], years=years)
+    with pytest.raises(SurveyExposureError, match=r"0\+ male") as caught:
+        chances(table, ALL)
+    assert caught.value.code == "BAND_WITHOUT_TIME"
+
+
 def test_the_top_band_holds_everybody_above_120():
     """Its label, "85+", has no upper end, and TopBandMortality has none."""
     rows = [
-        (1, "2007-07-01", "2009-07-01", 1.0),
-        (2, "2007-07-01", "2009-07-01", 1.0),
-        (2, "2009-07-01", None, 1.0),
+        (1, "2027-07-01", "2029-07-01", 1.0),
+        (2, "2027-07-01", "2029-07-01", 1.0),
+        (2, "2029-07-01", None, 1.0),
     ]
-    old = _interviews(rows).assign(birth_date=_day("1880-04-10"))
-    table = _count(old, [(1, 2008, 2008)])
+    old = _interviews(rows).assign(birth_date=_day("1900-04-10"))
+    table = _count(old, [(1, 2028, 2028)])
     assert table.cells["age"].min() == 127
     deaths, time = _totals(table)
     found = chances(table, ((85, 120),))[("85+", "female")]
@@ -416,6 +542,57 @@ def test_a_year_or_a_wave_is_not_a_date():
     pd.testing.assert_frame_equal(
         _count(plain).left_out, _count(rows).left_out
     )
+
+
+@pytest.mark.parametrize("column", ["date", "next_planned", "birth_date"])
+def test_a_time_with_a_time_zone_is_refused(column):
+    """31 December, 21:00 at UTC-5, is the next year's 1 January in UTC."""
+    rows = _interviews(
+        [
+            (1, "2019-12-31", "2021-12-31", 1.0),
+            (1, "2021-12-31", "2023-12-31", 1.0),
+        ]
+    )
+    here = datetime.timezone(datetime.timedelta(hours=-5))
+    late = (rows[column] + pd.Timedelta(hours=21)).dt.tz_localize(here)
+    mixed = late.astype(object)
+    mixed[0] = rows[column].dt.date[0]
+    utc = late.dt.tz_convert("UTC")
+    for values in (late, late.astype(object), mixed, utc):
+        frame = rows.assign(**{column: values})
+        assert _code(lambda f=frame: _count(f)) == "TIME_ZONE"
+
+
+def test_a_column_without_any_next_round_needs_no_type_of_its_own():
+    """Everybody was seen in the last round, so no time is at risk."""
+    rows = _interviews([(1, "2019-10-01", None, 1.0)])
+    for dtype in ("datetime64[ns]", "datetime64[ns, UTC]", object):
+        gaps = pd.Series([pd.NaT], dtype=dtype)
+        table = _count(rows.assign(next_planned=gaps))
+        assert table.cells.empty
+        assert table.left_out.empty
+        assert table.sexes == ("female",)
+
+
+def test_a_time_of_day_without_a_time_zone_is_its_day():
+    rows = _interviews([(1, "2019-12-31", "2021-12-31", 1.0)])
+    late = rows.assign(date=rows["date"] + pd.Timedelta(hours=21))
+    table = _count(late, [(1, 2019, 2019)])
+    # Half of the only day that is possible.
+    assert _totals(table) == (1, pytest.approx(0.5 / DAYS_PER_YEAR))
+    # The same holds before 1970: 68 years old on the birthday itself.
+    late = _interviews([(1, "2008-04-10", "2010-04-10", 1.0)]).assign(
+        birth_date=_day("1940-04-10 21:00"), age=68
+    )
+    assert _count(late).left_out["age"].min() == 68
+
+
+def test_an_age_does_not_replace_the_birth_date():
+    rows = _interviews([(1, "2007-07-01", "2009-07-01", 1.0)])
+    only_age = rows.drop(columns="birth_date").assign(age=67)
+    with pytest.raises(SurveyExposureError, match="birth_date") as caught:
+        _count(only_age)
+    assert caught.value.code == "COLUMN_MISSING"
 
 
 def test_other_refusals_name_their_reason():

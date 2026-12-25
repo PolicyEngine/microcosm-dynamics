@@ -1,8 +1,10 @@
 """Who still counts the whole interview year as time at risk.
 
 Finished fits, floors and gate runs keep that count, because their numbers
-are published. A new fit takes ``survey_exposure`` instead. This scan reads
-names and attributes in the syntax trees of ``src/`` and ``scripts/``.
+are published. A new fit takes ``survey_exposure`` instead. The scan reads
+names and attributes in the syntax trees of ``src/`` and ``scripts/``, and
+finds a file that names one of the functions in ``OLD_USERS``. It doesn't
+find a file that takes the old count under another name.
 """
 
 from __future__ import annotations
@@ -23,6 +25,8 @@ OLD_USERS = {
         "scripts/run_gate2_candidate3.py",
         "scripts/run_gate2_candidate4.py",
     },
+    # It hands the slices of build_exposure_slices on to the fit.
+    "mortality_exposure_adapter": {"scripts/registered_m6_inputs.py"},
     "mortality_slices": {
         "src/populace_dynamics/harness/m6_cells.py",
         "src/populace_dynamics/harness/m6_inputs.py",
@@ -48,12 +52,18 @@ def _names(tree: ast.AST) -> set[str]:
     return found
 
 
+def _old_names(text: str) -> set[str]:
+    """The old counting functions that a source text names."""
+    if not any(name in text for name in OLD_USERS):
+        return set()
+    return _names(ast.parse(text)) & set(OLD_USERS)
+
+
 def _users(name: str) -> set[str]:
     users = set()
     for base in ("src", "scripts"):
         for path in (ROOT / base).rglob("*.py"):
-            text = path.read_text(encoding="utf-8")
-            if name in text and name in _names(ast.parse(text)):
+            if name in _old_names(path.read_text(encoding="utf-8")):
                 users.add(path.relative_to(ROOT).as_posix())
     return users
 
@@ -67,11 +77,20 @@ def test_no_new_fit_takes_the_old_count(name):
     assert not gone, f"{gone} no longer use {name}: take them off the list"
 
 
-def test_the_scan_sees_attributes_names_and_imports():
+@pytest.mark.parametrize(
+    "name",
+    [
+        "build_exposure_slices",
+        "mortality_exposure_adapter",
+        "mortality_slices",
+    ],
+)
+def test_the_scan_sees_attributes_names_and_imports(name):
     for text in (
-        "from a import mortality_slices as m",
-        "v1.mortality_slices(demo)",
-        "mortality_slices(demo)",
+        f"from a import {name} as m",
+        f"v1.{name}(demo)",
+        f"{name}(demo)",
+        f"def {name}(demo): ...",
     ):
-        assert "mortality_slices" in _names(ast.parse(text))
-    assert "mortality_slices" not in _names(ast.parse("'mortality_slices'"))
+        assert _old_names(text) == {name}
+    assert _old_names(f"'{name}'") == set()

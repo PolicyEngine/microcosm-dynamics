@@ -31,6 +31,27 @@ def test_everybody_above_the_last_band_gets_its_chance():
     assert frame["age"].tolist() == [120, 121, 135]
 
 
+def test_the_last_band_is_the_one_that_the_model_has():
+    """Bands that end at 120 and at 130: 135 belongs to the second one."""
+    model = AgeSexMortalityModel(
+        bands=((0, 120), (121, 130)),
+        probability={
+            ("0+", "female"): 0.04,
+            ("0+", "male"): 0.04,
+            ("121+", "female"): 0.21,
+            ("121+", "male"): 0.21,
+        },
+    )
+    frame = _frame([120, 121, 130, 135])
+    assert model.probabilities(frame).tolist() == [0.04, 0.21, 0.21, 0.0]
+    assert TopBandMortality(model).probabilities(frame).tolist() == [
+        0.04,
+        0.21,
+        0.21,
+        0.21,
+    ]
+
+
 @pytest.mark.parametrize("sex", ["female", "male"])
 def test_nothing_changes_up_to_the_last_age(sex):
     frame = _frame(range(121), sex)

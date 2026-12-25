@@ -15,7 +15,11 @@ This module counts days from one interview to the next planned one, a
 3. Dead within a range of years: each day of the range from the interview on
    is equally likely. The share of them in years that reach into the stretch
    counts as a death, at the middle of the range's days inside it. The rest
-   survived the stretch.
+   survived the stretch. The whole range has one middle, not one for each
+   year. Take somebody seen on 1 October 2019, due on 1 October 2020 and dead
+   in 2019 to 2021: 458/823 of a death, all of it in 2020, and 264.2 days at
+   risk. A middle for each year would give as much of a death, with 92/823 in
+   2019, and 269.3 days at risk.
 4. Dead in an unknown year, or not seen again without a death on record: the
    stretch is left out and counted. It isn't survival.
 
@@ -23,8 +27,13 @@ Time is in days over 365.25 and is split at birthdays and at New Year, so
 each piece has one age and one calendar year. A death belongs to the piece
 that it ends.
 
-Interview dates have to be dates. A year or a wave is refused, and half a
-year is no substitute: it's right for interviews at midyear only.
+What this needs beside the deaths:
+
+- **Interview dates.** A year or a wave is refused, and half a year is no
+  substitute: it's right for interviews at midyear only. A time with a time
+  zone is refused too, because its day depends on the zone.
+- **Birth dates,** as dates. An age on the interview day isn't enough: it
+  doesn't say when the next birthday comes.
 """
 
 from __future__ import annotations
@@ -83,12 +92,19 @@ class ExposureTable:
         cells: ``deaths`` and ``person_years`` by ``age``, ``sex`` and
             ``year``.
         left_out: ``people``, ``weight`` and ``person_years`` by ``reason``,
-            ``age``, ``sex`` and ``year``. A person counts once, where the
-            stretch that is left out begins.
+            ``age``, ``sex`` and ``year``. A person counts once in a table:
+            where the stretch that is left out begins or, if it began before
+            ``years``, where it enters them. So ``people`` and ``weight`` of
+            tables for different years can't be added. Somebody seen last on
+            1 October 2019 and due on 1 October 2020 counts once in the
+            table for 2019, once in the one for 2020, and once in the table
+            for both years. ``person_years`` can be added.
         years_after_death: Weighted time between a counted death and the end
             of its stretch. With it, time at risk and time left out add up
             to the time between the planned rounds.
         years: The calendar years that the table covers.
+        sexes: The sex of everybody with an interview, whether or not there
+            is time at risk for it.
         dates_source: Where the interview dates come from.
     """
 
@@ -96,6 +112,7 @@ class ExposureTable:
     left_out: pd.DataFrame
     years_after_death: float
     years: tuple[int, ...]
+    sexes: tuple[str, ...]
     dates_source: str
 
 
@@ -114,7 +131,11 @@ def _columns(frame: pd.DataFrame, needed: Sequence[str], name: str) -> None:
 
 
 def _dates(frame: pd.DataFrame, column: str, *, gaps: bool) -> np.ndarray:
-    """A column of dates as whole days. Years and text aren't dates."""
+    """A column of dates as whole days. Years and text aren't dates.
+
+    A time without a time zone belongs to its day. One with a time zone has
+    no day of its own: 31 December in one zone is 1 January in another.
+    """
     code = (
         "BIRTH_DATE_MISSING"
         if column == "birth_date"
@@ -122,10 +143,15 @@ def _dates(frame: pd.DataFrame, column: str, *, gaps: bool) -> np.ndarray:
     )
     values = frame[column]
     if not pd.api.types.is_datetime64_dtype(values.dtype):
-        found = values[values.notna()]
-        if not found.map(lambda v: isinstance(v, datetime.date)).all():
+        found = values[values.notna()].tolist()
+        if not all(isinstance(value, datetime.date) for value in found):
             raise SurveyExposureError(
                 code, f"{column} holds something that isn't a date"
+            )
+        if any(getattr(value, "tzinfo", None) is not None for value in found):
+            raise SurveyExposureError(
+                "TIME_ZONE",
+                f"{column} holds a time with a time zone; give the date",
             )
     days = pd.to_datetime(values).to_numpy(dtype="datetime64[D]")
     if not gaps and np.isnat(days).any():
@@ -205,6 +231,10 @@ def _read_interviews(interviews: pd.DataFrame) -> pd.DataFrame:
 
 def _read_deaths(deaths: pd.DataFrame) -> pd.DataFrame:
     _columns(deaths, _DEATH_COLUMNS, "deaths")
+    if deaths.empty:
+        # Nobody is on record as dead. pandas gives empty columns no type.
+        deaths = pd.DataFrame(columns=_DEATH_COLUMNS, dtype=np.float64)
+        deaths = deaths.astype({"person_id": np.int64})
     rows = pd.DataFrame({"person_id": _people(deaths, "deaths")})
     if rows["person_id"].duplicated().any():
         raise SurveyExposureError(
@@ -320,11 +350,11 @@ def exposure(
     ``birth_date``, ``date``, ``weight`` and ``next_planned``, the day of the
     next round for that person (missing after the last round). For somebody
     who was seen at the next round it's the day of that interview. An
-    ``age`` column is checked against ``birth_date``.
+    ``age`` column is checked against ``birth_date`` and can't replace it.
 
     ``deaths`` has one row for each person who died: ``person_id``,
     ``first_year`` and ``last_year``. They are equal for an exact year, and
-    both are missing for "dead, year unknown".
+    both are missing for "dead, year unknown". The table can be empty.
 
     ``years`` are the calendar years that the table covers. ``dates_source``
     says where the interview dates come from.
@@ -342,6 +372,7 @@ def exposure(
             "YEARS_INVALID", "years has to hold calendar years"
         )
     rows = _read_interviews(interviews)
+    sexes = tuple(sorted(set(rows["sex"])))
     dead = _read_deaths(deaths)
     rows = rows.merge(dead.assign(dead=True), on="person_id", how="left")
     rows["dead"] = rows["dead"].notna()
@@ -423,6 +454,7 @@ def exposure(
         left_out=left_out.astype({"people": np.int64}),
         years_after_death=math.fsum(after_death["person_years"]),
         years=tuple(int(year) for year in covered),
+        sexes=sexes,
         dates_source=dates_source,
     )
 
@@ -434,9 +466,15 @@ def chances(
 
     ``1 - exp(-deaths / person_years)``, as ``engine.refit`` turns a rate
     into a chance. Bands are inclusive, and a last band up to 120 or more
-    holds everybody above it too, as its label says ("85+"). The keys are those of
-    ``AgeSexMortalityModel.probability``.
+    holds everybody above it too, as its label says ("85+"). The keys are
+    those of ``AgeSexMortalityModel.probability``.
+
+    Each sex in ``table.sexes`` needs time at risk in every band. A sex
+    without it is refused by name, also when all its people were left out.
     """
+    bands = tuple(bands)
+    if not bands:
+        raise SurveyExposureError("BANDS_INVALID", "there is no band")
     previous = -1
     for lower, upper in bands:
         if lower <= previous or upper < lower:
@@ -446,7 +484,7 @@ def chances(
         previous = upper
     cells = table.cells
     result = {}
-    for sex in sorted(set(cells["sex"])) or [""]:
+    for sex in table.sexes or ("",):
         for lower, upper in bands:
             label = AgeSexMortalityModel.band_label(lower, upper)
             # ``previous`` is the last band's upper end by now.
