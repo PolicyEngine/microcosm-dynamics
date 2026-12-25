@@ -1,0 +1,753 @@
+{
+ "part": 5,
+ "title": "Births, arrivals and departures",
+ "module": "tests/known_answers/test_comings_and_goings.py",
+ "status_words": {
+  "pass": "today's code should give the answer",
+  "fail": "today's code gives another answer: mark the test as an expected failure with the fault's number",
+  "waits": "nothing can take the check yet, or another check shows the same: skip it with the reason"
+ },
+ "shared": {
+  "rates": "births per woman and year lived at an age; a rate that a case doesn't name is 0",
+  "books": "people on 31 December = people the year before + births + arrivals - deaths - departures",
+  "tolerance_rule": "z(n) standard errors for the n checks of a case, z(n) the two-sided normal point at 0.0001/n; births with the Poisson spread",
+  "wage_tables": {"wage_index": {"1976 and 1977": 10000, "1985 and later": 60000}, "increases": 0, "taxable_maximum": 150000},
+  "weights": "a child born in the run takes the mother's weight"
+ },
+ "cases": [
+  {
+   "id": "5.1",
+   "name": "the_village",
+   "title": "The village: every kind of coming and going, ten years, no chance",
+   "people": {
+    "columns": ["id", "name", "sex", "born", "weight", "household", "links", "here_from", "leaves_on"],
+    "rows": [
+     [1, "Abe", "male", "1944-07-01", 100, 1, "husband of 2", "start", null],
+     [2, "Bea", "female", "1948-07-01", 100, 1, "wife of 1", "start", null],
+     [3, "Carl", "male", "1993-07-01", 250, 2, "husband of 4", "start", "2032-07-01"],
+     [4, "Dora", "female", "1995-07-01", 250, 2, "wife of 3", "start", "2032-07-01"],
+     [5, "Eve", "female", "2023-07-01", 250, 2, "child of 3 and 4", "start", "2032-07-01"],
+     [6, "Fay", "female", "2001-07-01", 40, 3, null, "start", "2029-07-01"],
+     [7, "Gus", "male", "1953-07-01", 70, 4, null, "start", null],
+     [8, "Hal", "male", "1980-07-01", 30, 5, null, "start", null],
+     [9, "Ian", "male", "1986-07-01", 60, 6, "husband of 10, son of 13", "2028-07-01", null],
+     [10, "Joy", "female", "1991-07-01", 60, 6, "wife of 9", "2028-07-01", null],
+     [11, "Kim", "female", "2024-07-01", 60, 6, "child of 9 and 10", "2028-07-01", null],
+     [12, "Lee", "male", "2026-07-01", 60, 6, "child of 9 and 10", "2028-07-01", null],
+     [13, "Mia", "female", "1955-07-01", 60, 6, "mother of 9", "2028-07-01", null],
+     [14, "Ned", "male", "1975-07-01", 25, 7, null, "2031-07-01", "2034-07-01"]
+    ]
+   },
+   "tables": {
+    "birth_rate_1": {
+     "columns": ["year", "from_age", "to_age"],
+     "rows": [[2026, 29, 33], [2029, 32, 35], [2030, 27, 30], [2033, 36, 39], [2033, 40, 43], [2035, 42, 45]]
+    },
+    "death_chance_1": {
+     "columns": ["year", "sex", "from_age", "to_age"],
+     "rows": [
+      [2026, "male", 80, 83],
+      [2027, "female", 70, 73],
+      [2031, "female", 81, 84],
+      [2033, "female", 76, 79],
+      [2034, "male", 39, 42],
+      [2035, "male", 80, 83]
+     ]
+    },
+    "elsewhere": 0,
+    "births_as_a_table_without_years": {
+     "cells": "age reached in the year, children so far, decade of birth",
+     "rate_1_at": [[31, 1, 1990], [34, 2, 1990], [42, 2, 1990], [44, 3, 1990], [29, 0, 2000], [38, 3, 1990]],
+     "all_other_cells": "there, with 0"
+    }
+   },
+   "expected": {
+    "books": {
+     "columns": ["year", "births", "deaths", "arrivals", "departures", "people", "weighted"],
+     "rows": [
+      ["start", null, null, null, null, 8, 1090],
+      [2026, 1, 1, 0, 0, 8, 1240],
+      [2027, 0, 0, 0, 0, 8, 1240],
+      [2028, 0, 0, 5, 0, 13, 1540],
+      [2029, 1, 0, 0, 1, 13, 1750],
+      [2030, 0, 0, 0, 0, 13, 1750],
+      [2031, 0, 1, 1, 0, 13, 1675],
+      [2032, 0, 0, 0, 5, 8, 425],
+      [2033, 1, 1, 0, 0, 8, 425],
+      [2034, 0, 0, 0, 1, 7, 400],
+      [2035, 1, 1, 0, 0, 7, 390],
+      ["sum", 4, 4, 6, 7, null, null]
+     ]
+    },
+    "left_at_the_end": "Hal, Ian, Joy, Kim, Lee and Joy's two children born in the run",
+    "different_people": 18,
+    "parents": {"2026": ["Dora", "Carl"], "2029": ["Dora", "Carl"], "2033": ["Joy", "Ian"], "2035": ["Joy", "Ian"]},
+    "Lee": "an arrival of 2028, never a birth",
+    "Bea": "a widow from 2026",
+    "each_id": "one way in, at most one way out, never given twice"
+   },
+   "tolerance": "exact",
+   "checks": [
+    {
+     "id": "5.1a",
+     "step": 3,
+     "compares": "the books, year by year, and the parents, with the five people of 2028 as finished rows",
+     "feed": "open run",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "the harness closes its account every year"
+    },
+    {
+     "id": "5.1b",
+     "step": 3,
+     "compares": "Bea is a widow from 2026",
+     "feed": "open run",
+     "today": "fail",
+     "fault": [5],
+     "new": [],
+     "because": "she stays married"
+    },
+    {
+     "id": "5.1c",
+     "step": 3,
+     "compares": "a run saved at the end of 2032 and started again: the same books, and no id twice",
+     "feed": "open run twice",
+     "today": "fail",
+     "fault": [],
+     "new": ["restart-reuses-ids"],
+     "because": "Joy's child gets number 15, which was the child of 2026; settled since: the saved state carries the last number given out"
+    },
+    {
+     "id": "5.1d",
+     "step": 3,
+     "compares": "the arrivals through the donor builder: Joy's children have a father",
+     "feed": "open run, inflow_schedule_builder",
+     "today": "fail",
+     "fault": [11],
+     "new": [],
+     "because": "the links are lost"
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "births to women who have left", "gives": {"births": 6}},
+    {"mistake": "deaths after leaving", "gives": {"deaths": 5}},
+    {"mistake": "children left behind", "gives": {"people_2032": [10, 11]}}
+   ],
+   "misses": "the time within a year (5.4 sees it); ages wrong by one year",
+   "why": "Each rate of 1 hits one person or nobody, whatever the day on which a model reads the age.",
+   "law": []
+  },
+  {
+   "id": "5.2",
+   "name": "a_population_that_reproduces_itself",
+   "title": "A population that has to reproduce itself, and one that doubles",
+   "people": {
+    "steady": "240 women and 252 men for each birth year 1966 to 2025",
+    "doubling": "240 x 2^((c - 2025)/20) women and 252 x 2^((c - 2025)/20) men for each birth year c, 1966 to 2025, to the nearest whole number",
+    "birthdays": "spread evenly over each year",
+    "children_so_far": 0
+   },
+   "tables": {
+    "births_per_1000_women_at_20_to_39": {"steady": 102.5, "doubling": 284.16},
+    "girls_among_births": "20/41",
+    "deaths": "none before 90, all at 90"
+   },
+   "expected": {
+    "steady": {"births": {"2026-2045": 9840, "2046-2065": 9840, "2066-2085": 9840}, "people_of_0_to_59": 29520},
+    "doubling": {"births": {"2026-2045": 14443, "2046-2065": 28886}}
+   },
+   "tolerance": {
+    "steady": {"2026-2045": 412, "2046-2065": 534, "2066-2085": 669},
+    "doubling": {"2026-2045": 488, "2046-2065": 1230}
+   },
+   "size": {"use": "a tenth of the people", "divide_by": 10, "steady_births": 984, "steady_tolerances": [130, 169, 211]},
+   "checks": [
+    {
+     "id": "5.2a",
+     "step": 3,
+     "compares": "births from 2026 to 2045, both forms",
+     "feed": "open run",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "all mothers were there at the start"
+    },
+    {
+     "id": "5.2b",
+     "step": 3,
+     "compares": "births after 2045, both forms",
+     "feed": "open run",
+     "today": "fail",
+     "fault": [7],
+     "new": [],
+     "because": "newborns stay outside fertility: 4,674 and 0 in the steady form",
+     "gives_today": {"steady": {"2046-2065": 4674, "2066-2085": 0}}
+    }
+   ],
+   "wrong_models": [
+    {
+     "mistake": "girls born in the run never have children",
+     "gives": {"steady": [9840, 4920, 0], "doubling": [14443, 11158]}
+    },
+    {"mistake": "births follow the opening population", "gives": {"doubling": 9840}}
+   ],
+   "misses": "an age read half a year off (2 percent in the doubling form); half girls, not 20/41, in the first generation",
+   "why": "240 x (1/2 + 19 + 1/2) = 4,800 woman-years x 0.1025 = 492 births a year, 240 of them girls, which is what each earlier year holds.",
+   "law": []
+  },
+  {
+   "id": "5.3",
+   "name": "mothers_daughters_granddaughters",
+   "title": "Three generations: mothers, daughters, granddaughters",
+   "people": {"groups": [{"count": 3000, "sex": "female", "born": "1 January 2006", "status": "never_married"}]},
+   "tables": {"births_per_1000_women_at_20": 820, "girls_among_births": "20/41", "deaths": 0, "years": [2026, 2048]},
+   "expected": {
+    "children_2026": 2460,
+    "daughters_2026": 1200,
+    "births_2027_to_2045_and_2048": 0,
+    "births_2046_and_2047": 984,
+    "exact_in_every_run": ["each child of 2026 has a founder as mother, each child of 2046-47 a daughter of 2026", "no woman gives birth in the year she is born", "every mother is 20"]
+   },
+   "tolerance": {
+    "children_2026": 206,
+    "daughters_2026": 144,
+    "births_2027_to_2045_and_2048": 0,
+    "births_2046_and_2047": 176,
+    "comparisons": 3
+   },
+   "size": {"use": 3000, "divide_by": 1},
+   "checks": [
+    {
+     "id": "5.3a",
+     "step": 3,
+     "compares": "2026 to 2045",
+     "feed": "open run",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "the founders are 20 in 2026"
+    },
+    {
+     "id": "5.3b",
+     "step": 3,
+     "compares": "2046 and 2047 together",
+     "feed": "open run",
+     "today": "fail",
+     "fault": [7],
+     "new": [],
+     "because": "no births",
+     "gives_today": {"births_2046_and_2047": 0},
+     "note": "compare the two years together: the code keeps the year of birth only. If 5.4b is repaired with mean rates, sum 2026-27 and 2046-48"
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "girls born in the run left out", "gives": {"births_2046_and_2047": 0}},
+    {"mistake": "sons count as mothers", "gives": {"births_2046_and_2047": 2017}}
+   ],
+   "misses": "a rate at the wrong age by less than a year; mistakes that need a husband",
+   "why": "3,000 x 0.82 = 2,460, x 20/41 = 1,200, x 0.82 = 984, half in each year.",
+   "law": []
+  },
+  {
+   "id": "5.4",
+   "name": "births_follow_the_time_at_the_age_and_here",
+   "title": "Births follow the time a woman lives at the age, and the time she is here",
+   "people": {
+    "columns": ["group", "count", "born", "here"],
+    "rows": [
+     ["A", 2000, "1996-01-01", "throughout"],
+     ["B", 2000, "1996-07-01", "throughout"],
+     ["C", 2000, "evenly over 1996", "throughout"],
+     ["D", 2000, "evenly over 1996", "from 1 July 2026"],
+     ["E", 2000, "evenly over 1996", "until 1 July 2026"]
+    ]
+   },
+   "tables": {
+    "births_per_1000_women": {"A, B and C": "500 at 30", "D and E": "500 at each age from 28 to 33"},
+    "years": [2026, 2028]
+   },
+   "expected": {
+    "births": {
+     "columns": ["group", 2026, 2027],
+     "rows": [["A", 1000, 0], ["B", 500, 500], ["C", 500, 500], ["D", 500, 1000], ["E", 500, 0]]
+    },
+    "A_B_C_in_2028": 0,
+    "nobody_of_E_left": 2026
+   },
+   "tolerance": {
+    "births": {
+     "columns": ["group", 2026, 2027],
+     "rows": [["A", 138, 0], ["B", 98, 98], ["C", 98, 98], ["D", 98, 138], ["E", 98, 0]]
+    },
+    "comparisons": 8
+   },
+   "size": {"use": 2000, "divide_by": 1},
+   "checks": [
+    {
+     "id": "5.4a",
+     "step": 3,
+     "compares": "D in 2026",
+     "feed": "open run",
+     "today": "fail",
+     "fault": [37],
+     "new": [],
+     "because": "a whole year of births: 1,000",
+     "only": ["D"],
+     "gives_today": {"D_2026": 1000}
+    },
+    {
+     "id": "5.4b",
+     "step": 3,
+     "compares": "C in 2026 and 2027, with 250 per 1,000 women handed in at 30 and at 31",
+     "feed": "open run",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "this birth step reads its table by the age reached in the year, so the table holds the mean of the published rates at the two ages",
+     "only": ["C"]
+    },
+    {
+     "id": "5.4b.b",
+     "step": 3,
+     "compares": "C in 2026 and 2027, with the published 500 per 1,000 women at 30",
+     "feed": "closed run with AsfrFertilityStep",
+     "today": "fail",
+     "fault": [],
+     "new": ["published birth rates are used half a year too early"],
+     "because": "births at the age reached in the year: 1,000 and 0; settled since: births for a birth year alone go by the mean of the rates at the two ages",
+     "only": ["C"],
+     "gives_today": {"C": [1000, 0]}
+    },
+    {
+     "id": "5.4c",
+     "step": 3,
+     "compares": "E in 2026",
+     "feed": "open run",
+     "today": "fail",
+     "fault": [],
+     "new": ["births-lost-on-leaving"],
+     "because": "people leave before the births are drawn: 0; settled since: women who leave during a year count for half of it",
+     "only": ["E"],
+     "gives_today": {"E_2026": 0}
+    },
+    {
+     "id": "5.4d",
+     "step": 3,
+     "compares": "D in 2027 and E in 2027",
+     "feed": "open run",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "a whole year here, or none",
+     "only": ["D", "E"]
+    },
+    {
+     "id": "5.4e",
+     "step": null,
+     "compares": "A and B",
+     "feed": null,
+     "today": "waits",
+     "fault": [],
+     "new": [],
+     "because": "no month of birth",
+     "only": ["A", "B"]
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "the age on 1 January", "gives": {"B and C": [0, 1000]}},
+    {"mistake": "none in the year of arrival or departure", "gives": {"D_2026": 0, "E_2026": 0}}
+   ],
+   "misses": "the time lost by a mother who dies; twins",
+   "why": "Births are the women, times the share of the year at a fertile age and present, times 0.5.",
+   "law": ["a central birth rate: births to women of an age over the woman-years they live at that age"]
+  },
+  {
+   "id": "5.5",
+   "name": "the_first_year_of_life_once",
+   "title": "A newborn faces the first year of life once",
+   "people": {"groups": [{"count": 5000, "sex": "female", "born": "1 July 1995", "status": "never_married"}]},
+   "tables": {
+    "births": "rate 1 in 2026 for a first child, 0 for every later child and year",
+    "death_chance_before_the_first_birthday": 0.2,
+    "other_deaths": 0
+   },
+   "expected": {
+    "births_2026": 5000,
+    "children_alive": {"2027": 4000, "2028 to 2030": "the same as 2027"},
+    "2026_if_deaths_are_spread_evenly": 4500,
+    "exact_in_every_run": ["births less the deaths of 2026 and 2027 = children alive at the end of 2027"]
+   },
+   "tolerance": {"births_2026": 0, "children_alive": 110},
+   "size": {"use": 5000, "divide_by": 1},
+   "checks": [
+    {
+     "id": "5.5a",
+     "step": 3,
+     "compares": "births, and children alive at the end of 2027 to 2030",
+     "feed": "open run",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "deaths come before births, so the whole 0.2 falls in 2027. It guards the repair of fault 2: half a year at age 0 too would leave 4,444"
+    },
+    {
+     "id": "5.5b",
+     "step": null,
+     "compares": "children alive at the end of 2026",
+     "feed": null,
+     "today": "waits",
+     "fault": [],
+     "new": [],
+     "because": "no test until the model says that it spreads infant deaths"
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "the whole risk twice", "gives": {"2027": 3200}},
+    {"mistake": "half of the first year's risk", "gives": {"2027": 4500}},
+    {"mistake": "the half-year shift at age 0 too", "gives": {"2027": 4444}}
+   ],
+   "misses": "half in the year of birth and then half of ages 0 and 1: 4,050",
+   "why": "5,000 x 0.8.",
+   "law": []
+  },
+  {
+   "id": "5.6",
+   "name": "a_family_arrives_together",
+   "title": "A family arrives together, and the father earns a benefit",
+   "people": {
+    "columns": ["id", "name", "sex", "born", "links", "pay_here"],
+    "rows": [
+     [1, "Omar", "male", "1987-01-02", "married to 2 since 2012", "30,000 in 2027, 60,000 a year 2028 to 2048"],
+     [2, "Pia", "female", "1989-01-02", "wife of 1", "none"],
+     [3, "Quin", "female", "2014-10-01", "child of 1 and 2", "none"],
+     [4, "Rosa", "female", "2018-10-01", "child of 1 and 2", "none"]
+    ]
+   },
+   "tables": {"use": "the wage tables of shared"},
+   "events": {"arrive": "2027-07-01", "claims": "both parents in the month of full age"},
+   "expected": {
+    "books_2027": {"arrivals": 4, "families": 1, "person_years": 2, "ages_on_31_december": [40, 38, 13, 9], "married_since": 2012},
+    "taxes": {"2027": 3720, "each_year_2028_to_2048": 7440, "all": 159960},
+    "quarters": 88,
+    "average": 3071,
+    "pia": 1609.1,
+    "bend_points_2049": [1080, 6510],
+    "paid": {"Omar from 2054-01": 1609, "Pia from 2056-01": 804, "Omar in 2054": 19308, "Pia in 2056": 9648, "before": 0}
+   },
+   "tolerance": "exact",
+   "checks": [
+    {
+     "id": "5.6a",
+     "step": 3,
+     "compares": "the books with finished rows, but not the person-years",
+     "feed": "open run",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "links and dates stay as handed in"
+    },
+    {
+     "id": "5.6b",
+     "step": 3,
+     "compares": "the books through the donor builder",
+     "feed": "open run, inflow_schedule_builder",
+     "today": "fail",
+     "fault": [11],
+     "new": [],
+     "because": "no spouse, parents or household"
+    },
+    {
+     "id": "5.6c",
+     "step": 1,
+     "compares": "average and PIA by hand",
+     "feed": "function: ss.statutory_aime.aime, ss.benefits.pia",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "elapsed years are counted from birth"
+    },
+    {
+     "id": "5.6d",
+     "step": null,
+     "compares": "taxes, quarters and benefits from a run",
+     "feed": null,
+     "today": "waits",
+     "fault": [20],
+     "new": [],
+     "because": "arrivals are outside the pay model, which reads as no earnings"
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "an average over the 22 years here", "gives": {"pia": 2189.9}},
+    {"mistake": "a donor's earlier pay copied in", "gives": {"average": 5000, "pia": 2226.4}},
+    {"mistake": "a full year of pay in 2027", "gives": {"average": 3142, "pia": 1631.8}}
+   ],
+   "misses": "work permits, foreign years under an agreement, growing wages",
+   "why": "Elapsed years 2009 to 2048 are 40, so 35 count, here or not. 1,290,000/420 = 3,071; 972 + 0.32 x 1,991 = 1,609.12.",
+   "law": ["42 USC 402(a), (b)(2), 413(a)(2), (d), 414(a), 415(a)(1), (b), (e)(2), (g), 416(l)(1)(E)", "26 USC 3101(a), 3111(a)", "20 CFR 404.2(c)(4), 404.211"]
+  },
+  {
+   "id": "5.7",
+   "name": "a_control_total_met_with_whole_families",
+   "title": "A control total of people, met with whole families",
+   "people": {
+    "columns": ["kind", "members"],
+    "rows": [
+     ["X", "a man born 2000"],
+     ["Y", "a man born 1995, his wife born 1997, their child born 2021"],
+     ["Z", "a man born 1985 and his wife born 1987"]
+    ]
+   },
+   "tables": {
+    "start": "nobody",
+    "controls": {
+     "columns": ["year", "men", "women", "children", "people"],
+     "rows": [[2027, 500, 300, 200, 1000], [2028, 1000, 600, 400, 2000], [2029, 0, 0, 0, 0]]
+    },
+    "arrive_on": "1 July",
+    "unit": "people; the code reads thousands"
+   },
+   "expected": {
+    "families": {
+     "columns": ["year", "X", "Y", "Z", "people_arriving", "people_at_the_end"],
+     "rows": [[2027, 200, 200, 100, 1000, 1000], [2028, 400, 400, 200, 2000, 3000], [2029, 0, 0, 0, 0, 3000]]
+    },
+    "weights": "husband, wife and child of one family carry one weight",
+    "one_record_for_300_people": {"control": 1000, "records_after_3_6_and_9_years": [10, 20, 30], "ever_off_by": "less than one record"}
+   },
+   "tolerance": {"families": 0, "one_record_for_300_people_if_chance_rounds": 5.5},
+   "checks": [
+    {
+     "id": "5.7a",
+     "step": 3,
+     "compares": "people arriving and people at the end, each year, 2029's zero too",
+     "feed": "open run, inflow_schedule_builder",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "all donors are scaled by one factor"
+    },
+    {
+     "id": "5.7b",
+     "step": null,
+     "compares": "men, women and children, and the three kinds",
+     "feed": null,
+     "today": "waits",
+     "fault": [],
+     "new": [],
+     "because": "a control is one number of people; nobody has asked for controls by sex and age yet"
+    },
+    {
+     "id": "5.7c",
+     "step": null,
+     "compares": "one record for 300 people",
+     "feed": null,
+     "today": "waits",
+     "fault": [],
+     "new": [],
+     "because": "doesn't apply while weights need no rounding"
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "the total read as families", "gives": {"people_2027": 2000}},
+    {"mistake": "three kinds in equal parts", "gives": {"children_2027": 167, "women_2027": 333}}
+   ],
+   "misses": "arrivals in the wrong month; the donors' pay and schooling",
+   "why": "Only Y brings a child, so Y = 200; women: Z = 300 - 200; men: X = 500 - 200 - 100.",
+   "law": []
+  },
+  {
+   "id": "5.8",
+   "name": "a_thousand_come_250_go",
+   "title": "A thousand come, 250 go: gross and net",
+   "people": {
+    "start": "2,000 single men born 1 July 1990",
+    "arrive": "1,000 single men born 1 July 1995, on 1 July of each year 2026 to 2035",
+    "leave": "250 of those present on 1 January, on 1 July of each year"
+   },
+   "tables": {
+    "pay": "60,000 a year, half of it in a half year",
+    "tax_percent": 12.4,
+    "births": 0,
+    "deaths": 0,
+    "entry_year_exit_share": 0
+   },
+   "expected": {
+    "by_year": {
+     "columns": ["count", 2026, 2030, 2035, "ten years"],
+     "rows": [
+      ["arrivals", 1000, 1000, 1000, 10000],
+      ["departures", 250, 250, 250, 2500],
+      ["people_at_the_end", 2750, 5750, 9500, null],
+      ["person_years", 2375, 5375, 9125, 57500],
+      ["payroll_millions", 142.5, 322.5, 547.5, 3450],
+      ["taxes_millions", 17.67, 39.99, 67.89, 427.8]
+     ]
+    },
+    "different_people": 12000,
+    "after_the_last_day": "no pay, tax, birth, death or claim",
+    "with_a_chance_of_0.1_and_an_empty_start": {"2030": 4095.1, "2035": 6513.2}
+   },
+   "tolerance": {
+    "by_year": 0,
+    "people_2035_if_departures_are_drawn": 189,
+    "with_a_chance_of_0.1_and_an_empty_start": {"2030": 105, "2035": 176}
+   },
+   "size": {"use": "all", "divide_by": 1},
+   "checks": [
+    {
+     "id": "5.8a",
+     "step": 3,
+     "compares": "arrivals exact, people at the end of 2035 within 189",
+     "feed": "open run, AlignedExitLaw with ExitTimingConvention(0, ...)",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "250 is the expectation of a draw"
+    },
+    {
+     "id": "5.8b",
+     "step": 3,
+     "compares": "the second version, chance 0.1, new arrivals spared",
+     "feed": "open run, a hazard of 0.1",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "the hazard sees the people of 1 January"
+    },
+    {
+     "id": "5.8c",
+     "step": null,
+     "compares": "person-years, payroll and taxes",
+     "feed": null,
+     "today": "waits",
+     "fault": [],
+     "new": ["person-years-at-year-end"],
+     "because": "nothing joins migration to the payroll; adding up the people of 31 December gives 2,750 person-years for 2026",
+     "gives_today": {"person_years_2026": 2750}
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "departures left out", "gives": {"people_2035": 12000}},
+    {"mistake": "a net total and departures taken off again", "gives": {"people_2035": 7000}},
+    {"mistake": "departures added", "gives": {"people_2035": 14500}},
+    {"mistake": "leavers go on paying taxes", "gives": {"person_years_2035_too_high_by": 2375}}
+   ],
+   "misses": "who leaves, and whether families stay together (5.1 sees that)",
+   "why": "People at the end of year n: 2,000 + 750 n. Person-years: 1,625 + 750 n.",
+   "law": ["26 USC 3101(a), 3111(a)"],
+   "corrected": ["leavers who go on paying add 2,375 person-years in 2035: 2,250 who left before, and half a year for the 250 of 2035 (the page has 2,500)"]
+  },
+  {
+   "id": "5.9",
+   "name": "beneficiaries_who_move_abroad",
+   "title": "Beneficiaries who move abroad",
+   "people": {
+    "columns": ["name", "born", "citizen", "own_record", "in_payment"],
+    "rows": [
+     ["Uwe", "1960-01-02", true, "160 quarters, PIA 1,500", "1,500 a month since 2027-01"],
+     ["Vera", "1960-01-02", false, "80 quarters, PIA 1,200", "1,200 a month since 2027-01; her country pays Americans abroad"],
+     ["Yan", "1960-01-02", false, "none", "wife of Uwe, 750 a month since 2028-08; came and married on 1 July 2027; no treaty"]
+    ]
+   },
+   "events": {"all_three_leave": "2030-06-30", "deaths": "none before 2032"},
+   "expected": {
+    "paid": {
+     "columns": ["name", 2029, 2030, 2031],
+     "rows": [
+      ["Uwe", 18000, 18000, 18000],
+      ["Vera", 14400, 14400, 14400],
+      ["Yan", 9000, 9000, 0],
+      ["sum", 41400, 41400, 32400]
+     ]
+    },
+    "living_here_on_31_december": {"2029": 3, "2030": 0, "2031": 0},
+    "without_citizenship_run_Uwe_and_Vera_alone": 32400
+   },
+   "tolerance": "exact",
+   "checks": [
+    {
+     "id": "5.9a",
+     "step": null,
+     "compares": "2029 to 2031",
+     "feed": null,
+     "today": "waits",
+     "fault": [],
+     "new": [],
+     "because": "a leaver is dropped, so all three get 0; the design note names the gap",
+     "gives_today": {"2030": 0, "2031": 0}
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "benefits end with the departure", "gives": {"2030": 20700, "2031": 0}},
+    {"mistake": "everybody treated as a citizen", "gives": {"Yan_2031": 9000}}
+   ],
+   "misses": "the tax on benefits of nonresident aliens",
+   "why": "The stop abroad is for people who aren't citizens and doesn't touch a benefit on a record with 40 quarters. For a wife that needs five years here as his wife; Yan has three, so her benefit stops after six full months abroad.",
+   "law": ["42 USC 402(t)(1), (t)(2), (t)(4)(A), (t)(11), 414(a)(2), 416(b)(2)"],
+   "corrected": ["Yan applies in August 2028; the law would allow July. Compare from 2029 on"]
+  },
+  {
+   "id": "5.10",
+   "name": "a_child_is_born_to_a_disabled_worker",
+   "title": "A child is born to a disabled worker",
+   "people": {
+    "columns": ["name", "born", "pay", "note"],
+    "rows": [
+     ["Tess", "2000-01-02", "36,000 a year 2022 to 2029", "single; disabled from 1 July 2030 for good, claims at once"],
+     ["first child", "2032-07-10", null, "born in the run"],
+     ["second child", "2035-03-10", null, "in the longer version"]
+    ]
+   },
+   "tables": {"use": "the wage tables of shared"},
+   "expected": {
+    "average": 3000,
+    "pia": 1586.4,
+    "Tess_a_month_from_2030_12": 1586,
+    "family_maximum": 2379.6,
+    "child_a_month": {"one": 793, "two, each from 2035-04": 396},
+    "first_month": "2032-08",
+    "last_month": "2050-06",
+    "by_year": {
+     "columns": ["who", 2032, 2033, 2034, "2035, one child", "2035, two children"],
+     "rows": [["Tess", 19032, 19032, 19032, 19032, 19032], ["children", 3965, 9516, 9516, 9516, 9507]]
+    },
+    "first_child_months": 215,
+    "first_child_all": 170495,
+    "first_year_if_the_month_m_is_drawn": "12 - m months, 4,361.50 on average"
+   },
+   "tolerance": "exact",
+   "checks": [
+    {
+     "id": "5.10a",
+     "step": 1,
+     "compares": "Tess and one or two children by month",
+     "feed": "months: track_b.gross_benefits.household_benefits",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "it has the maximum for disabled workers"
+    },
+    {
+     "id": "5.10b",
+     "step": null,
+     "compares": "the same with children born in the run",
+     "feed": null,
+     "today": "waits",
+     "fault": [],
+     "new": [],
+     "because": "nothing hands a newborn to the benefit step, and it has no month of birth"
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "a benefit for the whole year of birth", "gives": {"2032": 9516}},
+    {"mistake": "from the month of birth", "gives": {"2032": 4758}},
+    {"mistake": "no new sharing for the second child", "gives": {"together": 1586}}
+   ],
+   "misses": "school after 18; a father's record; recovery",
+   "why": "Elapsed years 2022 to 2029 are 8, less one, 84 months. Half the PIA, 793.20, is just the room under 150 percent of the PIA. The first month is the first one throughout which it is her child.",
+   "law": ["42 USC 402(d)(1), (d)(2), 403(a)(6), 415(a), (b)(2)(A)(ii), (g), 423(c)", "20 CFR 404.2(c)(4), 404.353"]
+  }
+ ]
+}
