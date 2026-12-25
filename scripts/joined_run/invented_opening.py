@@ -14,6 +14,7 @@ hashes of ``joined_run_invented.opening``.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date
@@ -50,9 +51,11 @@ from populace_dynamics.joined.yearly_table import (
 from populace_dynamics.ss.params import SSAParameters
 
 __all__ = [
+    "CLAIMED_MONTH_UNKNOWN",
     "PAY_TO_2024_BY_WAGE_INDEX",
     "InventedOpening",
     "invented_opening",
+    "later_pay",
     "merge_opening",
     "planned_age",
 ]
@@ -65,6 +68,9 @@ BIRTH_DAY = 2
 LAST_AWARD = month_index(START, 11)
 #: The name of the rule that raises pay of an earlier year to 2024.
 PAY_TO_2024_BY_WAGE_INDEX = "PAY_TO_2024_BY_WAGE_INDEX"
+#: Why somebody has no pay from 2025 on: a retirement benefit in the file, so
+#: a claim, which ends pay, but of a month that nobody knows.
+CLAIMED_MONTH_UNKNOWN = "claimed_month_unknown"
 
 # What ``left_out`` counts.
 NO_LINKED_SPOUSE = "married, without a linked spouse"
@@ -75,6 +81,7 @@ OTHERS_RECORD = "paid on somebody else's record"
 YOUNG_PAY = "pay before 22, which the made-up past calls 0 in other years"
 RAISED_PAY = "pay raised from an earlier year"
 MOVED_AWARD = "first month of benefits moved to November 2024"
+NO_CLAIM_MONTH = "claimed in a month that nobody knows, so past pay goes on"
 
 
 @dataclass(frozen=True)
@@ -83,7 +90,9 @@ class InventedOpening:
 
     ``first_table`` is what ``invented_start`` returned, unchanged: its pay
     still has the dollars of the source year. ``left_out`` counts the people,
-    with their weight, about whom the start doesn't say everything.
+    with their weight, about whom the start doesn't say everything. For claims
+    without a month, ``years`` adds up the years with pay from the one of 62
+    on, because a known month could have ended that pay.
     """
 
     roster: pd.DataFrame
@@ -148,6 +157,7 @@ def merge_opening(
         for p in drawn
     }
     _check_claim_years(rows, plans)
+    no_month = [i for i, plan in plans.items() if plan == ("file", None)]
     raw_awards = {
         p.number: _award_month(p, seed)
         for p in drawn
@@ -188,6 +198,7 @@ def merge_opening(
             }
         )
     facts = _table("facts", facts)
+    born = {p.number: p.birth_year for p in drawn}
     past_pay = [
         line
         for p in drawn
@@ -224,7 +235,14 @@ def merge_opening(
             if r.source_year < START and r.earnings > 0
         ],
         MOVED_AWARD: [i for i in awards if awards[i] != raw_awards[i]],
+        NO_CLAIM_MONTH: no_month,
     }
+    years = sum(
+        line["person_id"] in no_month
+        and line["year"] >= born[line["person_id"]] + 62
+        and line["labor"] > 0
+        for line in past_pay
+    )
     opening = InventedOpening(
         roster=roster_from_2024(first_table, facts),
         first_table=first_table,
@@ -239,12 +257,52 @@ def merge_opening(
                 for person, month in awards.items()
             ],
         ),
-        left_out=_count(left_out, {i: r.weight for i, r in rows.items()}),
+        left_out=_count(
+            left_out,
+            {i: r.weight for i, r in rows.items()},
+            {NO_CLAIM_MONTH: years},
+        ),
     )
     check_year(opening.roster, START, groups=STAGE_1)
     for name in ("facts", "marriages", "past_pay", "awards"):
         check_rows(name, getattr(opening, name))
     return opening
+
+
+def later_pay(
+    opening: InventedOpening, year: int, pay: Mapping[int, float]
+) -> pd.DataFrame:
+    """``pay`` for a year from 2025 on, as rows of ``past_pay``.
+
+    Whoever has claimed in a month that nobody knows gets 0, with the reason
+    :data:`CLAIMED_MONTH_UNKNOWN`. Everybody else keeps what the caller gives:
+    a claim or an award with a known month is the caller's to look at.
+    """
+    if plain_int(year, "year") <= START:
+        raise JoinedRunError("WRONG_YEAR", f"{year} is not after {START}")
+    for code, wrong in (
+        ("EARNINGS_MISSING", lambda each: pd.isna(each) or each == math.inf),
+        ("EARNINGS_NEGATIVE", lambda each: each < 0),
+    ):
+        people = sum(bool(wrong(each)) for each in pay.values())
+        if people:
+            raise JoinedRunError(code, f"{people} people in {year}")
+    facts = opening.facts
+    stopped = facts["claim_plan"].eq("file") & facts["claim_age_months"].isna()
+    stopped = set(facts.loc[stopped, "person_id"])
+    rows = [
+        {
+            "person_id": person,
+            "year": year,
+            "labor": 0.0 if person in stopped else dollars,
+            "labor_origin": "projected",
+            "labor_note": CLAIMED_MONTH_UNKNOWN if person in stopped else None,
+        }
+        for person, dollars in sorted(pay.items())
+    ]
+    table = _table("past_pay", rows)
+    check_rows("past_pay", table)
+    return table
 
 
 def _table(name: str, rows: list[dict]) -> pd.DataFrame:
@@ -257,19 +315,22 @@ def _table(name: str, rows: list[dict]) -> pd.DataFrame:
 
 
 def _count(
-    left_out: Mapping[str, Collection[int]], weights: Mapping[int, float]
+    left_out: Mapping[str, Collection[int]],
+    weights: Mapping[int, float],
+    years: Mapping[str, int],
 ) -> pd.DataFrame:
-    """The people of each line and the sum of their weights."""
+    """The people of each line, the sum of their weights, and any years."""
     return pd.DataFrame(
         [
             {
                 "what": what,
                 "people": len(who),
                 "weight": float(sum(weights[i] for i in sorted(who))),
+                "years": years.get(what),
             }
             for what, who in left_out.items()
         ]
-    )
+    ).astype({"years": "Int64"})
 
 
 def _same_people(
@@ -439,7 +500,8 @@ def _stop(
 ) -> int:
     """The first year without made-up pay: that of the award or the claim.
 
-    A claim in the file without a known month doesn't stop the pay.
+    A claim in the file without a known month doesn't stop the pay before 2025,
+    because nobody knows when to stop it. See :func:`later_pay`.
     """
     years = [START + 1]
     if award is not None:

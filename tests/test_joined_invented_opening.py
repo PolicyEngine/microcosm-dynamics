@@ -367,6 +367,78 @@ def test_other_retirement_dollars_are_a_claim_without_a_month(kind):
     assert pd.isna(man["claim_at_fra"])
 
 
+def without_a_claim_month(kind="two_worker_amounts", **cells):
+    """A woman of 66 in the place of the separated man."""
+    usual = {"sex": "female", "born": month_index(1958, 5), "pay": 3e4}
+    return changed(3, **(usual | {"worker_type": kind} | cells))
+
+
+def test_an_unknown_claim_month_leaves_past_pay_alone(monkeypatch):
+    """She has pay in 2022 to 2024, and a known month could change each."""
+    whole = start.career
+
+    def late(seed, person, *rest):
+        lines = whole(seed, person, *rest)
+        return [
+            (i, year, pay if i != 3 or year >= 2022 else 0.0)
+            for i, year, pay in lines
+        ]
+
+    monkeypatch.setattr(start, "career", late)
+    opening = merged(without_a_claim_month())
+    pay = pay_of(opening, 3)["labor"]
+    assert list(pay.index[pay > 0]) == [2022, 2023, 2024]
+    line = opening.left_out.set_index("what").loc[start.NO_CLAIM_MONTH]
+    assert line.tolist() == [1, 103.0, 3]
+    later = start.later_pay(opening, 2025, {3: 31_000.0, 4: 40_000.0})
+    check_rows("past_pay", later)
+    assert set(later["labor_origin"]) == {"projected"}
+    later = later.set_index("person_id")
+    assert later["year"].tolist() == [2025, 2025]
+    assert later["labor"].to_dict() == {3: 0.0, 4: 40_000.0}
+    assert later.loc[3, "labor_note"] == "claimed_month_unknown"
+    assert pd.isna(later.loc[4, "labor_note"])
+
+
+@pytest.mark.parametrize(
+    ("cells", "years"),
+    [
+        # Pay from the year of 62, 2020, to 2024, and 0 in the file's year.
+        ({}, 5),
+        ({"pay": 0.0}, 4),
+        ({"born": month_index(1962, 12)}, 1),
+        # Under 62 no month of a claim is possible yet.
+        ({"born": month_index(1963, 1), "kind": "retirement_before_62"}, 0),
+    ],
+)
+def test_years_of_pay_that_a_claim_month_could_change(cells, years):
+    out = merged(without_a_claim_month(**cells)).left_out
+    line = out.set_index("what").loc[start.NO_CLAIM_MONTH]
+    assert line.tolist() == [1, 103.0, years]
+    assert out["years"].notna().sum() == 1
+
+
+def test_a_known_claim_month_is_not_in_the_line():
+    opening = merged(retired())
+    line = opening.left_out.set_index("what").loc[start.NO_CLAIM_MONTH]
+    assert line.tolist() == [0, 0.0, 0]
+    later = start.later_pay(opening, 2025, {6: 5.0})
+    assert later["labor"].tolist() == [5.0]
+
+
+def test_later_pay_refuses_years_of_the_past_and_unknown_pay():
+    opening = merged(without_a_claim_month())
+    for code, year, pay in (
+        ("WRONG_YEAR", 2024, {3: 1.0}),
+        ("EARNINGS_MISSING", 2025, {4: float("nan")}),
+        ("EARNINGS_MISSING", 2025, {3: None}),
+        ("EARNINGS_NEGATIVE", 2025, {4: -1.0}),
+    ):
+        with pytest.raises(JoinedRunError) as caught:
+            start.later_pay(opening, year, pay)
+        assert caught.value.code == code
+
+
 def test_a_claim_at_full_retirement_age_says_so():
     # Full retirement age is 65 for births up to 1937, 66 for 1943 to 1954 and
     # 67 from 1960 on.
@@ -573,8 +645,11 @@ def test_two_files_of_different_seeds_are_refused():
 
 def test_what_is_left_out_has_people_and_weight(small):
     out = small.left_out
-    assert list(out.columns) == ["what", "people", "weight"]
-    assert len(out) == 8
+    assert list(out.columns) == ["what", "people", "weight", "years"]
+    assert len(out) == 9
+    # The made-up file has nobody whose claim month is unknown.
+    last = out.set_index("what").loc[start.NO_CLAIM_MONTH]
+    assert last.tolist() == [0, 0.0, 0]
     roster = small.roster
     widowed = roster[roster["marital_status"] == "widowed"]
     line = out.set_index("what").loc[start.NO_LATE_SPOUSE]
