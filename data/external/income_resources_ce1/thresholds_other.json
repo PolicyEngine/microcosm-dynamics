@@ -871,7 +871,8 @@
       "1990": 50,
       "1991": 50,
       "1992": 50,
-      "1993": 50
+      "1993": 50,
+      "1994": 50
     },
     "citations": [
       {
@@ -892,10 +893,24 @@
         "authority": "SSA Employment Coverage Thresholds, archived copy of published table",
         "location": "Footnote a; cross-checked against former 42 USC 409(a)(6)(B), reproduced in its 1994 amendment notes",
         "quote": "Prior to 1994, the threshold wage amount was $50 per calendar quarter for domestic employees."
+      },
+      {
+        "capture": "govinfo_statute108_pl103_387_section_2a.txt",
+        "sha256": "5eb457ab2ccb55b0cf7dd0463204b7e614161d9bc0fbb0e8202675c527d4e594",
+        "authority": "Public Law 103-387, 108 Stat. 4071-4073",
+        "location": "section 2(a)(4)(A)",
+        "quote": "to such wages (determined without regard to such amendments)"
+      },
+      {
+        "capture": "govinfo_statute108_pl103_387_section_2a.txt",
+        "sha256": "5eb457ab2ccb55b0cf7dd0463204b7e614161d9bc0fbb0e8202675c527d4e594",
+        "authority": "Public Law 103-387, 108 Stat. 4071-4073",
+        "location": "section 2(a)(4)(B)",
+        "quote": "credit under section 209 of the Social Security Act with respect to any"
       }
     ],
     "indexing": null,
-    "description": "Statutory fixed $50/quarter. Distinct employers never combine. Once met, all cash remuneration for the quarter is wages.",
+    "description": "Statutory fixed $50/quarter. Distinct employers never combine. Once met, all cash remuneration for the quarter is wages. 1994 is in the table for the credit of Public Law 103-387 section 2(a)(4) alone: it counts pay under $1,000 as the law without the amendments did.",
     "monotone": false,
     "unit": "dollars"
   },
