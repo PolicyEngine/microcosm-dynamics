@@ -1,5 +1,7 @@
 """Ranks at the start and the amounts they give later; all data invented."""
 
+from decimal import Decimal
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -390,6 +392,80 @@ def test_an_id_column_of_two_kinds_is_refused(ids):
     refused("KEY_INVALID", fit, start.assign(id=mixed))
     later = later_of(start).assign(id=mixed)
     refused("KEY_INVALID", age_amounts, ranks, later, LATER)
+
+
+NO_KEYS = {
+    "empty": "",
+    "spaces": " \t",
+    "bytes": b"2",
+    "yes": True,
+    "numpy's no": np.False_,
+    "infinite": np.inf,
+    "minus infinite": -np.inf,
+    "complex": 2 + 0j,
+    "a date": pd.Timestamp("2022-01-01"),
+    "a decimal": Decimal(2),
+    "a tuple": ("2",),
+}
+
+
+@pytest.mark.parametrize("alone", [True, False], ids=["alone", "beside"])
+@pytest.mark.parametrize("bad", NO_KEYS.values(), ids=NO_KEYS)
+def test_a_key_is_text_or_a_finite_number(bad, alone):
+    """The bad key stands alone, or beside a good one of its kind."""
+    good = "5" if isinstance(bad, str) else 5
+    ids = pd.Series([bad] if alone else [good, bad], dtype=object)
+    start = table("A" * len(ids), wealth=1)
+    ranks, later = fit(start), later_of(start)
+    refused("KEY_INVALID", fit, start.assign(id=ids))
+    refused("KEY_INVALID", age_amounts, ranks, later.assign(id=ids), LATER)
+
+
+def test_a_column_of_yes_and_no_is_no_key():
+    """A Boolean column isn't read as the ids 1 and 0."""
+    start = table("AA", wealth=[1, 2], id=[1, 0])
+    ranks, later = fit(start), later_of(start)
+    refused("KEY_INVALID", fit, start.assign(id=[True, False]))
+    later["id"] = [True, False]
+    refused("KEY_INVALID", age_amounts, ranks, later, LATER)
+
+
+def test_every_column_of_a_key_is_checked():
+    start = table("AA", wealth=[1, 2], person=["7", " "])
+    refused(
+        "KEY_INVALID",
+        fit_ranks,
+        start,
+        key=("id", "person"),
+        amounts=(RankedAmount("wealth", "draw", START, FLAT),),
+        totals={},
+        min_known=1,
+    )
+
+
+@pytest.mark.parametrize(
+    "ids",
+    [
+        [1.0, 2.0],
+        pd.Series([1, 2.0], dtype=object),
+        pd.Series([np.int8(1), np.float32(2)], dtype=object),
+        pd.array([1, 2], dtype="Int64"),
+    ],
+    ids=["floats", "both", "numpy", "nullable"],
+)
+def test_one_and_one_point_zero_are_the_same_key(ids):
+    start = table("AA", wealth=[1, 2])
+    ranks, later = fit(start), later_of(start).assign(id=ids)
+    aged = age_amounts(ranks, later, LATER).amounts
+    assert aged["wealth"].tolist() == [1, 2]
+    refused("KEY_INVALID", fit, start.assign(id=[1, 1.0]))
+
+
+def test_a_huge_whole_number_is_a_key():
+    start = table("AA", wealth=[1, 2])
+    start["id"] = pd.Series([10**400, 1], dtype=object)
+    aged = age_amounts(fit(start), later_of(start), LATER).amounts
+    assert aged["wealth"].tolist() == [1, 2]
 
 
 def test_each_column_of_a_key_has_its_own_kind():
