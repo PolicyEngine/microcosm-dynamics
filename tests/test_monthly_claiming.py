@@ -284,6 +284,72 @@ def test_somebody_past_70_at_the_start_has_no_chance():
     assert old.entry_age == 906 + 1 and not old.chances
 
 
+ALL_AT_62 = dict.fromkeys(range(62, 71), 0) | {62: 1}
+
+
+def test_somebody_who_enters_after_the_last_share_has_no_chance():
+    rows, june = {2020: (ALL_AT_62, EVEN)}, date(2027, 6, 1)
+    given = {"run_start": june, "last_row": 2020}
+    late = from_rows(rows, **given)
+    assert (late.first_age, late.entry_age, late.last_row) == (745, 756, 2020)
+    assert not late.chances
+    direct = chances(ALL_AT_62, entry_age=756)
+    assert late.chances == direct.chances
+    row = person(
+        1, chances=late, insured=outcome(1, lambda: status(month=june))
+    )
+    found = m.claim_month([row], month=june, seed=1)
+    assert found.rows[0].state is State.REFUSED
+    assert found.rows[0].reason is Reason.NO_SHARE_LEFT
+    assert found.rows[0].claims is None
+    assert found.weight_by_state[State.REFUSED] == 1
+    # A month earlier, the last share is still ahead.
+    last = from_rows(rows, **given | {"run_start": date(2027, 5, 1)})
+    assert last.chances == {755: 1}
+
+
+def test_a_later_row_with_shares_contradicts_one_that_has_ended():
+    # At 63 the row of 2027 says that nobody waits, and at 64 the row of
+    # 2028 says that people do.
+    later = ALL_AT_62 | {62: 0, 67: 1}
+    rows = {2027: (ALL_AT_62, EVEN), 2028: (later, EVEN)}
+    given = {"run_start": date(2027, 8, 1), "last_row": 2028}
+    with pytest.raises(m.ClaimingInputError, match="2027.*758"):
+        from_rows(rows, **given)
+    rows[2028] = rows[2027]
+    assert not from_rows(rows, **given).chances
+
+
+def test_the_schedule_ends_at_a_certain_claim():
+    rows = {2020: (ALL_AT_62, EVEN)}
+    table = from_rows(rows, run_start=JULY, last_row=2020)
+    assert list(table.chances) == list(range(745, 756))
+    assert table.chances[755] == 1
+    assert table.chances == chances(ALL_AT_62).chances
+
+
+@pytest.mark.parametrize(
+    ("entry_age", "table"),
+    [
+        (841, {841: Fraction(1)}),
+        (840, {840: Fraction(0), 841: Fraction(1)}),
+        (840, {840: Fraction(1), 841: Fraction(1)}),
+        (804, {804: Fraction(1), 805: Fraction(1)}),
+        (804, {804: Fraction(1), 805: Fraction(1, 2), 806: Fraction(1)}),
+        (745, {745: Fraction(1), 746: Fraction(0), 747: Fraction(1)}),
+    ],
+)
+def test_no_schedule_past_70_or_past_a_certain_claim(entry_age, table):
+    with pytest.raises(m.ClaimingInputError, match="840|chance of 1"):
+        m.ClaimChances(745, table, "invented", "invented", entry_age=entry_age)
+
+
+def test_the_last_month_of_a_schedule_can_be_840():
+    last = m.ClaimChances(745, {840: Fraction(1)}, "a", "b", entry_age=840)
+    assert last.chances == {840: 1}
+    assert not m.ClaimChances(745, {}, "a", "b", entry_age=841).chances
+
+
 def test_refused_rows():
     error = m.ClaimingInputError
     with pytest.raises(error, match="2027"):
@@ -291,9 +357,8 @@ def test_refused_rows():
     with pytest.raises(error, match="2026"):
         from_rows({2027: ROWS[2027]})
     # The row of 2027 ends at 62, yet people are still waiting at 63.
-    ended = dict.fromkeys(range(62, 71), 0) | {62: 1}
     with pytest.raises(error, match="756"):
-        from_rows({2026: ROWS[2026], 2027: (ended, EVEN)})
+        from_rows({2026: ROWS[2026], 2027: (ALL_AT_62, EVEN)})
     for values in (
         {"last_row": 2027.0},
         {"run_start": date(2026, 1, 2)},
@@ -391,6 +456,23 @@ def test_the_draw_reads_eight_bytes_of_the_hash():
         assert m.draws_claim(above, **draw)
         assert m.draws_claim(Fraction(1), **draw)
         assert not m.draws_claim(Fraction(0), **draw)
+
+
+def test_seed_and_month_of_the_caller_reach_the_draw():
+    # Person 11 and a chance of 3/50 in July 2026.
+    assert one(person(11), seed=1).chance == Fraction(3, 50)
+    assert one(person(11), seed=1).claims is True
+    assert one(person(11), seed=2).claims is False
+    # Born a month later, somebody has the same chance in August.
+    august = date(2026, 8, 1)
+    row = person(
+        11,
+        birth_date=date(1964, 7, 3),
+        insured=outcome(11, lambda: status(month=august)),
+    )
+    found = one(row, month=august, seed=1)
+    assert found.chance == Fraction(3, 50)
+    assert found.claims is False
 
 
 def test_two_thousand_people_claim_at_the_shares():

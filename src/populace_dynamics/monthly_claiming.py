@@ -162,6 +162,10 @@ class ClaimChances:
     the last month with a share, where the chance is 1. It's empty for
     somebody who enters after that. ``last_row`` is the last year of the
     table that was read, if the chances come from several.
+
+    A schedule that goes past month 840 is refused, because everybody is
+    taken to claim by 70. So is one that goes on after a chance of 1, when
+    nobody is waiting any more.
     """
 
     first_age: int
@@ -191,6 +195,14 @@ class ClaimChances:
         _require(
             not ages or self.chances[ages[-1]] == 1,
             "the last month's chance must be 1",
+        )
+        _require(
+            not ages or ages[-1] <= _AGE_70,
+            f"chances can't go past month {_AGE_70}",
+        )
+        _require(
+            all(self.chances[age] < 1 for age in ages[:-1]),
+            "chances can't go on after a chance of 1",
         )
         for source in (self.shares_source, self.weights_source):
             _require(
@@ -336,6 +348,10 @@ def chances_from_rows(
     year of age begins, or of ``last_row`` if that's earlier. Somebody who
     is past the first possible month at ``run_start`` enters at their month
     of age then.
+
+    Whoever enters after the last share gets an empty schedule, as from
+    ``claim_chances``. Rows that contradict each other are refused: one has
+    no share left, and by another people are still waiting.
     """
     _require(isinstance(rows, Mapping), "rows must be a mapping by year")
     _require(type(last_row) is int, "last_row must be a year")
@@ -343,6 +359,7 @@ def chances_from_rows(
     entry_age = max(first_age, age_in_months(birth_date, run_start))
     tables: dict[int, ClaimChances] = {}
     chances: dict[int, Fraction] = {}
+    ended: str | None = None
     for month in range(entry_age, _AGE_70 + 1):
         begins = _attainment_index(birth_date, month // 12 * 12) // 12
         year = min(begins, last_row)
@@ -360,10 +377,11 @@ def chances_from_rows(
                 weights_source=weights_source,
             )
         chance = tables[year].chances.get(month)
-        _require(
-            chance is not None,
-            f"the row for {year} has no share from month {month} on",
-        )
+        if chance is None and ended is None:
+            ended = f"the row for {year} has no share from month {month} on"
+        if chance is None and not chances:
+            continue
+        _require(ended is None, f"{ended}, yet people are still waiting")
         chances[month] = chance
         if chance == 1:
             break
