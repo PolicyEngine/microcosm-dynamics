@@ -559,10 +559,11 @@ fixes it before any registration.
   1 to 9 people is suppressed as well where no share stands beside it. Both
   limits are SSA's disclosure minimum
   (`docs/design/mortality_group_sources.md`, section 6), which the post hoc
-  group design already flags. Further cells are suppressed wherever
-  subtraction could give back a suppressed one, also across two tables or
-  two releases. These rules hold for every file that reaches GitHub. A
-  gate's record may set stricter limits, never looser ones.
+  group design already flags. Further cells are suppressed whenever readers
+  could calculate a suppressed count or share from published values,
+  including by combining overlapping groups across tables or releases.
+  These rules hold for every file that reaches GitHub. A gate's record may
+  set stricter limits, never looser ones.
 
 ## 5. Admission criteria and registration discipline
 
