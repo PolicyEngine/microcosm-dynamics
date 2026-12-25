@@ -173,6 +173,14 @@ def test_children_leave_out_householder_and_spouse(table):
     assert result["threshold"].tolist() == [24069] * 4
 
 
+def test_a_married_relative_of_17_is_a_child(table):
+    people = family(3, ages=[17, 20])
+    people.loc[[1, 2], "spouse_person_id"] = [3, 2]
+    result = judge(people, table)
+    assert result["children"].tolist() == [1] * 3
+    assert result["threshold"].tolist() == [18480] * 3
+
+
 def test_nine_children_use_the_last_column(table):
     result = judge(family(10, ages=[5] * 9), table)
     assert result["children"].tolist() == [9] * 10
@@ -252,15 +260,13 @@ def test_somebody_alone_under_15(table, rule):
 
 
 def test_householders_in_larger_families(table):
-    none = family(2)
-    none["is_householder"] = False
-    two = family(2)
-    two["is_householder"] = True
-    for people in (none, two):
-        matrix = judge(people, table)
-        assert matrix["reason"].tolist() == ["not_one_householder"] * 2
-        weighted = judge(people, table, rule=WEIGHTED)
-        assert weighted["status"].tolist() == ["poor"] * 2
+    for size in (2, 3):
+        for mark in (False, True):
+            people = family(size).assign(is_householder=mark)
+            matrix = judge(people, table)
+            assert matrix["reason"].tolist() == ["not_one_householder"] * size
+            weighted = judge(people, table, rule=WEIGHTED)
+            assert weighted["status"].tolist() == ["poor"] * size
 
 
 def test_somebody_alone_needs_no_householder_mark(table):
