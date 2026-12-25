@@ -156,6 +156,7 @@ def _run(start, births, *, horizon=YEAR, deaths=None, arrivals=None):
         modules,
         GateRunRequest(horizon=horizon),
         scheduled_entries=arrivals,
+        reserved_real_ids=(),
     )
 
 
@@ -461,7 +462,9 @@ def test_newborn_step_stores_exact_links():
         claiming=_unchanged,
         household_composition=_unchanged,
     )
-    run = run_gate(start, modules, GateRunRequest(horizon=YEAR))
+    run = run_gate(
+        start, modules, GateRunRequest(horizon=YEAR), reserved_real_ids=()
+    )
     frame = _slice(run)
     assert frame["parent_person_id"].dtype == "Int64"
     cells = _cells(set_aside=("15-19", *GROUPS[4:]))
