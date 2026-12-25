@@ -136,6 +136,8 @@ _READ = (
     "monthly_disability",
     "di_conversion_year",
 )
+#: What the first table and the roster both say, as far as the table has it.
+_IN_BOTH = ("year", "birth_year", "weight", "di_conversion_year")
 
 
 @dataclass(frozen=True)
@@ -329,6 +331,7 @@ def _checked_people(
             ]
         }
     )
+    _check_same(first_table, roster)
     cut = "cut_by_earnings_test"
     if cut in first_table.columns:
         _refuse({"EARNINGS_TEST_UNKNOWN": first_table[cut].isna()})
@@ -349,6 +352,25 @@ def _checked_people(
     people = first_table[[*_READ, cut]].merge(known, on="person_id")
     people = people.merge(awards, on="person_id", how="left")
     return people.sort_values("person_id", ignore_index=True)
+
+
+def _check_same(first_table: pd.DataFrame, roster: pd.DataFrame) -> None:
+    """Refuse two tables that say different things about the same people.
+
+    Without it the table of a year later, whose amounts carry another
+    increase, would pass for the first.
+    """
+    theirs = first_table.set_index("person_id")
+    ours = roster.set_index("person_id").loc[theirs.index]
+    found = []
+    for name in _IN_BOTH:
+        if name in theirs:
+            one, other = (t[name].astype("Float64") for t in (theirs, ours))
+            same = (one == other).fillna(False) | (one.isna() & other.isna())
+            if not same.all():
+                found.append(f"{name}: {int((~same).sum())} people")
+    if found:
+        raise JoinedRunError("TABLES_DISAGREE", "; ".join(found))
 
 
 def _check_kinds(people: pd.DataFrame) -> None:
@@ -543,9 +565,10 @@ def opening_records(
 
     ``first_table`` is the first table of the projection from 2024, whose
     columns are read by name; ``cut_by_earnings_test`` can be missing from it.
-    ``roster`` has the same people in the run's own table, and ``awards`` the
-    first month of each disability benefit. An award of somebody who isn't
-    paid on it, as a disabled or converted worker, isn't used.
+    ``roster`` has the same people in the run's own table, and what both say
+    has to agree: see ``_IN_BOTH``. ``awards`` has the first month of each
+    disability benefit. An award of somebody who isn't paid on it, as a
+    disabled or converted worker, isn't used.
 
     A disability benefit that became a retirement benefit at full retirement
     age (``di_conversion_year``) gets a retirement record with the

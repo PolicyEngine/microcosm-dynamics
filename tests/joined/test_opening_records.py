@@ -595,6 +595,32 @@ def test_other_people():
         assert caught.value.code == code
 
 
+def test_two_tables_that_say_different_things_of_the_same_people():
+    first, roster, awards = tables(
+        [EARLY, LATE, converted((1957, 8, 2), (2015, 3), 1500.0)]
+    )
+    more = ["year", "birth_year", "weight"]
+    first = first.assign(**{name: roster[name] for name in more})
+    ask = {"law": LAW, "increases": TWO}
+    shuffled = first.iloc[::-1]
+    assert len(opening_records(shuffled, roster, awards, **ask).records) == 3
+    # The table of a year later, with its amounts, would pass otherwise.
+    later = first.assign(year=2025)
+    later[["full_benefit", "monthly_retirement"]] *= 1.02
+    other = first.assign(weight=[100.1, 100.2, 100.1])
+    never = first.assign(di_conversion_year=pd.array([pd.NA] * 3, "Int64"))
+    for wrong, detail in (
+        (later, "year: 3 people"),
+        (other, "weight: 1 people"),
+        (never, "di_conversion_year: 1 people"),
+        (first.assign(birth_year=1950), "birth_year: 2 people"),
+    ):
+        with pytest.raises(JoinedRunError) as caught:
+            opening_records(wrong, roster, awards, **ask)
+        assert caught.value.code == "TABLES_DISAGREE"
+        assert caught.value.detail == detail
+
+
 def test_amounts_and_years_that_cant_be():
     for code, function, arguments in (
         ("AMOUNT_BELOW_ZERO", eligibility_amount, (-0.1, 2020, TWO)),
