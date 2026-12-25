@@ -110,6 +110,7 @@ _AGE_16, _AGE_18, _AGE_60, _AGE_62, _AGE_70 = (
 _TEN_YEARS = 120
 #: 42 U.S.C. 423(a)(1): paid for so many months after the disability ended.
 _AFTER_RECOVERY = 2
+_MOST_CREDITS = 60
 
 
 # People
@@ -313,7 +314,8 @@ class _November:
                 pair = frozenset(person.parents)
                 self.children.setdefault(pair, []).append(person)
         self.record = cache(self._record)
-        self._settle()
+        #: The older book's table of this December, by person.
+        self.older: Mapping[int, object] = {}
 
     # Own benefits
 
@@ -389,7 +391,7 @@ class _November:
             round(10 * pia(aime(pay, cohort, law, **dated), eligible, law)), 10
         )
         months = age - law.fra_months(cohort)
-        factor = 1 + delayed_credit(months, cohort, law)
+        factor = 1 + self._credit(months, cohort)
         if origin == "claim":
             factor -= early_reduction(-months, law)
         return _Record(
@@ -401,6 +403,16 @@ class _November:
             eligible,
             start,
         )
+
+    def _credit(self, months: int, cohort: int) -> float:
+        """402(w)(2): credits run from full retirement age to 70.
+
+        ``delayed_credit`` stops at the law's ``max_delayed_months`` too, 48
+        by default. Whoever was born before 1943 has up to 60 months, and the
+        projection's start sets it so.
+        """
+        law = replace(self.law, max_delayed_months=_MOST_CREDITS)
+        return delayed_credit(months, cohort, law)
 
     def _raised(self, amount: Fraction, eligible: int) -> Fraction:
         """An amount of the first eligibility at this November's level."""
@@ -422,7 +434,7 @@ class _November:
             factor = (
                 1
                 - early_reduction(int(row.reduction_months), law)
-                + delayed_credit(int(row.credit_months), person.cohort, law)
+                + self._credit(int(row.credit_months), person.cohort)
             )
             return _Record(
                 one,
@@ -463,7 +475,7 @@ class _November:
             january = self.now - self.now % 12
             months = month - person.born - self.law.fra_months(person.cohort)
             months -= max(0, month - january)
-            factor = 1 + delayed_credit(months, person.cohort, self.law)
+            factor = 1 + self._credit(months, person.cohort)
         return float(record.full) * factor, frozenset({CLAIM})
 
     # What is paid on other people's records
@@ -671,9 +683,6 @@ class _November:
             record, original, amount, frozenset(reasons), not divorced
         )
 
-    #: The older table's rows of this December, by person.
-    older: Mapping[int, object] = {}
-
     def _older_months(self, person: _Person, span: int) -> int | None:
         """The months to full age that the older book counts: by its age in
         whole years, in the year in which the benefit started."""
@@ -719,9 +728,6 @@ class _November:
             self.law,
         )
         return float(state.family_maximum - (0 if dead else state.pia))
-
-    def _settle(self) -> None:
-        self.answers: dict[int, _Answer] | None = None
 
     def answer(self, older: Mapping[int, object]) -> dict[int, _Answer]:
         """Everybody's amounts and reasons. ``older`` is December's table."""
