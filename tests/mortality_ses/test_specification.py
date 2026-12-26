@@ -66,7 +66,9 @@ def invented_frame():
 
 def test_invented_bands_log_addition_and_hold_last():
     spec = RelativeRiskSpec(
-        invented_dimensions(), HoldLastCoefficientPath(invented_table())
+        invented_dimensions(),
+        HoldLastCoefficientPath(invented_table()),
+        describes="not_disabled",
     )
     frame = invented_frame()
     risk, counts = spec.relative_risks(frame, 2020, np.array([0, 120]))
@@ -92,7 +94,9 @@ def test_pluggable_path_changes_only_named_year():
                 table["log_relative_risk"] *= 2
             return table
 
-    first = RelativeRiskSpec(invented_dimensions(), primary)
+    first = RelativeRiskSpec(
+        invented_dimensions(), primary, describes="not_disabled"
+    )
     other = replace(first, path=InventedAlternative())
     for year in (2020, 2022, 2024, 2026, 2100):
         np.testing.assert_array_equal(
@@ -110,7 +114,9 @@ def test_unclassified_rules_are_counted(value):
     frame = invented_frame()
     frame.loc[0, DIMENSIONS[0]] = value
     spec = RelativeRiskSpec(
-        invented_dimensions(), HoldLastCoefficientPath(invented_table())
+        invented_dimensions(),
+        HoldLastCoefficientPath(invented_table()),
+        describes="not_disabled",
     )
     with pytest.raises(UnclassifiedValueError) as raised:
         spec.relative_risks(frame, 2020, [20, 20])
@@ -128,6 +134,7 @@ def test_unknown_category_always_refused(rule):
         invented_dimensions(),
         HoldLastCoefficientPath(invented_table()),
         rule,
+        describes="not_disabled",
     )
     frame = invented_frame()
     frame.loc[0, DIMENSIONS[0]] = "invented_unknown"
@@ -140,7 +147,11 @@ def test_nonfinite_nonpositive_or_overflowed_risk_refused(log_risk):
     table = invented_table()
     table.loc[1, "log_relative_risk"] = log_risk
     with pytest.raises(ValueError, match="finite and positive"):
-        RelativeRiskSpec(invented_dimensions(), HoldLastCoefficientPath(table))
+        RelativeRiskSpec(
+            invented_dimensions(),
+            HoldLastCoefficientPath(table),
+            describes="not_disabled",
+        )
 
 
 @pytest.mark.parametrize(
@@ -157,18 +168,26 @@ def test_table_coverage_and_reference_refused(mutation):
     else:
         table.loc[0, "log_relative_risk"] = 0.5
     with pytest.raises(ValueError):
-        RelativeRiskSpec(invented_dimensions(), HoldLastCoefficientPath(table))
+        RelativeRiskSpec(
+            invented_dimensions(),
+            HoldLastCoefficientPath(table),
+            describes="not_disabled",
+        )
 
 
 def test_missing_columns_and_malformed_specification_refused():
     path = HoldLastCoefficientPath(invented_table())
-    spec = RelativeRiskSpec(invented_dimensions(), path)
+    spec = RelativeRiskSpec(
+        invented_dimensions(), path, describes="not_disabled"
+    )
     with pytest.raises(ValueError, match="missing"):
         spec.relative_risks(
             invented_frame().drop(columns="education"), 2020, [20, 20]
         )
     with pytest.raises(ValueError, match="three dimensions"):
-        RelativeRiskSpec(invented_dimensions()[:2], path)
+        RelativeRiskSpec(
+            invented_dimensions()[:2], path, describes="not_disabled"
+        )
     with pytest.raises(ValueError, match="unclassified rule"):
         replace(spec, unclassified_rule="silent")
     with pytest.raises(ValueError, match="unique"):
@@ -185,7 +204,11 @@ def test_empty_custom_path_and_out_of_range_year_refused():
             return invented_table().drop(columns="year").iloc[:0]
 
     with pytest.raises(ValueError, match="coverage"):
-        RelativeRiskSpec(invented_dimensions(), InventedEmptyPath())
+        RelativeRiskSpec(
+            invented_dimensions(),
+            InventedEmptyPath(),
+            describes="not_disabled",
+        )
     table = invented_table()
     table["year"] = 1e30
     with pytest.raises(ValueError, match="finite integers"):
@@ -212,10 +235,14 @@ def test_single_age_and_bands_are_equivalent(log_risk, age):
         ]
     )
     band_spec = RelativeRiskSpec(
-        invented_dimensions(), HoldLastCoefficientPath(table)
+        invented_dimensions(),
+        HoldLastCoefficientPath(table),
+        describes="not_disabled",
     )
     age_spec = RelativeRiskSpec(
-        invented_dimensions(), HoldLastCoefficientPath(expanded)
+        invented_dimensions(),
+        HoldLastCoefficientPath(expanded),
+        describes="not_disabled",
     )
     np.testing.assert_array_equal(
         band_spec.relative_risks(invented_frame(), 2020, [age, age])[0],

@@ -530,6 +530,8 @@ def _builder(donor, controls, bridge, **overrides):
         control_provenance={"table": "invented"},
         donor_provenance={"pool": "invented"},
         production=False,
+        entry_age_as_of="december_31_before_arrival",
+        net_migration_open="accepted_for_a_test",
     )
     return inflow_schedule_builder(donor, controls, **(kwargs | overrides))
 
@@ -1300,6 +1302,7 @@ def test_codes_keep_values_on_schedule_and_closing_roster(code, offset):
             _modules(_unchanged),
             GateRunRequest(YEAR),
             schedule_builder=builder,
+            reserved_real_ids=(),
         )
         closing = result.projection.slices[-1].iloc[1:]
         for frame in (scheduled, closing):
@@ -1331,10 +1334,10 @@ def test_donor_codes_below_signed_int64_keep_exact_integers(code, low):
 
 
 def test_only_columns_the_schedule_never_reads_may_hold_missing_cells():
-    """A packet column can be missing, such as a man's parity (§3.1, OP3)."""
+    """An extra donor column may have gaps."""
     donor = _donor()
     extra = donor.assign(
-        parity=pd.array([1, pd.NA, 2], dtype="Int64"), partner=[None, 5, "a"]
+        jobs=pd.array([1, pd.NA, 2], dtype="Int64"), partner=[None, 5, "a"]
     )
     seen = []
 
@@ -1345,7 +1348,7 @@ def test_only_columns_the_schedule_never_reads_may_hold_missing_cells():
     controls, bridge = _controls(2, 3), _bridge(0.5, 0)
     size = _size(extra, controls, bridge, mortality_probability=mortality)
     assert size == _size(donor, controls, bridge)
-    assert_frame_equal(seen[0][["parity", "partner"]], extra.iloc[:, -2:])
+    assert_frame_equal(seen[0][["jobs", "partner"]], extra.iloc[:, -2:])
     assert_frame_equal(
         _frame(extra, controls, bridge),
         _frame(donor, controls, bridge),
@@ -1611,9 +1614,11 @@ def test_schedule_records_the_resident_control_behind_each_bridged_amount(
         ROSTER,
         source("controls"),
     )
+    # Leavers who are replaced and counted too are refused in production.
+    share, survival, scheduled = (0, 0.5, 5) if production else (1, 0.25, 7)
     bridge = TimingBridge(
         {LPR: 1, OTHER: 0},
-        ExitTimingConvention(1, source("exits")),
+        ExitTimingConvention(share, source("exits")),
         source("exposures"),
     )
     donor = _donor([(1, 0.5, 0.5), (1, 0.5, 0.5)])
@@ -1623,16 +1628,24 @@ def test_schedule_records_the_resident_control_behind_each_bridged_amount(
         bridge,
         years=[np.int64(YEAR + 1), YEAR],
         production=production,
+        net_migration_open=None if production else "accepted_for_a_test",
     )
     expected = {
         "resident_control_thousands": {
             YEAR: {LPR: 3, OTHER: 1},
             YEAR + 1: {LPR: 0, OTHER: 0},
         },
-        "mean_entry_year_survival": {YEAR: 0.25, YEAR + 1: 0.25},
-        "scheduled_thousands": {YEAR: 7, YEAR + 1: 0},
+        "mean_entry_year_survival": {YEAR: survival, YEAR + 1: survival},
+        "scheduled_thousands": {YEAR: scheduled, YEAR + 1: 0},
         "arrival_exposure": {LPR: 1, OTHER: 0},
-        "entry_year_exit_share": 1,
+        "entry_year_exit_share": share,
+        "entry_year_exit_by_donor": {
+            year: {BIG: 0.5 * share, BIG + 1: 0.5 * share}
+            for year in (YEAR, YEAR + 1)
+        },
+        "entry_age_as_of": "december_31_before_arrival",
+        "infants_left_out_thousands": {YEAR: 0, YEAR + 1: 0},
+        "net_migration_open": None if production else "accepted_for_a_test",
         "sources": {
             name: {"record": record, "status": source("x").status.value}
             for name, record in (
@@ -1649,7 +1662,9 @@ def test_schedule_records_the_resident_control_behind_each_bridged_amount(
         assert record == expected
         written = json.loads(json.dumps(schedule.provenance))["timing_bridge"]
         assert written["production"] is production
-        assert schedule.alignment[YEAR]["control_inflow_thousands"] == 7
+        assert (
+            schedule.alignment[YEAR]["control_inflow_thousands"] == scheduled
+        )
         record["resident_control_thousands"][YEAR].clear()
         record["scheduled_thousands"][YEAR] = 0
         record["sources"].clear()
@@ -1730,6 +1745,7 @@ def test_integer_columns_survive_both_gate_joins(first):
         _modules(_unchanged),
         GateRunRequest(years[-1]),
         schedule_builder=builder,
+        reserved_real_ids=(),
     )
     expected = {
         "birth_year": [year - 2 for year in years],
