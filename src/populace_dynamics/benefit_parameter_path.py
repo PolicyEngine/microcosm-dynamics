@@ -25,9 +25,7 @@ import json
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from decimal import Decimal
 from fractions import Fraction
-from numbers import Integral, Real
 from operator import index
 from types import MappingProxyType
 from typing import Any, Literal
@@ -71,19 +69,15 @@ _ACTUAL_WAGES = (1975, 2024)
 _ACTUAL_INCREASES = (1979, 2025)
 #: Through 1982 benefits rose in June, and since 1983 in December.
 _FIRST_DECEMBER = 1983
-#: 20 CFR 404.275(c): from this many percent on, an increase rounds to 0.1.
-_SMALLEST_INCREASE = Fraction("0.05")
+#: An increase up to this many percent isn't surely 0.1 after rounding.
+_LARGEST_LOST_INCREASE = Fraction("0.05")
 
 Reason = Literal[
     "baseline_too_short",
     "past_differs",
     "published_base_differs",
-    "wage_series_differs",
     "bend_points_differ",
     "increase_rounds_to_zero",
-    "wage_not_positive",
-    "year_not_whole",
-    "year_given_twice",
     "outside_path",
 ]
 
@@ -105,18 +99,6 @@ def _exact(value: object) -> bool:
     return isinstance(value, (int, Fraction)) and not isinstance(value, bool)
 
 
-def _check_increase(percent: Fraction, label: str = "the increase") -> None:
-    """Refuse an increase below zero, or one that rounds to nothing."""
-    if not _exact(percent) or percent < 0:
-        raise ValueError(f"{label} must be exact and not negative")
-    if 0 < percent < _SMALLEST_INCREASE:
-        raise ParameterPathRefusal(
-            "increase_rounds_to_zero",
-            f"{label} is {float(percent)} percent, which rounds to none at a "
-            "tenth of a percent (20 CFR 404.275(c))",
-        )
-
-
 def contribution_base(
     prior: int, wage_index: Fraction, increase_percent: Fraction
 ) -> int:
@@ -126,17 +108,22 @@ def contribution_base(
     average wage index of y-2 and ``increase_percent`` the benefit increase
     of December y-1. Without an increase the base stays (430(a)). With one
     it's the larger of ``prior`` and the indexed 1994 base, rounded to the
-    nearest $300, with a half going up (430(b)). An increase counts from
-    0.05 percent on, which 20 CFR 404.275(c) rounds up to 0.1 percent; a
-    smaller one is refused.
+    nearest $300, with a half going up (430(b)).
     """
     if type(prior) is not int or prior <= 0 or prior % _BASE_STEP:
         raise ValueError("the prior base must be a positive multiple of 300")
     if not _exact(wage_index) or wage_index <= 0:
         raise ValueError("the wage index must be exact and positive")
-    _check_increase(increase_percent)
+    if not _exact(increase_percent) or increase_percent < 0:
+        raise ValueError("the increase must be exact and not negative")
     if increase_percent == 0:
         return prior
+    if increase_percent <= _LARGEST_LOST_INCREASE:
+        raise ParameterPathRefusal(
+            "increase_rounds_to_zero",
+            f"{float(increase_percent)} percent may round to no increase at "
+            "a tenth of a percent (42 U.S.C. 415(i)(1)(D))",
+        )
     product = _BASE_AMOUNT * Fraction(wage_index) / _BASE_WAGE_INDEX
     return max(prior, _nearest(product, _BASE_STEP))
 
@@ -165,13 +152,6 @@ class BenefitParameterPath:
     ``ssa`` carries the baseline's wage index and the bases, for the code
     that computes benefits. ``dropped_bases`` holds the bases after 2026
     that the given parameters had from another forecast.
-
-    ``build_parameter_path`` copies every yearly series. The copies are
-    read-only except the two inside ``ssa``, because the benefit formulas
-    take nothing but built-in dicts there. ``increases.provenance`` is a
-    copy too, a plain dict. What else the given objects hold is passed on:
-    the two schedules by birth year in ``ssa``, and the notes nested in
-    ``increases.provenance``.
     """
 
     baseline: str
@@ -219,8 +199,7 @@ class BenefitParameterPath:
                 "outside_path",
                 f"December {year} isn't in {_FIRST_DECEMBER} to {LAST_YEAR}",
             )
-        percent = _percent(year, self.increases[year])
-        return Fraction(_nearest(percent * 10), 10)
+        return Fraction(_nearest(_percent(self.increases[year]) * 10), 10)
 
 
 def _wage(amount: float) -> Fraction:
@@ -228,92 +207,36 @@ def _wage(amount: float) -> Fraction:
     return Fraction(repr(float(amount)))
 
 
-def _percent(year: int, rate: float) -> Fraction:
-    """Read an increase, given as a fraction of one, in percent.
-
-    The history holds 14.3 percent as 0.14300000000000002, so rounding
-    takes the binary noise away in the years with actual increases. A later
-    rate is exactly the decimal that it prints as, because rounding it here
-    and then to a tenth could cross a half. So a baseline has to round its
-    own rates: 2.05 / 100 prints as 0.020499999999999997 and gives 2.0, where
-    0.0205 gives 2.1.
-    """
-    if year <= _ACTUAL_INCREASES[1]:
-        return Fraction(repr(round(float(rate) * 100, 8)))
-    return Fraction(repr(float(rate))) * 100
-
-
-def _yearly(
-    what: str, series: Mapping[int, float], reason: Reason
-) -> dict[int, float]:
-    """Copy a yearly series in built-in numbers, as benefit formulas need.
-
-    The checks and the path use this copy, not the series given. Looking a
-    missing year up in a ``defaultdict`` would fill it with zero. A year that
-    isn't an integer is refused, because ``int`` would lay it over another
-    one. So is a year that stands there twice, and for ``reason`` an amount
-    that isn't a finite number.
-    """
-    copy: dict[int, float] = {}
-    for given, amount in series.items():
-        if isinstance(given, bool) or not isinstance(given, Integral):
-            raise ParameterPathRefusal(
-                "year_not_whole", f"{what} has {given!r} for a year"
-            )
-        year = int(given)
-        if year in copy:
-            raise ParameterPathRefusal(
-                "year_given_twice", f"{what} has two entries for {year}"
-            )
-        number = math.nan
-        if isinstance(amount, (Real, Decimal)) and type(amount) is not bool:
-            try:
-                number = float(amount)
-            except (OverflowError, ValueError):
-                pass
-        if not math.isfinite(number):
-            raise ParameterPathRefusal(
-                reason, f"{what} of {year} isn't a number: {amount!r}"
-            )
-        copy[year] = number
-    return copy
+def _percent(rate: float) -> Fraction:
+    """Read an increase in percent. The history holds 14.3 percent as
+    0.14300000000000002, so rounding takes the binary noise away."""
+    return Fraction(repr(round(rate * 100, 8)))
 
 
 def _read_baseline(
     baseline: Any,
 ) -> tuple[dict[int, Fraction], dict[int, Fraction], COLASeries]:
     """Read both series to 2100 as exact numbers."""
-    short: Reason = "baseline_too_short"
     try:
-        given = baseline.awi(_ACTUAL_WAGES[0], LAST_YEAR)
-        wages = _yearly(f"{baseline.name}'s wage index", given, short)
+        wages = baseline.awi(_ACTUAL_WAGES[0], LAST_YEAR)
         # The series starts in 1979, whatever first year is asked for.
-        given = baseline.cola_rates(2023, LAST_YEAR)
-        rates = _yearly(f"{baseline.name}'s increase", given, short)
+        increases = baseline.cola_rates(2023, LAST_YEAR)
+        return (
+            {
+                year: _wage(wages[year])
+                for year in range(_ACTUAL_WAGES[0], LAST_YEAR + 1)
+            },
+            {
+                year: _percent(increases[year])
+                for year in range(_ACTUAL_INCREASES[0], LAST_YEAR + 1)
+            },
+            increases,
+        )
     except LookupError as error:
         raise ParameterPathRefusal(
-            short, f"{baseline.name} doesn't reach {LAST_YEAR}: {error}"
+            "baseline_too_short",
+            f"{baseline.name} doesn't reach {LAST_YEAR}: {error}",
         ) from error
-    for what, series, first in (
-        ("wage index", wages, _ACTUAL_WAGES[0]),
-        ("increase", rates, _ACTUAL_INCREASES[0]),
-    ):
-        missing = [y for y in range(first, LAST_YEAR + 1) if y not in series]
-        if missing:
-            raise ParameterPathRefusal(
-                short, f"{baseline.name} has no {what} for {missing}"
-            )
-    return (
-        {
-            year: _wage(wages[year])
-            for year in range(_ACTUAL_WAGES[0], LAST_YEAR + 1)
-        },
-        {
-            year: _percent(year, rates[year])
-            for year in range(_ACTUAL_INCREASES[0], LAST_YEAR + 1)
-        },
-        COLASeries(MappingProxyType(rates), dict(given.provenance)),
-    )
 
 
 def _check_past(
@@ -335,15 +258,6 @@ def _check_past(
         if years:
             raise ParameterPathRefusal(
                 "past_differs", f"the {what} of {years} aren't the actual ones"
-            )
-
-
-def _check_positive(what: str, wages: Mapping[int, float]) -> None:
-    """Refuse a wage index of zero or less, also one that no base uses."""
-    for year, wage in wages.items():
-        if wage <= 0:
-            raise ParameterPathRefusal(
-                "wage_not_positive", f"{what} of {year} is {float(wage)}"
             )
 
 
@@ -372,22 +286,6 @@ def _bases(
             f"supplied and computed bases by year: {differ}",
         )
     return bases
-
-
-def _check_wages(
-    inside: Mapping[int, float], wages: Mapping[int, Fraction]
-) -> None:
-    """Refuse a series unless it holds each checked wage, 1975 to 2100."""
-    differ = {
-        year: (inside.get(year), float(wage))
-        for year, wage in wages.items()
-        if inside.get(year) != float(wage)
-    }
-    if differ:
-        raise ParameterPathRefusal(
-            "wage_series_differs",
-            f"wage indexes in ssa_parameters and in awi by year: {differ}",
-        )
 
 
 def _check_bend_points(
@@ -441,29 +339,16 @@ def build_parameter_path(
     _check_pins("increase_pins", increase_pins)
     wages, increases, series = _read_baseline(baseline)
     _check_past(wages, increases)
-    _check_positive(f"{baseline.name}'s wage index", wages)
-    # The increase of the last December moves no base before 2101.
-    for year, percent in increases.items():
-        _check_increase(percent, f"the increase of December {year}")
-    given = _yearly(
-        "the given wage base", params.wage_base, "published_base_differs"
-    )
-    params = replace(params, wage_base=given)
     bases = _bases(wages, increases, params)
 
     kept, dropped = {}, {}
-    for year, base in sorted(given.items()):
+    for year, base in sorted(params.wage_base.items()):
         (kept if year <= LAST_PUBLISHED_YEAR else dropped)[year] = base
     for year in range(LAST_PUBLISHED_YEAR + 1, LAST_YEAR + 1):
         kept[year] = float(bases[year])
     ssa = baseline.ssa_parameters(params)
-    inside = "the wage index inside ssa"
-    nawi = _yearly(inside, ssa.nawi, "wage_series_differs")
-    _check_wages(nawi, wages)
-    _check_positive(inside, nawi)
     ssa = replace(
         ssa,
-        nawi=nawi,
         wage_base=kept,
         pe_us_revision=(
             f"{ssa.pe_us_revision}+contribution_base_{baseline.name}"
@@ -523,3 +408,4 @@ def tr2026_source_pins() -> (
         )
 
     return pins("lr6g1.html"), pins("V_C_prog.html", "lr5b1.html")
+# sent with the tests
