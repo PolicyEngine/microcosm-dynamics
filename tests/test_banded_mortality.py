@@ -61,6 +61,73 @@ def test_nothing_changes_up_to_the_last_age(sex):
     )
 
 
+def _forms():
+    """[80, 120, 135] in each form that the model reads."""
+    ages = [80, 120, 135]
+    yield "int32", pd.Series(ages, dtype="int32")
+    yield "Int64", pd.Series(ages, dtype="Int64")
+    yield "float", pd.Series([80.0, 120.0, 135.0])
+    yield "object", pd.Series(ages, dtype=object)
+    yield "text", pd.Series([str(age) for age in ages])
+    yield "text object", pd.Series(["80", "120", "135"], dtype=object)
+    for order in (ages, ages[::-1], [120, 135, 80]):
+        for ordered in (True, False):
+            made = pd.Categorical(ages, categories=order, ordered=ordered)
+            yield f"category {order} {ordered}", pd.Series(made)
+    yield "text category", pd.Series(["80", "120", "135"], dtype="category")
+
+
+@pytest.mark.parametrize(
+    "ages", [pytest.param(ages, id=name) for name, ages in _forms()]
+)
+def test_an_age_is_its_number_in_every_form_that_the_model_reads(ages):
+    """A category in descending order gave somebody of 80 the last chance."""
+    frame = _frame(ages, "male")
+    before = frame.copy()
+    assert MODEL.probabilities(frame).tolist() == [0.02, 0.18, 0.0]
+    made = TopBandMortality(MODEL).probabilities(frame)
+    assert made.tolist() == [0.02, 0.18, 0.18]
+    pd.testing.assert_frame_equal(frame, before)
+
+
+def test_a_part_of_a_year_is_cut_off_as_the_model_does():
+    frame = _frame([84.5, 119.5, 120.5, 121.5], "male")
+    assert MODEL.probabilities(frame).tolist() == [0.02, 0.18, 0.18, 0.0]
+    made = TopBandMortality(MODEL).probabilities(frame)
+    assert made.tolist() == [0.02, 0.18, 0.18, 0.18]
+
+
+@pytest.mark.parametrize(
+    "bad", [None, np.nan, pd.NA, pd.NaT], ids=["None", "NaN", "NA", "NaT"]
+)
+def test_a_missing_age_has_no_chance(bad):
+    """A missing number would be read as age 0 or as the last band."""
+    for dtype in (object, "category", "Int64", "float64"):
+        if bad is pd.NaT and dtype in ("Int64", "float64"):
+            continue
+        if bad is pd.NA and dtype == "float64":
+            continue
+        ages = pd.Series([80, bad, 135], dtype=object).astype(dtype)
+        with pytest.raises(ValueError, match="an age is missing"):
+            TopBandMortality(MODEL).probabilities(_frame(ages))
+
+
+@pytest.mark.parametrize(
+    "bad",
+    ["old", "80.5", np.inf, -np.inf, pd.Timestamp("2007-07-01"), 1j]
+    + [np.datetime64("2007-07-01", "ns"), np.timedelta64(80, "ns")]
+    + [np.complex128(80 + 1j)],
+)
+def test_what_is_not_an_age_is_refused(bad):
+    for ages in (
+        pd.Series([80, bad], dtype=object),
+        pd.Series([bad, bad]),
+        pd.Series([bad, bad], dtype="category"),
+    ):
+        with pytest.raises(ValueError, match="an age isn't a whole number"):
+            TopBandMortality(MODEL).probabilities(_frame(ages))
+
+
 def test_it_passes_the_bands_and_the_refusals_on():
     wrapped = TopBandMortality(MODEL)
     assert wrapped.bands == MODEL.bands

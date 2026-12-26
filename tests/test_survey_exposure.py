@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import datetime
 
 import numpy as np
@@ -278,14 +279,14 @@ WAVES = (*range(1969, 1998), *range(1999, 2016, 2))
 def _lives(schedule, seed=0, people=6_000, dropout=0.0):
     """People with a constant chance of 0.05, and their interviews."""
     rng = np.random.default_rng(seed)
-    low, high = {
-        "january": (1, 1),
-        "july": (182, 182),
-        "october": (274, 274),
-        "spread": (60, 330),
-    }[schedule]
-    first = np.array([f"{w}-01-01" for w in WAVES], dtype="datetime64[D]")
-    planned = first + rng.integers(low - 1, high, (people, len(WAVES)))
+    # A date and not a day of the year: 1 July is day 183 of a leap year.
+    month = {"january": 1, "july": 7, "october": 10, "spread": 1}[schedule]
+    planned = np.tile(
+        np.array([f"{w}-{month:02}-01" for w in WAVES], dtype="datetime64[D]"),
+        (people, 1),
+    )
+    if schedule == "spread":
+        planned = planned + rng.integers(59, 330, planned.shape)
     entry = rng.integers(0, len(WAVES) - 5, people)
     life = rng.exponential(DAYS_PER_YEAR / HAZARD, people)
     left = rng.random((people, len(WAVES))) < dropout
@@ -314,6 +315,19 @@ def _lives(schedule, seed=0, people=6_000, dropout=0.0):
     dead = np.flatnonzero(year <= 2016)
     deaths = _deaths(list(zip(dead, year[dead], year[dead], strict=True)))
     return interviews, deaths
+
+
+@pytest.mark.parametrize(
+    ("schedule", "day"),
+    [("january", "01-01"), ("july", "07-01"), ("october", "10-01")],
+)
+def test_a_fixed_schedule_has_one_date_in_leap_years_too(schedule, day):
+    """Day 182 is 1 July in 1995 and 30 June in 1996."""
+    interviews, _ = _lives(schedule, people=300)
+    assert {1995, 1996} <= set(interviews["date"].dt.year)
+    for column in ("date", "next_planned"):
+        dates = interviews[column].dropna()
+        assert set(dates.dt.strftime("%m-%d")) == {day}
 
 
 @pytest.mark.parametrize("schedule", ["january", "july", "october", "spread"])
@@ -361,6 +375,15 @@ def test_the_order_of_the_rows_changes_nothing():
         table.left_out, again.left_out, check_exact=True
     )
     assert table.years_after_death == again.years_after_death
+
+
+def test_a_death_without_an_interview_changes_nothing():
+    rows = [(1, "2019-12-31", "2020-07-01", 1.0)]
+    want = _count(rows, _deaths([(1, 2020, 2020)]))
+    for other in ((2, 2020, 2020), (2, None, None)):
+        got = _count(rows, _deaths([(1, 2020, 2020), other]))
+        pd.testing.assert_frame_equal(got.cells, want.cells)
+        pd.testing.assert_frame_equal(got.left_out, want.left_out)
 
 
 def test_cutting_the_years_changes_no_total():
@@ -593,6 +616,168 @@ def test_an_age_does_not_replace_the_birth_date():
     with pytest.raises(SurveyExposureError, match="birth_date") as caught:
         _count(only_age)
     assert caught.value.code == "COLUMN_MISSING"
+
+
+MISSING = {
+    "None": pd.Series([None], dtype=object),
+    "NaN": pd.Series([np.nan]),
+    "NaN object": pd.Series([np.nan], dtype=object),
+    "NA": pd.Series([pd.NA], dtype=object),
+    "NA Int64": pd.Series([pd.NA], dtype="Int64"),
+    "NaT": pd.Series([pd.NaT], dtype=object),
+    "NaT dates": pd.Series([pd.NaT], dtype="datetime64[ns]"),
+    "NaT lengths": pd.Series([pd.NaT], dtype="timedelta64[ns]"),
+    "category": pd.Series([None], dtype="category"),
+}
+
+
+@pytest.mark.parametrize("missing", MISSING.values(), ids=MISSING)
+@pytest.mark.parametrize("column", ["first_year", "last_year"])
+def test_half_a_range_of_death_years_is_refused(missing, column):
+    """A missing date became a number, and half a range a death."""
+    rows = [(1, "2019-12-31", "2020-07-01", 1.0)]
+    whole = _deaths([(1, 2020, 2020)])
+    assert _totals(_count(rows, whole))[0] == 1
+    for dtype in ("int64", object):
+        half = whole.astype({"first_year": dtype, "last_year": dtype})
+        half = half.assign(**{column: missing})
+        assert _code(lambda half=half: _count(rows, half)) == "VALUE_INVALID"
+
+
+@pytest.mark.parametrize("missing", MISSING.values(), ids=MISSING)
+def test_two_missing_years_are_an_unknown_year_of_death(missing):
+    for last in (missing, MISSING["NA"]):
+        deaths = pd.DataFrame(
+            {"person_id": [1], "first_year": missing, "last_year": last}
+        )
+        table = _count([(1, "2019-12-31", "2020-07-01", 1.0)], deaths)
+        assert table.cells.empty
+        assert set(table.left_out["reason"]) == {DEAD_YEAR_UNKNOWN}
+        assert table.left_out["people"].sum() == 1
+        assert table.left_out["person_years"].sum() == pytest.approx(
+            183 / DAYS_PER_YEAR
+        )
+
+
+# numpy converts a date to a number, a length of 2020 ns to 2020, and a
+# complex number to its real part.
+NO_NUMBERS = [np.datetime64("2020-06-01", "ns"), np.timedelta64(2020, "ns")]
+NO_NUMBERS += [np.complex128(2020 + 1j)]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [True, 2020.5, np.inf, "later", "nan", _day("2020-06-01"), *NO_NUMBERS],
+    ids=repr,
+)
+def test_a_year_of_death_is_a_whole_number(bad):
+    rows = [(1, "2019-12-31", "2020-07-01", 1.0)]
+    deaths = _deaths([(1, 2020, 2020)])
+    for column in ("first_year", "last_year"):
+        for dtype in (object, None):
+            wrong = deaths.assign(**{column: pd.Series([bad], dtype=dtype)})
+            assert _code(lambda d=wrong: _count(rows, d)) == "VALUE_INVALID"
+
+
+def test_a_year_of_death_can_have_any_type_of_number():
+    rows = [
+        (1, "2007-07-01", "2009-07-01", 1.0),
+        (2, "2007-07-01", "2009-07-01", 1.0),
+    ]
+    deaths = _deaths([(1, 2007, 2008), (2, 2009, 2009)])
+    want = _count(rows, deaths)
+    for dtype in ("float64", object, str, pd.CategoricalDtype([2009, 2007])):
+        first = deaths["first_year"].astype("int64").astype(dtype)
+        got = _count(rows, deaths.assign(first_year=first))
+        pd.testing.assert_frame_equal(got.cells, want.cells)
+
+
+@pytest.mark.parametrize("missing", MISSING.values(), ids=MISSING)
+def test_a_missing_age_is_refused_whatever_its_type(missing):
+    rows = _interviews([(1, "2007-07-01", "2009-07-01", 1.0)])
+    refused = _code(lambda: _count(rows.assign(age=missing)))
+    assert refused == "AGE_MISMATCH"
+    # Also beside an age that is there.
+    two = _interviews(
+        [
+            (1, "2007-07-01", "2009-07-01", 1.0),
+            (2, "2007-07-01", "2009-07-01", 1.0),
+        ]
+    )
+    ages = pd.Series([67, missing[0]], dtype=object)
+    assert _code(lambda: _count(two.assign(age=ages))) == "AGE_MISMATCH"
+
+
+def test_an_age_that_fits_can_have_any_type_of_number():
+    rows = _interviews([(1, "2007-07-01", "2009-07-01", 1.0)])
+    want = _count(rows).left_out
+    for dtype in ("int64", "Int64", "float64", object, "category"):
+        ages = pd.Series([67], dtype="int64").astype(dtype)
+        got = _count(rows.assign(age=ages)).left_out
+        pd.testing.assert_frame_equal(got, want)
+    numpys = (np.timedelta64(67, "ns"), np.complex128(67 + 1j))
+    for bad in (67.5, True, "old", _day("2007-07-01"), *numpys):
+        ages = pd.Series([bad], dtype=object)
+        refused = _code(lambda ages=ages: _count(rows.assign(age=ages)))
+        assert refused == "AGE_MISMATCH"
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [None, pd.NA, pd.NaT, True, np.inf, "heavy", _day("2007-07-01")]
+    + NO_NUMBERS,
+)
+def test_a_weight_is_a_number(bad):
+    rows = _interviews([(1, "2007-07-01", "2009-07-01", 1.0)])
+    for dtype in (object, None):
+        weight = pd.Series([bad], dtype=dtype)
+        refused = _code(lambda w=weight: _count(rows.assign(weight=w)))
+        assert refused == "VALUE_INVALID"
+
+
+@pytest.mark.parametrize("bad", [None, pd.NA, np.nan, "2007", 2007.0, True])
+def test_the_years_of_the_table_are_whole_numbers(bad):
+    good = [(1, "2007-07-01", "2009-07-01", 1.0)]
+    for years in ([bad], [2008, bad]):
+        refused = _code(lambda years=years: _count(good, years=years))
+        assert refused == "YEARS_INVALID"
+
+
+def _changed(table, **columns):
+    return dataclasses.replace(table, cells=table.cells.assign(**columns))
+
+
+@pytest.mark.parametrize("ordered", [True, False])
+def test_chances_read_ages_as_numbers_and_not_by_category(ordered):
+    """Somebody can have saved the cells and read them again."""
+    table = _count(*_yearly())
+    bands = ((0, 49), (50, 50), (51, 120))
+    want = chances(table, ((50, 50), (51, 120)))
+    ages = table.cells["age"]
+    assert set(ages) == {50, 51}
+    for order in ([50, 51], [51, 50], [120, 51, 50, 0]):
+        made = pd.Categorical(ages, categories=order, ordered=ordered)
+        again = _changed(table, age=made)
+        assert chances(again, bands[1:]) == want
+    assert chances(_changed(table, age=ages.astype(str)), bands[1:]) == want
+
+
+@pytest.mark.parametrize(
+    ("column", "bad"),
+    [
+        *[("age", bad) for bad in (None, np.nan, pd.NA, "old", True)],
+        *[("age", bad) for bad in (50.5, -1)],
+        *[("sex", bad) for bad in (None, pd.NA, "male")],
+        *[("deaths", bad) for bad in (None, np.nan, pd.NA)],
+        *[("person_years", bad) for bad in (None, np.nan, pd.NA)],
+    ],
+)
+def test_chances_refuse_a_cell_that_no_band_would_count(column, bad):
+    table = _count(*_yearly())
+    values = table.cells[column].astype(object)
+    values.iloc[0] = bad
+    broken = _changed(table, **{column: values})
+    assert _code(lambda: chances(broken, ALL)) == "VALUE_INVALID"
 
 
 def test_other_refusals_name_their_reason():

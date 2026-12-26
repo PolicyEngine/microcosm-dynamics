@@ -130,6 +130,25 @@ def _columns(frame: pd.DataFrame, needed: Sequence[str], name: str) -> None:
     )
 
 
+def _numbers(column: pd.Series) -> np.ndarray:
+    """A float for each value, and NaN for one that is missing or no number.
+
+    A category or a text counts by its number. A date isn't a number, nor is
+    a missing date, a length of time, a complex number or a true/false
+    value, though numpy or pandas would convert them.
+    """
+    no_number = (bool, np.bool_)
+    no_number += (np.datetime64, np.timedelta64, np.complexfloating)
+    found = []
+    for value in column.tolist():
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            number = math.nan
+        found.append(math.nan if isinstance(value, no_number) else number)
+    return np.array(found, dtype=np.float64)
+
+
 def _dates(frame: pd.DataFrame, column: str, *, gaps: bool) -> np.ndarray:
     """A column of dates as whole days. Years and text aren't dates.
 
@@ -170,9 +189,7 @@ def _people(frame: pd.DataFrame, name: str) -> np.ndarray:
 
 def _read_interviews(interviews: pd.DataFrame) -> pd.DataFrame:
     _columns(interviews, _INTERVIEW_COLUMNS, "interviews")
-    weight = pd.to_numeric(interviews["weight"], errors="coerce").to_numpy(
-        dtype=np.float64, na_value=np.nan
-    )
+    weight = _numbers(interviews["weight"])
     if not np.isfinite(weight).all() or (weight < 0).any():
         raise SurveyExposureError("VALUE_INVALID", "a weight isn't a number")
     if interviews["sex"].isna().any():
@@ -193,7 +210,7 @@ def _read_interviews(interviews: pd.DataFrame) -> pd.DataFrame:
         )
     if "age" in interviews:
         age = _age_on(rows["birth"], rows["start"])
-        if not np.array_equal(interviews["age"].to_numpy(), age):
+        if not np.array_equal(_numbers(interviews["age"]), age):
             raise SurveyExposureError(
                 "AGE_MISMATCH",
                 "an age isn't the age on the interview day by birth_date",
@@ -240,22 +257,26 @@ def _read_deaths(deaths: pd.DataFrame) -> pd.DataFrame:
         raise SurveyExposureError(
             "PERSON_TWICE", "a person has two rows of deaths"
         )
-    for column in ("first_year", "last_year"):
-        values = pd.to_numeric(deaths[column], errors="coerce").to_numpy(
-            dtype=np.float64, na_value=np.nan
+    # What is missing is asked first: a missing date converts to a number.
+    first, last = (
+        deaths[column].isna().to_numpy()
+        for column in ("first_year", "last_year")
+    )
+    if (first != last).any():
+        raise SurveyExposureError(
+            "VALUE_INVALID", "a range of years has only one end"
         )
-        if (np.isnan(values) & deaths[column].notna().to_numpy()).any() or (
-            values != np.floor(values)
-        )[~np.isnan(values)].any():
+    for column in ("first_year", "last_year"):
+        values = _numbers(deaths[column])
+        whole = np.isfinite(values) & (values == np.floor(values))
+        if not (whole | first).all():
             raise SurveyExposureError(
                 "VALUE_INVALID", f"{column} has something that isn't a year"
             )
         rows[column] = values
-    if (rows["first_year"].isna() != rows["last_year"].isna()).any() or (
-        rows["first_year"] > rows["last_year"]
-    ).any():
+    if (rows["first_year"] > rows["last_year"]).any():
         raise SurveyExposureError(
-            "VALUE_INVALID", "a range of years has no start or runs backwards"
+            "VALUE_INVALID", "a range of years runs backwards"
         )
     return rows
 
@@ -354,7 +375,8 @@ def exposure(
 
     ``deaths`` has one row for each person who died: ``person_id``,
     ``first_year`` and ``last_year``. They are equal for an exact year, and
-    both are missing for "dead, year unknown". The table can be empty.
+    both are missing for "dead, year unknown". One of them alone is refused.
+    The table can be empty.
 
     ``years`` are the calendar years that the table covers. ``dates_source``
     says where the interview dates come from.
@@ -363,14 +385,15 @@ def exposure(
         raise SurveyExposureError(
             "DATES_SOURCE_MISSING", "say where the interview dates come from"
         )
-    covered = sorted(set(years))
-    if not covered or not all(
+    years = list(years)
+    if not years or not all(
         isinstance(year, Integral) and not isinstance(year, bool)
-        for year in covered
+        for year in years
     ):
         raise SurveyExposureError(
             "YEARS_INVALID", "years has to hold calendar years"
         )
+    covered = sorted(set(years))
     rows = _read_interviews(interviews)
     sexes = tuple(sorted(set(rows["sex"])))
     dead = _read_deaths(deaths)
@@ -471,6 +494,8 @@ def chances(
 
     Each sex in ``table.sexes`` needs time at risk in every band. A sex
     without it is refused by name, also when all its people were left out.
+    So is a cell without a whole age, a known sex, deaths or time, which no
+    band would count.
     """
     bands = tuple(bands)
     if not bands:
@@ -483,21 +508,28 @@ def chances(
             )
         previous = upper
     cells = table.cells
+    age, deaths, years = (
+        _numbers(cells[column]) for column in ("age", "deaths", "person_years")
+    )
+    known = (age >= 0) & (age == np.floor(age)) & np.isfinite(age)
+    known = known & np.isfinite(deaths) & np.isfinite(years)
+    if not (known & cells["sex"].isin(table.sexes).to_numpy()).all():
+        raise SurveyExposureError(
+            "VALUE_INVALID",
+            "a cell has no whole age, known sex, deaths or person-years",
+        )
     result = {}
     for sex in table.sexes or ("",):
         for lower, upper in bands:
             label = AgeSexMortalityModel.band_label(lower, upper)
             # ``previous`` is the last band's upper end by now.
             top = math.inf if upper == previous and upper >= 120 else upper
-            band = cells[
-                (cells["sex"] == sex) & cells["age"].between(lower, top)
-            ]
-            time = math.fsum(band["person_years"])
+            band = (cells["sex"] == sex).to_numpy()
+            band = band & (age >= lower) & (age <= top)
+            time = math.fsum(years[band])
             if time <= 0:
                 raise SurveyExposureError(
                     "BAND_WITHOUT_TIME", f"no time at risk in {label} {sex}"
                 )
-            result[(label, sex)] = -math.expm1(
-                -math.fsum(band["deaths"]) / time
-            )
+            result[(label, sex)] = -math.expm1(-math.fsum(deaths[band]) / time)
     return result
