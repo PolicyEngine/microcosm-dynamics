@@ -82,7 +82,8 @@ class EntrantDomainError(ValueError):
     """What a frame says about its people is missing or contradicted.
 
     ``code`` is ``ADMISSION_MISSING``, ``ADMISSION_CONTRADICTED``,
-    ``PERSON_ID_INVALID`` or ``PERSON_ID_TWICE``.
+    ``PERSON_ID_INVALID``, ``PERSON_ID_TWICE``, ``HELD_OUT_VALUE`` or
+    ``PEOPLE_CHANGED``.
     """
 
     def __init__(self, code: str, detail: str) -> None:
@@ -315,7 +316,8 @@ def outside_process(frame: pd.DataFrame, process: str) -> np.ndarray:
     the marker to true on every child and knows no ``admitted_...``. So the
     rule that lets people in also sets their marker to false, and it fills the
     column for each newcomer, with false until then, before the disability
-    step.
+    step. An immigrant who arrives without ``di_entitled`` needs it sooner:
+    the mortality step already asks whether that person is let in.
 
     ``process`` is ``"disability"``, ``"claiming"`` or ``"earnings"``.
     Fertility and marital steps ask arrivals and newborns by rules of their
@@ -613,6 +615,62 @@ def _conversion_years(entrants: pd.DataFrame, year: int) -> pd.Series:
     return converted
 
 
+#: What the wrapper itself settles for people held out, by their conversion.
+_SETTLED_BY_CONVERSION = ("claim_age", "claimed", "claim_year")
+
+
+def _same_values(old: pd.Series, new: pd.Series) -> bool:
+    """Whether two columns say the same, whatever their types are."""
+    if new.equals(old):
+        return True
+    there = old.notna().to_numpy()
+    if (there != new.notna().to_numpy()).any():
+        return False
+    pairs = zip(old[there].tolist(), new[there].tolist(), strict=True)
+    return all(bool(one == other) for one, other in pairs)
+
+
+def _holds_booleans(*columns: pd.Series) -> bool:
+    """Read by its type, or by the first of ``columns`` that has values."""
+    if pd.api.types.is_bool_dtype(columns[0].dtype):
+        return True
+    for column in columns:
+        values = column.dropna().tolist()
+        if values:
+            return all(isinstance(value, (bool, np.bool_)) for value in values)
+    return False
+
+
+def _refuse_brought_in(values: pd.Series, column: str, booleans: bool) -> None:
+    """Refuse a held-out person's own value in a column that the step wrote.
+
+    It may be a fact that somebody else recorded, so nobody erases it, and
+    beside the step's new values it would pass for one of them.
+    """
+    kept = sum(
+        not (booleans and isinstance(value, (bool, np.bool_)) and not value)
+        for value in values.dropna().tolist()
+    )
+    if kept:
+        allowed = "false or missing" if booleans else "missing"
+        raise EntrantDomainError(
+            "HELD_OUT_VALUE",
+            f"the claiming step writes {column!r}, and {kept} excluded "
+            f"entrant(s) already have a value there; it must be {allowed}",
+        )
+
+
+def _check_same_people(before: pd.DataFrame, after: pd.DataFrame) -> None:
+    _check_person_ids(after["person_id"], "claiming step's result")
+    given, returned = set(before["person_id"]), set(after["person_id"])
+    if given != returned:
+        raise EntrantDomainError(
+            "PEOPLE_CHANGED",
+            "the claiming step returned other people than it was given: "
+            f"{len(given - returned)} lost, {len(returned - given)} added",
+        )
+
+
 def _written_columns(before: pd.DataFrame, after: pd.DataFrame) -> list[str]:
     """Columns that a step added or changed, in whatever order it returns."""
     old = before.set_index("person_id", drop=False)
@@ -620,7 +678,7 @@ def _written_columns(before: pd.DataFrame, after: pd.DataFrame) -> list[str]:
     return [
         column
         for column in after.columns
-        if column not in old or not new[column].equals(old[column])
+        if column not in old or not _same_values(old[column], new[column])
     ]
 
 
@@ -648,9 +706,11 @@ class EntrantClaimingAdapter:
     :func:`exclusion_report` publishes how many rows it applied to so the
     suppression is never mistaken for a measured zero.
 
-    Any other column that the step writes is false for them if it holds
-    booleans, and missing if it does not. A step that loses or adds a person
-    is refused.
+    Any other column that the step adds, or in which it changes somebody's
+    value, comes back false for them if it holds booleans, and missing if it
+    does not. If they bring anything else into such a column, that is refused
+    and not erased (``HELD_OUT_VALUE``). A step that loses or adds a person is
+    refused, also if nobody is held out (``PEOPLE_CHANGED``).
     """
 
     step: Any
@@ -669,21 +729,19 @@ class EntrantClaimingAdapter:
             else entrant_mask(frame, entry_kinds=self.entry_kinds)
         )
         if not mask.any():
-            return self.step(frame.copy(), context, rng)
+            advanced = self.step(frame.copy(), context, rng)
+            _check_same_people(frame, advanced)
+            return advanced
         incumbents = frame.loc[~mask].copy()
         entrants = frame.loc[mask].copy()
         converted = _conversion_years(entrants, int(context.year))
         advanced = incumbents
         if not incumbents.empty:
             advanced = self.step(incumbents.copy(), context, rng)
-            _check_person_ids(advanced["person_id"], "claiming step's result")
-            if set(advanced["person_id"]) != set(incumbents["person_id"]):
-                raise ValueError(
-                    "the claiming step returned other people than it was given"
-                )
+            _check_same_people(incumbents, advanced)
             for column in _written_columns(incumbents, advanced):
-                boolean = pd.api.types.is_bool_dtype(advanced[column].dtype)
                 if column not in entrants:
+                    boolean = _holds_booleans(advanced[column])
                     dtype = advanced[column].dtype
                     if pd.api.types.is_integer_dtype(dtype):
                         advanced[column] = advanced[column].astype("Int64")
@@ -697,13 +755,18 @@ class EntrantClaimingAdapter:
                             dtype=dtype if dtype == "Int64" else object,
                         )
                     )
-                elif boolean and entrants[column].isna().any():
-                    entrants[column] = (
-                        entrants[column]
-                        .astype("boolean")
-                        .fillna(False)
-                        .astype(advanced[column].dtype)
+                elif column not in _SETTLED_BY_CONVERSION:
+                    boolean = _holds_booleans(
+                        advanced[column], incumbents[column]
                     )
+                    _refuse_brought_in(entrants[column], column, boolean)
+                    if boolean and entrants[column].isna().any():
+                        entrants[column] = (
+                            entrants[column]
+                            .astype("boolean")
+                            .fillna(False)
+                            .astype(advanced[column].dtype)
+                        )
         entrants["claim_age"] = pd.array([pd.NA] * len(entrants), "Int64")
         entrants["claimed"] = converted.notna().to_numpy(dtype=bool)
         entrants["claim_year"] = converted
