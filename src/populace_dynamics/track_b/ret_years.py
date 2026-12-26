@@ -20,14 +20,22 @@ has a ``reason`` and no ledger, stays in every count, and leaves its months
 and everybody's grace year unknown. A contradiction in the caller's own
 facts stops the run with an ``EarningsTestYearsError``.
 
-Four of these refusals look stricter than they need to be, for a reason:
+Two such contradictions are a benefit for somebody who has died, and one for
+a worker, a spouse or an ordinary widow(er) before the first month of the
+claim. Only a spouse with a child in care can have a whole benefit first and
+choose the reduced one later (402(q)(5), (6)(A)).
+
+Four of these checks look stricter than they need to be, for a reason:
 
 * A death explains an ending only if the benefit runs to the month before
   it. An earlier end can bring a grace year of its own, and without a word
   the test would take months that the law protects.
 * The first month of every claim is checked at once with ``arf``'s own rule,
   not only when lost months come back. A claim from too early a month cuts
-  each year's benefit too much, also for somebody who never works.
+  each year's benefit too much, also for somebody who never works. A spouse
+  who is entitled by age alone starts with the first month throughout which
+  she is 62 (402(b)(1), (c)(1)). ``arf`` doesn't know this, so it's checked
+  here.
 * The ledger can't tell a record that says nothing about its family maximum
   from one that says there is none. So each year needs the word
   ``family_maximum_stated``, until the ledger itself asks.
@@ -61,6 +69,7 @@ from populace_dynamics.track_b.arf import (
     ARFBenefitKind,
     ARFClaim,
     ARFOutcome,
+    ARFUnsupportedReason,
     _check_claim,
     age_attainment_month,
     apply_arf,
@@ -89,6 +98,7 @@ from populace_dynamics.track_b.ret_grace import (
 from populace_dynamics.track_b.ret_ledger import (
     MonthlyLimitPolicy,
     NESEProrationPolicy,
+    RecordKind,
     RecordYear,
     RETBeneficiary,
     RETLedger,
@@ -166,11 +176,21 @@ class Joining:
     ``lost`` has earlier lost months by kind of benefit. For a kind left out,
     the months from its first reduction to the December before are unknown;
     a benefit that starts later has none.
+
+    ``death`` is the month of death, if the run or the caller knows it. The
+    run learns it from a record or a claim. If only a survivors' record shows
+    that its worker is dead, it is the January of that record. Nobody has a
+    benefit from the month of death on. ``last_benefit`` is the last month
+    with a benefit on a record of this run, and ``paid_whole`` has the kinds
+    of benefit that such a record paid before a claim or without one.
     """
 
     birth_date: date
     grace: GraceYearState | None
     lost: Mapping[ARFBenefitKind, LostMonths] = field(default_factory=dict)
+    death: YearMonth | None = None
+    last_benefit: YearMonth | None = None
+    paid_whole: frozenset[ARFBenefitKind] = frozenset()
 
     def __post_init__(self):
         if type(self.birth_date) is not date:
@@ -186,6 +206,27 @@ class Joining:
                 "lost must map ARFBenefitKind to LostMonths"
             )
         object.__setattr__(self, "lost", MappingProxyType(lost))
+        whole = frozenset(self.paid_whole)
+        if any(type(kind) is not ARFBenefitKind for kind in whole):
+            raise InvalidFamilyInput("paid_whole must have ARFBenefitKind")
+        object.__setattr__(self, "paid_whole", whole)
+        born = _month_of(self.birth_date)
+        for name in ("death", "last_benefit"):
+            month = getattr(self, name)
+            if month is not None and (
+                type(month) is not YearMonth or _index(month) < _index(born)
+            ):
+                raise InvalidFamilyInput(
+                    f"{name} must be a YearMonth from the birth on, or None"
+                )
+        if (
+            self.death is not None
+            and self.last_benefit is not None
+            and _index(self.last_benefit) >= _index(self.death)
+        ):
+            raise InvalidFamilyInput(
+                "Nobody has a benefit from the month of death on"
+            )
 
 
 def _people(people: Mapping[str, Joining]) -> Mapping[str, Joining]:
@@ -245,7 +286,12 @@ class FamilyYear:
     widow(er)'s benefit of the year: its ``ARFClaim`` without lost months,
     or ``None`` if it isn't reduced for age or if the FRA for its kind came
     before the person's first year here. Nothing checks the rate of a
-    ``None``.
+    ``None``. A spouse who had a child in care can have a whole benefit before
+    the claim, and choose the reduced one from the month in which she turns
+    62. Others start with the claim, from the first whole month at 62. So
+    ``child_in_care_months`` has to name a month with the child by then, unless
+    ``paid_whole`` shows an earlier year's whole benefit as a spouse. A claim's
+    ``death_date`` has to agree with the record and with every earlier year.
 
     ``price`` gets a dict that maps the key of each ``ARFClaim`` to twelve
     numbers, the months of reduction in force. It returns the year's record
@@ -348,6 +394,37 @@ def _index(month: YearMonth) -> int:
 
 def _month(index: int) -> YearMonth:
     return YearMonth(index // 12, index % 12 + 1)
+
+
+def _month_of(day: date) -> YearMonth:
+    return YearMonth(day.year, day.month)
+
+
+def _first_whole_month_at_62(birth_date: date) -> int:
+    """Only a birth on the 2nd makes somebody 62 on the first of a month."""
+    at_62 = _index(age_attainment_month(birth_date, _AGE_62))
+    return at_62 + (birth_date.day != 2)
+
+
+def _starts_with_first_benefit(claim: ARFClaim) -> bool:
+    """Whether the reduction starts with the first month of the benefit.
+
+    It does for a worker and an ordinary widow(er) (402(q)(6)(A)(i), (iii)). A
+    spouse chooses the month, and a disabled widow(er)'s starts at 60.
+    """
+    return (
+        claim.kind is not ARFBenefitKind.SPOUSE
+        and ARFUnsupportedReason.DISABLED_WIDOW not in claim.conditions
+    )
+
+
+def _child_in_care_by(claim: ARFClaim, month: int) -> bool:
+    """Whether the claim names a child in care in this month or before.
+
+    Without one in the first month of the benefit, a spouse counts as having
+    chosen the reduced benefit in that month (402(q)(5)(C)).
+    """
+    return any(_index(named) <= month for named in claim.child_in_care_months)
 
 
 @dataclass(frozen=True)
@@ -537,12 +614,122 @@ def _open_year(state: FamilyState, family_year: FamilyYear) -> dict:
                 "claim_differs",
                 f"{person_id}'s {kind.value} from {first} is new",
             )
+        if (
+            latest is None
+            and kind in person.paid_whole
+            and _starts_with_first_benefit(claim)
+        ):
+            raise EarningsTestYearsError(
+                "claim_differs",
+                f"{person_id}'s {kind.value} from {first} was not reduced "
+                "for age in an earlier year",
+            )
+        by_age = _first_whole_month_at_62(claim.birth_date)
+        if (
+            kind is ARFBenefitKind.SPOUSE
+            and latest is None
+            and _index(first) < by_age
+            and kind not in person.paid_whole
+            and not _child_in_care_by(claim, _index(first))
+        ):
+            raise EarningsTestYearsError(
+                "claim_not_possible",
+                f"{person_id}'s {kind.value} from {first}: without a child in "
+                f"care the first month is {_month(by_age)}",
+            )
+        if claim.death_date is not None:
+            person = _with_death(
+                person_id, person, _month_of(claim.death_date)
+            )
+            people[person_id] = person
         if kind not in person.lost:
             # Say so even if there are none: a kind left out is unknown.
             earlier = frozenset(map(_month, range(_index(first), january)))
             lost = {**person.lost, kind: LostMonths(unknown=earlier)}
             people[person_id] = replace(person, lost=lost)
     return people
+
+
+def _with_death(person_id: str, person: Joining, death: YearMonth) -> Joining:
+    """The person with a claim's month of death, if the run agrees with it."""
+    if person.death is not None and person.death != death:
+        raise EarningsTestYearsError(
+            "death_differs",
+            f"{person_id}'s claim has a death in {death}, not in "
+            f"{person.death}",
+        )
+    last = person.last_benefit
+    if last is not None and _index(last) >= _index(death):
+        raise EarningsTestYearsError(
+            "paid_after_death",
+            f"{person_id} died in {death} and had a benefit in {last}",
+        )
+    return replace(person, death=death)
+
+
+def _after_record(
+    record: RecordYear,
+    people: Mapping[str, Joining],
+    claims: Mapping[BenefitKey, ARFClaim | None],
+) -> dict[str, Joining]:
+    """Everybody with the deaths and the benefits paid on the record.
+
+    A benefit ends before the month of death (402(a); 20 CFR 404.311). The
+    ledger goes by the record alone, so the record of the year of death has to
+    name the month, and a later one can't have the worker as living.
+    """
+    january, after = 12 * record.year, dict(people)
+    for (person_id, kind), months in _entitled(record).items():
+        claim, paid = claims[person_id, kind], january + months[0] - 1
+        if claim is None or paid < _index(claim.first_reduction_month):
+            person = after[person_id]
+            after[person_id] = replace(
+                person, paid_whole=person.paid_whole | {kind}
+            )
+    for person in record.beneficiaries:
+        person_id = person.beneficiary_id
+        months = [january + m - 1 for m in sorted(person.entitled_months)]
+        death, named = after[person_id].death, person.death_month
+        if named is not None:
+            named = _month(january + named - 1)
+        if death is None:
+            death = named
+        if death is not None:
+            late = [month for month in months if month >= _index(death)]
+            if late:
+                raise EarningsTestYearsError(
+                    "paid_after_death",
+                    f"{person_id} died in {death} and has a benefit in "
+                    f"{_month(late[0])}",
+                )
+            if named != (death if death.year == record.year else None):
+                raise EarningsTestYearsError(
+                    "death_differs",
+                    f"{person_id} died in {death}, and the record of "
+                    f"{record.year} says {named or 'nothing'}",
+                )
+            if death.year < record.year and person_id == record.nh_id:
+                raise EarningsTestYearsError(
+                    "death_differs",
+                    f"{person_id} died in {death}, so the record of "
+                    f"{record.year} isn't a living worker's",
+                )
+        last = _month(months[-1]) if months else after[person_id].last_benefit
+        after[person_id] = replace(
+            after[person_id], death=death, last_benefit=last
+        )
+    worker = after.get(record.nh_id)
+    if worker is not None and record.kind is RecordKind.DECEASED:
+        by = _month(january)
+        if worker.death is None:
+            after[record.nh_id] = replace(worker, death=by)
+        elif _index(worker.death) > january:
+            raise EarningsTestYearsError(
+                "death_differs",
+                f"{record.nh_id} died in {worker.death}, so the record of "
+                f"{record.year} isn't a dead worker's from {by} on",
+            )
+    return after
 
 
 def _entitled(record: RecordYear) -> dict[BenefitKey, list[int]]:
@@ -562,6 +749,7 @@ def _check_record(
     year: int,
     fra_months: Mapping[str, int | None],
     claims: Mapping[BenefitKey, ARFClaim | None],
+    people: Mapping[str, Joining],
 ) -> None:
     """Compare the priced record with what the run knows."""
     if type(record) is not RecordYear:
@@ -596,11 +784,35 @@ def _check_record(
                 f"{person_id} has fra_month {person.fra_month}, not "
                 f"{fra_months[person_id]}",
             )
-    for person_id, kind in _entitled(record):
+    early: dict[BenefitKey, str] = {}
+    for (person_id, kind), months in _entitled(record).items():
         if (person_id, kind) not in claims:
             raise EarningsTestYearsError(
                 "claim_missing", f"{person_id} has no {kind.value} claim"
             )
+        claim, paid = claims[person_id, kind], YearMonth(year, min(months))
+        if claim is None or _index(paid) >= _index(
+            claim.first_reduction_month
+        ):
+            continue
+        alone = (
+            kind is ARFBenefitKind.SPOUSE
+            and kind not in people[person_id].paid_whole
+            and not _child_in_care_by(claim, _index(paid))
+        )
+        if alone or _starts_with_first_benefit(claim):
+            early[person_id, kind] = (
+                f"{person_id}'s {kind.value} is paid from {paid} and claimed "
+                f"from {claim.first_reduction_month}"
+                f"{', without a child in care' if alone else ''}"
+            )
+    if early:
+        people = len({person_id for person_id, _ in early})
+        raise EarningsTestYearsError(
+            "paid_before_claim",
+            f"{people} {'person' if people == 1 else 'people'} paid before "
+            f"the claim: {'; '.join(early.values())}",
+        )
 
 
 def _ending_not_stated(
@@ -623,10 +835,9 @@ def _ending_not_stated(
             person.benefit_types[month - 1] for month in person.entitled_months
         ):
             continue
-        birth = people[person.beneficiary_id].birth_date
-        by_age = _index(age_attainment_month(birth, _AGE_62))
-        # Only a birth on the 2nd makes somebody 62 on the first of a month.
-        by_age += birth.day != 2
+        by_age = _first_whole_month_at_62(
+            people[person.beneficiary_id].birth_date
+        )
         for month in range(1, 12):
             if (
                 month not in person.entitled_months
@@ -877,7 +1088,7 @@ def run_year(
         )
     weight, year = Fraction(weight), family_year.year
     january = 12 * year
-    people = _open_year(state, family_year)
+    people = opened = _open_year(state, family_year)
     claims = family_year.claims
 
     def finish(ledger, reason, raises, grace, found) -> YearResult:
@@ -965,7 +1176,8 @@ def run_year(
             record = family_year.price(dict(table))
         except FamilyConfigurationUnsupported as error:
             return refuse(error.reason.value)
-        _check_record(record, year, fra_months, claims)
+        _check_record(record, year, fra_months, claims, opened)
+        people = _after_record(record, opened, claims)
         if _ending_not_stated(record, people, family_year.endings):
             return refuse(_ENDING_NOT_STATED)
         if not family_year.family_maximum_stated or _maximum_not_stated(

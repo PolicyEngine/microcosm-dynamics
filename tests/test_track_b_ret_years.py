@@ -351,6 +351,36 @@ def edited(**changes):
     return edit
 
 
+def also_paid(name, months, gross, original=None):
+    """An edit that lists ``name`` with a benefit in these months too."""
+
+    def edit(record):
+        people = []
+        for person in record.beneficiaries:
+            if person.beneficiary_id == name:
+                rates = list(person.gross_rates), list(person.original_rates)
+                for month in months:
+                    rates[0][month - 1] = gross
+                    rates[1][month - 1] = original or gross
+                person = replace(
+                    person,
+                    entitled_months=person.entitled_months | set(months),
+                    gross_rates=rates[0],
+                    original_rates=rates[1],
+                )
+            people.append(person)
+        return replace(record, beneficiaries=people)
+
+    return edit
+
+
+def error_of(opening, year):
+    """The error that stops this one year."""
+    with pytest.raises(y.EarningsTestYearsError) as caught:
+        y.run_year(opening, year, **SETTINGS)
+    return caught.value
+
+
 # --- Rosa: one worker -------------------------------------------------------
 
 ROSA = Member(
@@ -1399,6 +1429,203 @@ def test_an_ended_benefit_that_is_still_listed_refuses_nothing():
     assert y.run_year(results[-1].state, listed, **SETTINGS).reason is None
 
 
+# --- The dead ---------------------------------------------------------------
+
+RAE = replace(
+    ROSA,
+    name="rae",
+    benefits=(replace(ROSA.benefits[0], last=(2023, 8)),),
+    pay={**ROSA.pay, 2023: pay(5000, 1, 8)},
+    dies=(2023, 9),
+)
+#: Rae as somebody lists her who doesn't know that she died.
+RAE_LISTED = replace(ROSA, name="rae")
+WILL = Member(
+    "will", date(1962, 7, 20), (Benefit(BenefitType.WIDOW, (2023, 9), 2000),)
+)
+
+
+def with_date_of_death(year, day, member=RAE):
+    """The year with a claim for ``member`` that has a date of death."""
+    claim = replace(claims_of([member], 2023)[member.name, RIB])
+    claims = {
+        **year.claims,
+        (member.name, RIB): replace(claim, death_date=day),
+    }
+    return replace(year, claims=claims)
+
+
+def test_the_dead_are_not_paid_in_a_later_year():
+    """Rae dies in September 2023 and has lost nine months by then.
+
+    Listed again in January 2024 she would get 1,600, and more from
+    November on. Her widower goes on without her.
+    """
+    results = run([RAE, WILL], range(2021, 2024))
+    assert reasons(results) == dict.fromkeys(range(2021, 2024))
+    assert len(withheld(results, "rae")) == 9
+    state = results[-1].state
+    error = error_of(state, family_year(2024, [RAE_LISTED]))
+    assert error.reason == "paid_after_death"
+    assert "2023-09" in str(error) and "2024-01" in str(error)
+    assert state.people["rae"].death == YearMonth(2023, 9)
+    after = y.run_years(
+        state, [family_year(n, [RAE, WILL]) for n in (2024, 2025)], **SETTINGS
+    )
+    assert reasons(after) == {2024: None, 2025: None}
+    assert after[-1].state.people["rae"].death == YearMonth(2023, 9)
+    # 70 of 84 months early: 2,000 less 475.
+    assert rate(after, "will", 2024, 1) == rate(after, "will", 2025, 12)
+    assert rate(after, "will", 2024, 1) == 1525
+
+
+def test_a_dead_worker_whose_claim_is_still_listed_has_no_raise():
+    """The claim alone pays nothing, also in the month of the raise."""
+    state = run([RAE, WILL], range(2021, 2024))[-1].state
+    year = family_year(2024, [RAE, WILL])
+    for day in (None, date(2023, 9, 30)):
+        result = y.run_year(state, with_date_of_death(year, day), **SETTINGS)
+        assert (result.reason, result.raises) == (None, ())
+
+
+@pytest.mark.parametrize("month", [9, 10])
+def test_a_claim_s_date_of_death_stops_later_months_of_the_same_year(month):
+    """Rae's claim says 14 September 2023, and the record pays on.
+
+    The month of death itself has no benefit either.
+    """
+    opening = run([RAE_LISTED], [2021, 2022])[-1].state
+    unsaid = replace(RAE, dies=None)
+    listed = family_year(
+        2023, [unsaid], edit=also_paid("rae", [month], 1600, 2000)
+    )
+    error = error_of(opening, with_date_of_death(listed, date(2023, 9, 14)))
+    assert error.reason == "paid_after_death"
+    assert f"benefit in 2023-{month:02}" in str(error)
+
+
+@pytest.mark.parametrize(
+    ("death_month", "reason"),
+    [(9, None), (10, "death_differs"), (None, "death_differs")],
+)
+def test_the_record_and_the_claim_name_the_same_month_of_death(
+    death_month, reason
+):
+    """The ledger goes by the record, so silence there isn't enough."""
+    opening = run([RAE_LISTED], [2021, 2022])[-1].state
+    year = with_date_of_death(
+        family_year(2023, [RAE], edit=edited(death_month=death_month)),
+        date(2023, 9, 14),
+    )
+    if reason is None:
+        result = y.run_year(opening, year, **SETTINGS)
+        assert result.state.people["rae"].death == YearMonth(2023, 9)
+    else:
+        assert error_of(opening, year).reason == reason
+
+
+def test_a_claim_s_date_of_death_agrees_with_the_state():
+    state = run([RAE, WILL], range(2021, 2024))[-1].state
+    year = family_year(2024, [RAE, WILL])
+    error = error_of(state, with_date_of_death(year, date(2023, 10, 1)))
+    assert error.reason == "death_differs"
+    assert "2023-09" in str(error) and "2023-10" in str(error)
+
+
+@pytest.mark.parametrize("month", [9, 12])
+def test_a_death_before_a_month_already_paid_stops_the_run(month):
+    """All of 2023 is paid, and then a claim says that Rae died in it."""
+    will = replace(
+        WILL, benefits=(replace(WILL.benefits[0], first=(2024, 1)),)
+    )
+    state = run([RAE_LISTED, will], range(2021, 2024))[-1].state
+    assert state.people["rae"].death is None
+    assert state.people["rae"].last_benefit == YearMonth(2023, 12)
+    year = family_year(2024, [RAE, will])
+    error = error_of(state, with_date_of_death(year, date(2023, month, 14)))
+    assert error.reason == "paid_after_death"
+    assert f"died in 2023-{month:02} and had" in str(error)
+    assert "a benefit in 2023-12" in str(error)
+    # A death in January explains the last month paid.
+    known = with_date_of_death(year, date(2024, 1, 14))
+    result = y.run_year(state, known, **SETTINGS)
+    assert result.state.people["rae"].death == YearMonth(2024, 1)
+
+
+def test_a_year_without_a_benefit_keeps_the_last_month_paid():
+    """Nothing is paid in 2022, and then a claim says June 2021."""
+    rae = replace(
+        RAE_LISTED, benefits=(replace(ROSA.benefits[0], last=(2021, 12)),)
+    )
+    state = run([rae], [2021, 2022])[-1].state
+    assert state.people["rae"].last_benefit == YearMonth(2021, 12)
+    year = with_date_of_death(family_year(2023, [rae]), date(2021, 6, 14))
+    error = error_of(state, year)
+    assert error.reason == "paid_after_death"
+    assert "2021-06" in str(error) and "2021-12" in str(error)
+
+
+def test_a_refused_year_remembers_a_death_too():
+    opening = run([RAE_LISTED], [2021, 2022])[-1].state
+    year = family_year(2023, [RAE], maximum_stated=False)
+    refused = y.run_year(opening, year, **SETTINGS)
+    assert refused.reason == "family_maximum_not_stated"
+    assert refused.state.people["rae"].death == YearMonth(2023, 9)
+    error = error_of(refused.state, family_year(2024, [RAE_LISTED]))
+    assert error.reason == "paid_after_death"
+
+
+def test_a_dead_wife_is_not_paid_on_her_husband_s_record():
+    steady = replace(
+        HAL, benefits=(replace(HAL.benefits[0], reduced=False),), pay={}
+    )
+    wen = replace(
+        WEN,
+        benefits=(replace(WEN.benefits[0], last=(2024, 5)),),
+        pay={},
+        dies=(2024, 6),
+    )
+    state = run([steady, wen], [2023, 2024])[-1].state
+    error = error_of(state, family_year(2025, [steady, WEN]))
+    assert error.reason == "paid_after_death"
+    assert "wen" in str(error)
+
+
+def test_a_dead_worker_s_record_is_a_survivors_record():
+    """In 2024 Rae isn't a living worker with a divorced husband."""
+    state = run([RAE], range(2021, 2024))[-1].state
+    alf = Member(
+        "alf",
+        date(1960, 3, 25),
+        (Benefit(BenefitType.DIVORCED_SPOUSE, (2024, 1), 1000),),
+    )
+    joining = {"alf": y.Joining(alf.birth, GraceYearState())}
+    year = family_year(2024, [replace(RAE, dies=None), alf], joining)
+    error = error_of(state, year)
+    assert error.reason == "death_differs"
+    assert "2023-09" in str(error)
+
+
+def test_a_survivors_record_says_that_its_worker_is_dead():
+    """Nobody gives Rae's month of death, but Will is paid from January."""
+    will = replace(
+        WILL, benefits=(replace(WILL.benefits[0], first=(2024, 1)),)
+    )
+    state = run([RAE_LISTED, will], range(2021, 2024))[-1].state
+
+    def of_rae(record):
+        return replace(record, nh_id="rae")
+
+    year = family_year(2024, [RAE, will], edit=of_rae)
+    after = y.run_year(state, year, **SETTINGS)
+    assert after.state.people["rae"].death == YearMonth(2024, 1)
+    error = error_of(after.state, family_year(2025, [RAE_LISTED]))
+    assert error.reason == "paid_after_death"
+    # A worker who dies in September isn't dead all year.
+    late = with_date_of_death(year, date(2024, 9, 14))
+    assert error_of(state, late).reason == "death_differs"
+
+
 def test_years_on_two_records_without_excess_forget_only_the_grace_year():
     both = replace(ROSA, pay={}, two_records=(2022,))
     results = run([both], range(2021, 2024))
@@ -1652,6 +1879,374 @@ def test_every_kind_of_claim_has_a_first_possible_month(
     assert stopped == (type(got.value) is y.EarningsTestYearsError)
 
 
+# The first month of a claim, and the months before it
+
+
+def joined(member, year, **options):
+    """The first year of one person, who joins in it."""
+    joining = {member.name: y.Joining(member.birth, GraceYearState())}
+    return family_year(year, [member], joining, **options)
+
+
+@pytest.mark.parametrize(
+    ("type_", "birth", "benefit"),
+    [
+        # 62 on 19 January, so throughout February first: 59 months early.
+        (BenefitType.RIB, date(1960, 1, 20), F("915.4")),
+        # 60 on 19 February: 84 months early.
+        (BenefitType.WIDOW, date(1962, 2, 20), F("929.5")),
+    ],
+)
+def test_no_worker_or_widow_is_paid_before_the_claim(type_, birth, benefit):
+    """The claim starts in February 2022, and the record in January."""
+    ann = Member("ann", birth, (Benefit(type_, (2022, 2), 1300),))
+    opening = y.FamilyState(2021, {}, {})
+    early = joined(ann, 2022, edit=also_paid("ann", [1], 1300))
+    error = error_of(opening, early)
+    assert error.reason == "paid_before_claim"
+    for fact in ("1 person", "ann", "2022-01", "2022-02"):
+        assert fact in str(error)
+    result = y.run_year(opening, joined(ann, 2022), **SETTINGS)
+    assert [rate([result], "ann", 2022, m) for m in (1, 2)] == [0, benefit]
+
+
+def test_everybody_paid_before_the_claim_is_counted():
+    """Two widows, one a year ahead of a claim that is listed already."""
+    beth = Member(
+        "beth",
+        date(1962, 2, 20),
+        (Benefit(BenefitType.WIDOW, (2022, 2), 900),),
+    )
+    cora = replace(
+        beth,
+        name="cora",
+        benefits=(replace(beth.benefits[0], first=(2023, 5)),),
+    )
+    joining = {
+        m.name: y.Joining(m.birth, GraceYearState()) for m in (beth, cora)
+    }
+
+    def edit(record):
+        record = also_paid("beth", [1], 900)(record)
+        return also_paid("cora", [6, 7], 900)(record)
+
+    year = family_year(2022, [beth, cora], joining, edit=edit)
+    ahead = claims_of([cora], 2023)
+    year = replace(year, claims={**year.claims, **ahead})
+    error = error_of(y.FamilyState(2021, {}, {}), year)
+    assert error.reason == "paid_before_claim"
+    for fact in ("2 people", "2022-01", "2022-02", "2022-06", "2023-05"):
+        assert fact in str(error)
+
+
+SPOUSES = (BenefitType.SPOUSE, BenefitType.DIVORCED_SPOUSE)
+STEADY = replace(
+    HAL, benefits=(replace(HAL.benefits[0], reduced=False),), pay={}
+)
+
+
+@pytest.mark.parametrize("type_", SPOUSES)
+@pytest.mark.parametrize(
+    ("care", "possible"),
+    [
+        ([(2022, 1)], True),
+        ([(2021, 6), (2022, 5)], True),
+        ([(2022, 2)], False),
+        ([], False),
+    ],
+)
+def test_only_a_child_in_care_pays_a_spouse_before_her_claim(
+    type_, care, possible
+):
+    """Wen gets 1,000 in January and claims the reduced benefit later.
+
+    Without a child in care by January, her first month is the claim's.
+    """
+    wen = Member("wen", date(1960, 1, 20), (Benefit(type_, (2022, 2), 1000),))
+    options = {
+        "edit": also_paid("wen", [1], 1000),
+        "child_in_care_months": frozenset(YearMonth(*m) for m in care),
+    }
+    if possible:
+        results = run([STEADY, wen], [2022], **options)
+        assert reasons(results) == {2022: None}
+        rates = [rate(results, "wen", 2022, m) for m in (1, 2)]
+        assert rates == [1000, F("654.1")]
+        return
+    with pytest.raises(y.EarningsTestYearsError) as caught:
+        run([STEADY, wen], [2022], **options)
+    assert caught.value.reason == "paid_before_claim"
+    for fact in ("1 person", "wen", "2022-01", "2022-02", "child in care"):
+        assert fact in str(caught.value)
+
+
+def test_a_disabled_widow_is_paid_before_the_months_that_count():
+    """Her months of reduction start at 60, whenever she was entitled."""
+    ill = Member(
+        "ill",
+        date(1962, 2, 20),
+        (Benefit(BenefitType.WIDOW, (2022, 2), 1500),),
+    )
+    results = run(
+        [ill],
+        [2022],
+        edit=also_paid("ill", [1], F("1072.5"), 1500),
+        conditions=frozenset({ARFUnsupportedReason.DISABLED_WIDOW}),
+    )
+    assert reasons(results) == {2022: None}
+
+
+@pytest.mark.parametrize(
+    ("type_", "birth"),
+    [
+        (BenefitType.RIB, date(1958, 3, 10)),
+        (BenefitType.WIDOW, date(1960, 3, 10)),
+    ],
+)
+def test_a_whole_benefit_does_not_become_a_reduced_one(type_, birth):
+    """Paid whole in 2021, and then claimed from January 2022.
+
+    Only a spouse can choose the reduced benefit after months of a whole one.
+    """
+    before = Benefit(type_, (2021, 11), 1300, reduced=False)
+    opening = run([Member("ann", birth, (before,))], [2021])[-1].state
+    after = Member("ann", birth, (Benefit(type_, (2022, 1), 1300),))
+    error = error_of(opening, family_year(2022, [after]))
+    assert error.reason == "claim_differs"
+    assert "2022-01" in str(error)
+
+
+@pytest.mark.parametrize("type_", SPOUSES)
+@pytest.mark.parametrize(
+    ("day", "first", "benefit"),
+    [
+        # Born on the 1st, she is 62 on 31 December and not all that month.
+        (1, (2022, 1), F("662.5")),
+        (1, (2021, 12), None),
+        (2, (2022, 1), 650),
+        (2, (2021, 12), None),
+        (20, (2022, 2), F("654.1")),
+        (20, (2022, 1), None),
+    ],
+)
+def test_by_age_alone_a_spouse_starts_in_the_first_whole_month_at_62(
+    type_, day, first, benefit
+):
+    wen = Member("wen", date(1960, 1, day), (Benefit(type_, first, 1000),))
+    if benefit is not None:
+        results = run([STEADY, wen], [2022])
+        assert rate(results, "wen", *first) == benefit
+        return
+    with pytest.raises(y.EarningsTestYearsError) as caught:
+        run([STEADY, wen], [first[0]])
+    assert caught.value.reason == "claim_not_possible"
+    whole = "2022-02" if day == 20 else "2022-01"
+    assert whole in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    ("care", "possible"),
+    [
+        ([(2022, 1)], True),
+        ([(2021, 12)], True),
+        ([(2020, 3)], True),
+        ([(2022, 2)], False),
+        ([], False),
+    ],
+)
+def test_a_child_in_care_lets_a_spouse_start_in_the_month_she_is_62(
+    care, possible
+):
+    """With a child in care by January 2022, she had a benefit before 62."""
+    wen = Member(
+        "wen",
+        date(1960, 1, 20),
+        (Benefit(BenefitType.SPOUSE, (2022, 1), 1000),),
+    )
+    months = frozenset(YearMonth(*month) for month in care)
+    if possible:
+        results = run([STEADY, wen], [2022, 2023], child_in_care_months=months)
+        assert reasons(results) == {2022: None, 2023: None}
+        return
+    with pytest.raises(y.EarningsTestYearsError) as caught:
+        run([STEADY, wen], [2022], child_in_care_months=months)
+    assert caught.value.reason == "claim_not_possible"
+
+
+def test_a_child_in_care_opens_no_month_before_62():
+    wen = Member(
+        "wen",
+        date(1960, 1, 20),
+        (Benefit(BenefitType.SPOUSE, (2021, 12), 1000),),
+    )
+    care = frozenset({YearMonth(2021, 11)})
+    with pytest.raises(y.EarningsTestYearsError) as caught:
+        run([STEADY, wen], [2021], child_in_care_months=care)
+    assert caught.value.reason == "claim_not_possible"
+    assert "minimum age" in str(caught.value)
+
+
+def test_a_whole_benefit_before_shows_that_a_spouse_had_a_child_in_care():
+    """Wen has a whole benefit in 2021, at 61, so not by age."""
+    caring = Member(
+        "wen",
+        date(1960, 1, 20),
+        (Benefit(BenefitType.SPOUSE, (2021, 11), 1000, reduced=False),),
+    )
+    claimed = replace(
+        caring, benefits=(Benefit(BenefitType.SPOUSE, (2022, 1), 1000),)
+    )
+    state = run([STEADY, caring], [2021])[-1].state
+    assert state.people["wen"].paid_whole == {SPOUSE}
+    years = [family_year(n, [STEADY, claimed]) for n in (2022, 2023)]
+    results = y.run_years(state, years, **SETTINGS)
+    assert reasons(results) == {2022: None, 2023: None}
+    assert rate(results, "wen", 2022, 1) == 650
+
+
+def test_a_whole_benefit_goes_on_until_a_claim_listed_ahead():
+    """Whole since 2021, and from 2022 on the claim of March 2023 is listed."""
+    caring = Member(
+        "wen",
+        date(1960, 1, 20),
+        (Benefit(BenefitType.SPOUSE, (2021, 11), 1000, reduced=False),),
+    )
+    claimed = replace(
+        caring, benefits=(Benefit(BenefitType.SPOUSE, (2023, 3), 1000),)
+    )
+    ahead = claims_of([claimed], 2023)
+    state = run([STEADY, caring], [2021])[-1].state
+    whole = family_year(2022, [STEADY, caring])
+    years = [
+        replace(whole, claims={**whole.claims, **ahead}),
+        family_year(
+            2023, [STEADY, claimed], edit=also_paid("wen", [1, 2], 1000)
+        ),
+    ]
+    results = y.run_years(state, years, **SETTINGS)
+    assert reasons(results) == {2022: None, 2023: None}
+    # 46 months early: 1,000 less 291.7.
+    rates = [rate(results, "wen", 2023, m) for m in (2, 3)]
+    assert rates == [1000, F("708.3")]
+
+
+def test_a_whole_benefit_with_a_claim_ahead_counts_a_year_later_too():
+    """The claim of March 2023 names the child in 2022, and not again."""
+    wen = Member(
+        "wen",
+        date(1960, 1, 20),
+        (Benefit(BenefitType.SPOUSE, (2023, 3), 1000),),
+    )
+    joining = {
+        m.name: y.Joining(m.birth, GraceYearState()) for m in (STEADY, wen)
+    }
+    first = family_year(
+        2022,
+        [STEADY, wen],
+        joining,
+        edit=also_paid("wen", range(1, 13), 1000),
+    )
+    care = frozenset({YearMonth(2022, 1)})
+    ahead = claims_of([wen], 2023, child_in_care_months=care)
+    first = replace(first, claims={**first.claims, **ahead})
+    second = family_year(
+        2023, [STEADY, wen], edit=also_paid("wen", [1, 2], 1000)
+    )
+    opening = y.FamilyState(2021, {}, {})
+    results = y.run_years(opening, [first, second], **SETTINGS)
+    assert reasons(results) == {2022: None, 2023: None}
+    assert results[0].state.people["wen"].paid_whole == {SPOUSE}
+
+
+def test_a_benefit_that_nobody_paid_shows_no_child_in_care():
+    """Wen has an entry in 2021, and no month with a benefit."""
+    wen = Member(
+        "wen",
+        date(1960, 1, 20),
+        (Benefit(BenefitType.SPOUSE, (2022, 1), 1000),),
+    )
+    joining = {
+        m.name: y.Joining(m.birth, GraceYearState()) for m in (STEADY, wen)
+    }
+    year = family_year(2021, [STEADY, wen], joining)
+    year = replace(year, claims={**year.claims, ("wen", SPOUSE): None})
+    state = y.run_year(y.FamilyState(2020, {}, {}), year, **SETTINGS).state
+    assert state.people["wen"].last_benefit is None
+    error = error_of(state, family_year(2022, [STEADY, wen]))
+    assert error.reason == "claim_not_possible"
+    care = frozenset({YearMonth(2021, 11)})
+    named = family_year(2022, [STEADY, wen], child_in_care_months=care)
+    assert y.run_year(state, named, **SETTINGS).reason is None
+
+
+def test_an_own_benefit_shows_no_child_in_care():
+    """In 2022 Wen gets her old-age benefit, and nothing as a wife.
+
+    So her spouse's benefit of January 2023 needs a claim from January.
+    """
+    own = Member(
+        "wen",
+        date(1957, 11, 20),
+        (Benefit(BenefitType.RIB, (2022, 1), 900, last=(2022, 12)),),
+    )
+    wife = replace(
+        own, benefits=(Benefit(BenefitType.SPOUSE, (2023, 3), 1000),)
+    )
+    joining = {
+        m.name: y.Joining(m.birth, GraceYearState()) for m in (STEADY, own)
+    }
+    year = family_year(2022, [own], joining)
+    year = replace(year, claims={**year.claims, ("wen", SPOUSE): None})
+    state = y.run_year(y.FamilyState(2021, {}, {}), year, **SETTINGS).state
+    assert state.people["wen"].last_benefit == YearMonth(2022, 12)
+    assert state.people["wen"].paid_whole == frozenset()
+    early = also_paid("wen", [1, 2], 1000)
+    error = error_of(state, family_year(2023, [STEADY, wife], edit=early))
+    assert error.reason == "paid_before_claim"
+    assert "wen" in str(error) and "child in care" in str(error)
+
+
+@pytest.mark.parametrize(
+    ("type_", "birth", "span", "benefit"),
+    [
+        # 34 months early.
+        (BenefitType.RIB, date(1958, 3, 10), 84, F("1054.4")),
+        # A widow's own full retirement age is 66 and 8 months, so 58 of 80
+        # months early: 1,300 less 268.7.
+        (BenefitType.WIDOW, date(1960, 3, 10), 80, F("1031.3")),
+    ],
+)
+def test_an_entry_that_nobody_paid_leaves_the_claim_open(
+    type_, birth, span, benefit
+):
+    """Ann has an entry in 2021, and no month with a benefit before 2022."""
+    benefits = (Benefit(type_, (2022, 1), 1300, span=span),)
+    ann = Member("ann", birth, benefits)
+    year = joined(ann, 2021)
+    year = replace(year, claims={("ann", KINDS[type_]): None})
+    state = y.run_year(y.FamilyState(2020, {}, {}), year, **SETTINGS).state
+    result = y.run_year(state, family_year(2022, [ann]), **SETTINGS)
+    assert result.reason is None
+    assert rate([result], "ann", 2022, 1) == benefit
+
+
+def test_a_history_keeps_its_own_kinds_of_whole_benefits():
+    kinds = {SPOUSE}
+    person = y.Joining(WEN.birth, None, paid_whole=kinds)
+    kinds.add(RIB)
+    assert person.paid_whole == {SPOUSE}
+
+
+def test_a_spouse_s_claim_from_retirement_age_needs_no_child():
+    wen = Member(
+        "wen",
+        date(1957, 11, 20),
+        (Benefit(BenefitType.SPOUSE, (2024, 5), 1000),),
+    )
+    results = run([STEADY, wen], [2024])
+    assert rate(results, "wen", 2024, 5) == 1000
+
+
 def test_a_claim_stands_under_its_own_kind_of_benefit():
     year = family_year(2021, [ROSA], {"rosa": NEWCOMER})
     claim = year.claims["rosa", RIB]
@@ -1774,6 +2369,14 @@ def test_delayed_credits_may_raise_a_worker_s_rate_from_retirement_age():
         lambda: y.Joining("1958-03-10", None, {}),
         lambda: y.Joining(ROSA.birth, True, {}),
         lambda: y.Joining(ROSA.birth, None, {RIB: MARCH}),
+        lambda: y.Joining(ROSA.birth, None, {}, date(2023, 9, 14)),
+        lambda: y.Joining(ROSA.birth, None, {}, None, (2023, 8)),
+        # Dead before the birth, and paid in the month of death.
+        lambda: y.Joining(ROSA.birth, None, {}, YearMonth(1958, 2)),
+        lambda: y.Joining(
+            ROSA.birth, None, {}, YearMonth(2023, 9), YearMonth(2023, 9)
+        ),
+        lambda: y.Joining(ROSA.birth, None, paid_whole={"spouse"}),
         lambda: y.FamilyState("2021", {}, {}),
         lambda: y.FamilyState(2021, {"rosa": ROSA}, {}),
         lambda: y.FamilyState(2021, {}, {"rosa": None}),
