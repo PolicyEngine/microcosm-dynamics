@@ -110,12 +110,17 @@ class PeriodMeasures:
 
 @dataclass(frozen=True)
 class SummaryResult:
-    """The module retains the accounts' full-range depletion years."""
+    """The module retains the accounts' full-range depletion years.
+
+    ``account_result`` is the accounts run that every measure comes from. It
+    shows what the payable path paid, its tax on benefits and its reserves.
+    """
 
     annual: tuple[AnnualMeasures, ...]
     separate_payable: tuple[SeparatePayableRatio, ...]
     period: tuple[PeriodMeasures, ...]
     depletion_years: Mapping[str, int | None]
+    account_result: accounts.AccountResult
 
 
 def _integer(value: object, label: str) -> None:
@@ -245,12 +250,17 @@ def summarize_funds(
     denominator_kind: DenominatorKind,
     last_year: int,
     targets: Mapping[str, int],
+    paid_benefit_tax: accounts.PaidBenefitTax | None = None,
 ) -> SummaryResult:
     """Summarize one accounts run through the caller's inclusive last year.
 
     Under this module's own conventions, the period starts with the first
     account year and the caller gives ending targets in integer cents.
     Keep annual measures and depletion years for the entire input range.
+    ``paid_benefit_tax`` goes to the accounts, which ask it for the tax on
+    what is paid when a fund or the pooled account falls short. Without it a
+    scheduled tax other than 0 stops such a year. A caller whose taxes can be
+    negative always supplies it, since a sum of 0 can hide them.
     """
     if not isinstance(opening_reserves, Mapping) or not isinstance(
         targets, Mapping
@@ -273,6 +283,7 @@ def summarize_funds(
         opening_reserves=reserves,
         interest_rates=rates,
         interest_convention=interest_convention,
+        paid_benefit_tax=paid_benefit_tax,
     )
     years = tuple(row.year for row in result.separate_payable)
     amounts = _validate(
@@ -328,7 +339,7 @@ def summarize_funds(
         for fund, rows in period_rows.items()
     )
     return SummaryResult(
-        tuple(annual), separate, period, result.depletion_years
+        tuple(annual), separate, period, result.depletion_years, result
     )
 
 
