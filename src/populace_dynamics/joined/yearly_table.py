@@ -45,6 +45,17 @@ unknown. :func:`check_year` refuses an amount below 0 or without end and a
 rank outside 0 to 1. What has to be missing is for the piece that writes these
 columns to check.
 
+The group "origins" isn't in :data:`STAGE_1` either. ``foreign_born`` is what
+the survey's code list says, ``citizenship``, ``education`` and
+``race_hispanic_origin`` can be "unknown", and ``stratum`` is the kind of home,
+such as "household". What a missing cell means:
+
+* ``entry_year``, the calendar year of coming to live here: born here, and here
+  at the start.
+* ``parity``, the births so far: men, and women who were 50 or over at the
+  start or when they came. Whoever turns 50 later keeps her number, and girls
+  under 15 have 0.
+
 **The other tables** are in :data:`TABLES`, and their keys in :data:`KEYS`. In
 ``events`` a "partner_death" is that of a partner without a row, and
 ``person_id`` is the survivor. Of those that later pieces hand on:
@@ -163,6 +174,15 @@ ROSTER: dict[str, dict[str, str]] = {
         "u_w": "float64",
         "realized_earn_2014": "float64",
         "realized_earn_2012": "float64",
+    },
+    "origins": {
+        "foreign_born": "bool",
+        "entry_year": "Int64",
+        "citizenship": "text",
+        "education": "text",
+        "race_hispanic_origin": "text",
+        "stratum": "text",
+        "parity": "Int64",
     },
 }
 #: The groups that the first pieces of the run hand on.
@@ -404,6 +424,12 @@ WORDS: dict[str, dict[str, tuple[str, ...]]] = {
         "no_link_reason": _NO_LINK,
         "di_event": DI_EVENTS,
         "claim_plan": _PLANS,
+        "citizenship": (
+            "citizen_by_birth",
+            "naturalized",
+            "not_a_citizen",
+            "unknown",
+        ),
     },
     "events": {
         "kind": (

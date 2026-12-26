@@ -112,7 +112,7 @@ def rows(name, *cells):
 
 
 def test_the_groups_and_tables():
-    assert (*STAGE_1, "pay_memory") == tuple(ROSTER)
+    assert (*STAGE_1, "pay_memory", "origins") == tuple(ROSTER)
     assert len(STAGE_1) == 6
     assert sum(len(ROSTER[group]) for group in STAGE_1) == 34
     assert ROWS.keys() == TABLES.keys() == KEYS.keys()
@@ -1356,6 +1356,8 @@ def expected_codes(roster, year):
         elif p["earnings"] < 0:
             codes.add("EARNINGS_NEGATIVE")
         for name, words in WORDS["roster"].items():
+            if name not in COLUMNS:
+                continue  # Its group isn't in these rows.
             can_be_missing = COLUMNS[name] == "text?"
             if p[name] not in words and not (
                 p[name] is None and can_be_missing
