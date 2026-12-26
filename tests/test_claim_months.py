@@ -1,13 +1,14 @@
 """A claiming month under present law, from the committed SSA table."""
 
 import hashlib
-from dataclasses import FrozenInstanceError
+from dataclasses import FrozenInstanceError, replace
 from datetime import date, datetime
 from fractions import Fraction
 
 import pytest
 
 from populace_dynamics import claim_months as m
+from populace_dynamics.claim_response import Law
 from populace_dynamics.claim_table_tests import load_2026_table
 
 QUIET = [
@@ -173,6 +174,7 @@ def test_the_split_of_67_to_69_has_no_default(table):
         dict.fromkeys((67, 68, 69), 1 / 3),
         {67: Fraction(2), 68: Fraction(-1), 69: Fraction(0)},
         {67: 1, 68: 0, 69: 0},
+        dict.fromkeys((67.0, 68, 69), Fraction(1, 3)),
         (Fraction(1, 3),) * 3,
         None,
     ],
@@ -309,6 +311,42 @@ def test_two_thousand_people_follow_the_shares(table):
     assert counts == [545, 663, 471, 45, 276]
 
 
+@pytest.mark.parametrize(
+    ("code", "fra"),
+    [
+        ("FRA_AT_70", 840),
+        ("FRA_AT_70", 841),
+        ("FRA_TOO_EARLY", 756),
+        ("FRA_TOO_EARLY", 744),
+        ("BAD_MONTH", "792"),
+        ("BAD_MONTH", 792.0),
+        ("BAD_MONTH", True),
+        ("BAD_MONTH", None),
+    ],
+)
+def test_shares_and_laws_refuse_the_same_full_retirement_ages(code, fra):
+    whole = {840: Fraction(1)}
+    _raises(code, m.ClaimMonths, whole, fra, 745, "invented")
+    _raises(code, Law, fra, 745)
+    # A copy with another FRA goes through the same check.
+    good = m.ClaimMonths(whole, 792, 745, "invented")
+    _raises(code, replace, good, fra=fra)
+
+
+@pytest.mark.parametrize("fra", [757, 839])
+def test_the_last_full_retirement_ages_that_are_allowed(fra):
+    months = m.ClaimMonths({fra: Fraction(1)}, fra, 745, "invented")
+    assert m.at_fra(fra, months)
+    assert Law(fra, 745).fra == fra
+
+
+@pytest.mark.parametrize("source", ["", " ", None])
+def test_shares_name_their_source(table, source):
+    _raises("NO_SOURCE", m.ClaimMonths, {792: Fraction(1)}, 792, 745, source)
+    raw = table.row("male", 2020)["raw"]
+    _raises("NO_SOURCE", m.quiet_months, raw, EVEN, source=source, **PLAIN)
+
+
 def _raises(code, call, *args, **kwargs):
     with pytest.raises(m.ClaimMonthError) as caught:
         call(*args, **kwargs)
@@ -375,6 +413,7 @@ def test_bad_rows(table):
         EVEN | {62: (Fraction(1, 12),) * 11 + (Fraction(1, 6),)},
         EVEN | {62: (1 / 12,) * 12},
         EVEN | {62: (Fraction(2), Fraction(-1)) + (Fraction(0),) * 10},
+        {float(age): weights for age, weights in EVEN.items()},
         None,
     ],
 )
@@ -422,8 +461,6 @@ def test_months_are_checked_and_frozen(table):
     for shares in ({744: Fraction(1)}, {841: Fraction(1)}):
         _raises("BAD_MONTH", m.ClaimMonths, shares=shares, **good)
     whole = {"shares": {800: Fraction(1)}, "source": "x"}
-    for fra in ("792", 744, 841):
-        _raises("BAD_MONTH", m.ClaimMonths, fra=fra, first_age=745, **whole)
     _raises("BAD_FIRST_AGE", m.ClaimMonths, fra=792, first_age=746, **whole)
     labelled = m.ClaimMonths(
         {792: Fraction(1), 804: Fraction(0)},

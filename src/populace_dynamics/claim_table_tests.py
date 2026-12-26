@@ -31,7 +31,7 @@ from populace_dynamics.claim_months import ClaimMonthError, table_number
 from populace_dynamics.claiming import (
     _DEFAULT_REFERENCE,
     ClaimAgeReference,
-    load_claim_age_reference,
+    _load,
 )
 
 __all__ = [
@@ -100,13 +100,17 @@ class TableTests:
 
 
 def load_2026_table() -> ClaimAgeReference:
-    """The committed 2026 edition, after checking the file's hash."""
+    """The committed 2026 edition, after checking the file's hash.
+
+    Each call reads the file again, so what one caller changes in the rows
+    reaches no other. ``load_claim_age_reference`` hands out one shared copy.
+    """
     digest = hashlib.sha256(TABLE_2026_PATH.read_bytes()).hexdigest()
     if digest != TABLE_2026_SHA256:
         raise ValueError(
             f"{TABLE_2026_PATH}: SHA-256 {digest} isn't {TABLE_2026_SHA256}"
         )
-    return load_claim_age_reference(TABLE_2026_PATH)
+    return _load(TABLE_2026_PATH)
 
 
 def _row(table: ClaimAgeReference, sex: str, year: int) -> dict:
@@ -175,7 +179,7 @@ def table_tests(reference: ClaimAgeReference) -> TableTests:
 
     A failed test is a finding, not an error, so it's reported.
     """
-    old = load_claim_age_reference()
+    old = _load(_DEFAULT_REFERENCE)
     by_sex = {}
     for sex in ("male", "female"):
 

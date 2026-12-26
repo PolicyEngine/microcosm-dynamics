@@ -27,6 +27,7 @@ from fractions import Fraction
 from populace_dynamics.claim_months import (
     ClaimMonthError,
     ClaimMonths,
+    _check_fra,
     _check_now_first_age,
     _check_word,
 )
@@ -86,16 +87,7 @@ class Law:
     first_age: int
 
     def __post_init__(self) -> None:
-        if type(self.fra) is not int:
-            raise TypeError("fra must be an int")
-        if self.fra >= _AGE_70:
-            raise ClaimMonthError(
-                "FRA_AT_70", f"at {self.fra} the groups run past 70"
-            )
-        if self.fra <= _AGE_63:
-            raise ClaimMonthError(
-                "FRA_TOO_EARLY", f"at {self.fra} nobody claims before FRA"
-            )
+        _check_fra(self.fra)
         if (
             type(self.first_age) is not int
             or not 744 <= self.first_age <= _AGE_70

@@ -206,6 +206,16 @@ def test_the_share_is_a_strict_limit():
     assert move(780, word=2**63).month == 780
 
 
+def test_half_of_those_just_after_full_retirement_age_move():
+    # Everybody claims at 805, and the full retirement age rises by 12.
+    run = replace(r.NOBODY_MOVES, after=Fraction(1, 2))
+    table = ClaimMonths({805: Fraction(1)}, 804, 745, "invented")
+    assert mean_added(table, run=run) == 6
+    assert move(805, run=run, word=0).month == 817
+    assert move(805, run=run, word=2**63 - 1).month == 817
+    assert move(805, run=run, word=2**63).month == 805
+
+
 def test_nobody_goes_past_70():
     late = move(839, now=r.Law(830, 745), reform=r.Law(836, 745))
     assert late.month == 840
@@ -424,8 +434,7 @@ def test_bad_laws(code, law):
 
 
 def test_other_law_refusals():
-    with pytest.raises(TypeError):
-        r.Law(804.0, 745)
+    _raises("BAD_MONTH", r.Law, 804.0, 745)
     _raises("BAD_FIRST_AGE", move, 780, now=r.Law(804, 746))
     # Nothing here says who would use an earlier first month.
     _raises("BAD_FIRST_AGE", move, 780, reform=r.Law(816, 744))

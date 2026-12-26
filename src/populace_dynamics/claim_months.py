@@ -59,6 +59,7 @@ EVEN_11 = (Fraction(1, 11),) * 11
 #: The column for 67 to 69 in three equal parts.
 EVEN_LATE_AGES = MappingProxyType(dict.fromkeys((67, 68, 69), Fraction(1, 3)))
 
+_AGE_63 = 756
 _LAST = 840
 _QUIET_FRA = 792
 _WORDS = 2**64
@@ -95,6 +96,32 @@ def _check_now_first_age(first_age: int) -> None:
         )
 
 
+def _check_fra(fra: int) -> None:
+    """The one check of a full retirement age, for shares and for laws."""
+    if type(fra) is not int:
+        raise ClaimMonthError("BAD_MONTH", f"the FRA {fra!r} isn't an int")
+    if fra >= _LAST:
+        raise ClaimMonthError("FRA_AT_70", f"at {fra} the groups run past 70")
+    if fra <= _AGE_63:
+        raise ClaimMonthError(
+            "FRA_TOO_EARLY", f"at {fra} nobody claims before FRA"
+        )
+
+
+def _check_source(source: str) -> None:
+    if not isinstance(source, str) or not source.strip():
+        raise ClaimMonthError("NO_SOURCE", "source must be named")
+
+
+def _holds_ages(table: object, ages: range) -> bool:
+    """Whether a mapping holds these ages, as ints, and no others."""
+    return (
+        isinstance(table, Mapping)
+        and all(type(age) is int for age in table)
+        and set(table) == set(ages)
+    )
+
+
 def _check_word(word: int) -> None:
     if type(word) is not int or not 0 <= word < _WORDS:
         raise ClaimMonthError("BAD_WORD", f"{word!r} isn't a 64-bit word")
@@ -129,7 +156,8 @@ def fra_birth_year(birth_date: date) -> int:
 class ClaimMonths:
     """The share of claims at each month of age. Shares add up to 1.
 
-    A month that isn't named has the share zero.
+    A month that isn't named has the share zero. The FRA lies between 63
+    and 70, as in ``Law``.
     """
 
     shares: Mapping[int, Fraction]
@@ -140,10 +168,8 @@ class ClaimMonths:
 
     def __post_init__(self) -> None:
         _check_now_first_age(self.first_age)
-        if type(self.fra) is not int or not self.first_age < self.fra <= _LAST:
-            raise ClaimMonthError(
-                "BAD_MONTH", f"no pile can stand at {self.fra!r}"
-            )
+        _check_fra(self.fra)
+        _check_source(self.source)
         for month, share in self.shares.items():
             if type(month) is not int or not self.first_age <= month <= _LAST:
                 raise ClaimMonthError(
@@ -161,8 +187,7 @@ class ClaimMonths:
 
 
 def _check_weights(month_weights: Mapping[int, Sequence[Fraction]]) -> None:
-    ages = {62, 63, 64, 65, 66, 67, 68, 69}
-    if not isinstance(month_weights, Mapping) or set(month_weights) != ages:
+    if not _holds_ages(month_weights, range(62, 70)):
         raise ClaimMonthError(
             "BAD_WEIGHTS", "month_weights must hold the ages 62 to 69"
         )
@@ -183,8 +208,7 @@ def _check_weights(month_weights: Mapping[int, Sequence[Fraction]]) -> None:
 
 def _check_late_ages(late_ages: Mapping[int, Fraction]) -> None:
     if (
-        not isinstance(late_ages, Mapping)
-        or set(late_ages) != {67, 68, 69}
+        not _holds_ages(late_ages, range(67, 70))
         or not all(
             type(one) is Fraction and one >= 0 for one in late_ages.values()
         )
@@ -217,8 +241,7 @@ def quiet_months(
     _check_now_first_age(first_age)
     _check_weights(month_weights)
     _check_late_ages(late_ages)
-    if not source.strip():
-        raise ValueError("source must be named")
+    _check_source(source)
     if raw.get("age66_at_fra") is None or any(
         raw.get(name) is not None for name in _UNQUIET_COLUMNS
     ):

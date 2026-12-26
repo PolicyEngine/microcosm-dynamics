@@ -61,6 +61,28 @@ def test_later_years_are_not_2022_again():
     assert t.count(table, "male", 2022, "age63") == Fraction(11065600, 10**5)
 
 
+def test_what_one_caller_changes_reaches_no_other():
+    # 6.3 percent of 1,815 thousand men claimed at 63 in 2023.
+    right = Fraction(114345, 1000)
+    first = t.load_2026_table()
+    first.row("male", 2023)["raw"]["age63"] = 0.0
+    first.row("male", 2023)["number_thousands"] = 1
+    assert t.count(first, "male", 2023, "age63") == 0
+    assert t.count(t.load_2026_table(), "male", 2023, "age63") == right
+
+
+def test_changes_to_the_shared_copies_reach_no_result(found, monkeypatch):
+    # load_claim_age_reference gives everybody the same rows of a file.
+    shared = load_claim_age_reference(t.TABLE_2026_PATH)
+    raw = shared.row("male", 2023)["raw"]
+    monkeypatch.setitem(raw, "age63", 0.0)
+    count = t.count(t.load_2026_table(), "male", 2023, "age63")
+    assert count == Fraction(114345, 1000)
+    old = load_claim_age_reference().row("male", 2010)["raw"]
+    monkeypatch.setitem(old, "age62", 0.0)
+    assert t.table_tests(t.load_2026_table()) == found
+
+
 def test_revisions(found):
     for sex in SEXES:
         revisions = found.by_sex[sex].revisions
@@ -129,6 +151,45 @@ def test_limit_across_the_rises(pile, holds):
     # 0.8383 and 0.8315 of the pile kept in 2003, against 0.9358 in 2021.
     men = _with_rows({2003: {"age65_at_fra": pile}})
     assert men.across_rises_holds is holds
+
+
+def test_a_gap_of_exactly_a_tenth_passes():
+    # Conversions stay at 10 percent. The pile falls from 10 to 8 in 2003
+    # and from 10 to 9 in 2021, so 0.8 and 0.9 of it are kept.
+    same = {"disability_conversion": 10.0}
+    men = _with_rows(
+        {
+            2002: same | {"age65_at_fra": 10.0},
+            2003: same | {"age65_at_fra": 8.0},
+            2020: same | {"age66_at_fra": 10.0},
+            2021: same | {"age66_at_fra": 9.0},
+        }
+    )
+    assert men.pile_kept_2003 == Fraction(8, 10)
+    assert men.pile_kept_2021 == Fraction(9, 10)
+    assert men.gap_across_rises == Fraction(1, 10)
+    assert men.across_rises_holds
+
+
+def test_a_rise_of_exactly_two_points_at_the_false_age_fails():
+    # As many wait from 2021 as claim at 62, and 13 for every 12 from 2022.
+    table = t.load_2026_table()
+    awards = {
+        year: table.row("male", year)["number_thousands"]
+        for year in (2021, 2022, 2023)
+    }
+    men = _with_rows(
+        {
+            2021: {"age62": awards[2022] / 1000},
+            2022: {
+                "age63": awards[2021] / 1000,
+                "age62": awards[2023] * 12 / 1000,
+            },
+            2023: {"age63": awards[2022] * 13 / 1000},
+        }
+    )
+    assert men.false_age_rise == 2
+    assert not men.false_age_holds
 
 
 def test_a_gap_counts_in_both_directions():
