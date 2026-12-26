@@ -67,6 +67,7 @@ from populace_dynamics.open_population.live_fertility import (
     BirthDecadeRuleInvalid,
     FertilityDrawInvalid,
     FertilityInputInvalid,
+    LaterGenerationUndefined,
     LiveRosterFertility,
     ParitySeed,
     ParitySeedMissing,
@@ -483,6 +484,7 @@ def test_temporal_values_never_supply_counts_or_seed_ids(value):
 def test_excluded_parity_must_fit_nullable_storage(value):
     frame = _roster((4, 17))
     frame[FERTILITY_MARKER] = [True, False]
+    frame.loc[0, "birth_year"] = START - 60
     frame[PARITY_COLUMN] = pd.Series([value, np.uint64(7)], dtype=object)
     if value is not pd.NA and type(value) is not int:
         with pytest.raises(ParitySeedMissing, match="4.*parity"):
@@ -673,6 +675,8 @@ def test_risk_set_uses_birth_year_and_inclusive_kernel_age_limits():
         [START + 1 - age for age in ages], dtype="Int64"
     )
     frame.loc[4, "sex"] = "male"
+    # A marked woman of these ages would stop the run, so this one is 14.
+    frame.loc[5, "birth_year"] = START + 1 - (FERTILITY_AGE_LO - 1)
     frame[FERTILITY_MARKER] = pd.Series(
         [False, False, False, False, False, True, pd.NA, False],
         dtype="boolean",
@@ -970,9 +974,9 @@ def test_children_match_events_in_mother_order_after_permutation(
         with pytest.raises(
             AccountingIdentityError, match="18.*parent_person_id"
         ):
-            run_gate(frame, modules, request)
+            run_gate(frame, modules, request, reserved_real_ids=())
     else:
-        run = run_gate(frame, modules, request)
+        run = run_gate(frame, modules, request, reserved_real_ids=())
         children = _canonical(run.projection.slices[-1]).iloc[2:]
         assert children["parent_person_id"].tolist() == [4, 17]
         assert children["birth_order"].tolist() == [1, 6]
@@ -1069,6 +1073,7 @@ def test_materializer_cannot_edit_incumbents_in_place(field, parity):
             frame,
             _modules(_step(materialize=alter)),
             GateRunRequest(START + 2),
+            reserved_real_ids=(),
         )
     assert len(records) == 1
     assert records[0][1]["birth_order"].tolist() == [parity + 1]
@@ -1089,6 +1094,7 @@ def test_adding_a_marker_cannot_exclude_an_incumbent():
             frame,
             _modules(_step(materialize=exclude)),
             GateRunRequest(START + 2),
+            reserved_real_ids=(),
         )
 
 
@@ -1153,6 +1159,7 @@ def test_year_two_preserves_the_first_childs_link():
             frame,
             _modules(_step(materialize=alter)),
             GateRunRequest(START + 2),
+            reserved_real_ids=(),
         )
     assert [b["birth_order"].tolist() for _, b in records] == [[1], [2]]
 
@@ -1932,6 +1939,7 @@ def test_mortality_removal_preserves_every_other_persons_draw(seed, removed):
                 frame,
                 _modules(step, mortality=mortality_step),
                 GateRunRequest(START + 1, draw_index=seed),
+                reserved_real_ids=(),
             )
             assert records[0][1]["parent_person_id"].tolist() == sorted(
                 person for person, value in seen[-1].items() if value < 0.45
@@ -2018,6 +2026,7 @@ def test_sealed_adapter_preserves_exact_ids_and_orders_for_two_years(
             _step(materialize=_materializer(records)), initialize=seed.seed
         ),
         GateRunRequest(START + 2, draw_index=0),
+        reserved_real_ids=(),
     )
     assert len(records) == 2
     for i, (year, births) in enumerate(records, 1):
@@ -2062,6 +2071,7 @@ def test_gate_persists_parity_and_reconciles_every_birth(initial, years, draw):
             initialize=seed.seed,
         ),
         GateRunRequest(START + years, draw_index=draw),
+        reserved_real_ids=(),
     )
     births = pd.concat([record for _, record in records], ignore_index=True)
     counts = Counter(births["parent_person_id"])
@@ -2119,6 +2129,7 @@ def test_gate_determinism_permutations_prefixes_and_stream_classes(
             ),
             GateRunRequest(horizon, draw_index=draw),
             rng_streams=mode,
+            reserved_real_ids=(),
         )
 
     first = run(frame, START + 3)
@@ -2180,7 +2191,10 @@ def test_no_at_risk_woman_matches_a_closed_run_slice_by_slice(draw, storage):
         frame, end_year=START + 3, draw_index=draw
     )
     actual = run_gate(
-        frame, modules, GateRunRequest(START + 3, draw_index=draw)
+        frame,
+        modules,
+        GateRunRequest(START + 3, draw_index=draw),
+        reserved_real_ids=(),
     )
     assert not actual.events
     for expected, observed in zip(
@@ -2311,6 +2325,7 @@ def _gate(frame, mode, years=1, scheduled=None, **step):
         GateRunRequest(START + years, start_year=START),
         scheduled_entries=scheduled,
         rng_streams=mode,
+        reserved_real_ids=(),
     )
 
 
@@ -2350,8 +2365,12 @@ def test_gate_checks_markers_before_selection(mode, value):
     frame = _roster((4,))
     frame[FERTILITY_MARKER] = pd.Series([value], dtype=object)
     if value is None or value is pd.NA or isinstance(value, (bool, np.bool_)):
+        if value is not None and value is not pd.NA and value:
+            with pytest.raises(LaterGenerationUndefined, match="2001"):
+                _gate(frame, mode)
+            return
         run = _gate(frame, mode)
-        assert len(run.events) == (value is pd.NA or not value)
+        assert len(run.events) == 1
     else:
         with pytest.raises(FertilityInputInvalid, match=FERTILITY_MARKER):
             _gate(frame, mode, draws=_unexpected, materialize=_unexpected)
@@ -2714,6 +2733,7 @@ def test_scheduled_arrival_after_birthless_year(column, dtype):
     frame[column] = pd.Series([value], dtype=dtype)
     entrant = _roster((20,)).drop(columns=[column], errors="ignore")
     entrant["year"] = START + 1
+    entrant["sex"] = "male"
     entrant[FERTILITY_MARKER] = True
     table = _table(0.0)
     table[(26, 0, 2000)] = 1.0
@@ -3201,6 +3221,7 @@ def test_empty_seed_prepares_for_a_first_year_arrival(mode, dtype):
             GateRunRequest(START + 1, start_year=START),
             scheduled_entries={START + 1: entrant},
             rng_streams=mode,
+            reserved_real_ids=(),
         )
 
     closed = run(opening, _unchanged)

@@ -62,13 +62,19 @@ def invented_specification(risk=1.0, rule="refuse"):
             for sex in ("female", "male")
         ]
     )
-    return RelativeRiskSpec(dimensions, HoldLastCoefficientPath(table), rule)
+    return RelativeRiskSpec(
+        dimensions,
+        HoldLastCoefficientPath(table),
+        rule,
+        describes="not_disabled",
+    )
 
 
 def invented_baseline(q=0.2):
     return BaselineYearAwareMortality(
         "invented_baseline",
         {2020: {sex: np.full(MAX_AGE + 1, q) for sex in ("female", "male")}},
+        age_footing="last_birthday",
     )
 
 

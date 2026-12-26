@@ -1,0 +1,1697 @@
+"""The month of every event, and the book of a run's lives."""
+
+from __future__ import annotations
+
+import random
+import sys
+from functools import partial
+from itertools import pairwise
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+from populace_dynamics.engine.accounting import PopulationEventKind
+from populace_dynamics.joined import lives_book
+from populace_dynamics.joined.lives_book import (
+    Book,
+    EventBook,
+    drawn_month,
+    events_from_2024,
+    gives_back,
+    word,
+)
+from populace_dynamics.joined.yearly_table import (
+    ROSTER,
+    STAGE_1,
+    TABLES,
+    empty_rows,
+    roster_from_2024,
+)
+from tests.joined.test_yearly_table import (
+    COLUMNS,
+    changed,
+    refused,
+    rows,
+    typed,
+    village,
+)
+
+BOOKS = ("people", "disability_periods", "homes", "marriages", "events", "pay")
+
+
+def at(year, month):
+    return 12 * year + month - 1
+
+
+# Seed 10; the months were read off the hash by hand.
+@pytest.mark.parametrize(
+    ("kind", "people", "year", "first_draw", "second_draw"),
+    [
+        ("death", (1,), 2025, 7, 12),
+        ("death", (2,), 2025, 12, 7),
+        ("death", (14,), 2026, 10, 1),
+        ("partner_death", (16,), 2026, 12, 9),
+        ("recovery", (5,), 2026, 9, 2),
+        ("birth", (5,), 2025, 3, None),
+        ("birth", (5,), 2026, 5, None),
+        ("birth", (5,), 2028, 7, None),
+        ("wedding", (4, 8), 2026, 8, None),
+        ("wedding", (8, 4), 2026, 8, None),
+        ("divorce", (1, 2), 2025, 11, None),
+        ("divorce", (2, 1), 2025, 11, None),
+        ("divorce", (1, 2), 2026, 8, None),
+        ("divorce", (2, 1), 2026, 8, None),
+    ],
+)
+def test_the_table_of_months(kind, people, year, first_draw, second_draw):
+    before = 12 * year - 1
+    assert drawn_month(10, kind, year, *people) == before + first_draw
+    if second_draw is not None:
+        again = drawn_month(10, kind, year, *people, draw=1)
+        assert again == before + second_draw
+
+
+def test_the_word_and_its_text():
+    # The first eight bytes of the sha256 of "joined_run|10|death|2025|1" and
+    # of "joined_run|10.1|pair|3|11".
+    assert word(10, "death", 1, year=2025) == 0x60558B80D8CAF33A
+    assert word(10, "pair", 11, 3, draw=1) == 0x2CD3084CCD31AF7A
+    refused("NOT_A_WHOLE_NUMBER", word, 10, "death", 5.5, year=2025)
+    refused("NOT_A_WHOLE_NUMBER", word, 10, "death", 5, draw=-1)
+
+
+def test_a_drawn_month_stays_among_the_open_ones():
+    for person in range(300):
+        found = drawn_month(10, "award", 2028, person, first=at(2028, 3))
+        assert at(2028, 3) <= found <= at(2028, 12)
+        early = drawn_month(10, "award", 2028, person, last=at(2028, 2))
+        assert at(2028, 1) <= early <= at(2028, 2)
+    only = at(2028, 6)
+    assert drawn_month(10, "award", 2028, 1, first=only, last=only) == only
+    for first, last in ((at(2029, 1), None), (only, only - 1), (0, None)):
+        asked = {"first": first, "last": last}
+        refused("WRONG_ORDER", drawn_month, 10, "award", 2028, 1, **asked)
+
+
+# A town whose Decembers the test works out itself, one event after another.
+class Town:
+    """People as dictionaries of the roster's cells, and a year's events."""
+
+    def __init__(self, roster):
+        roster = roster.astype("object").where(roster.notna(), None)
+        self.people = {p["person_id"]: p for p in roster.to_dict("records")}
+        self.year = max(p["year"] for p in self.people.values())
+        self.events, self.came, self.newcomers = [], set(), []
+
+    def new(self, person, kind, **cells):
+        self.people[person] = {
+            **dict.fromkeys(COLUMNS),
+            **{"person_id": person, "birth_day": 2, "birth_date_drawn": True},
+            **{"sex": "female", "weight": 500.0, "household_id": 3},
+            **{"marital_status": "never_married", "di_entitled": False},
+            **{"di_converted": False, "di_event": "none", "earnings": 0.0},
+            "entry_kind": (
+                "maternal_birth" if kind == "birth" else "immigrant_cohort"
+            ),
+            **cells,
+        }
+        self.came.add(person)
+
+    def part(self, person, **cells):
+        """Whoever loses a spouse, or a row for the spouse."""
+        self.people[person] |= {"spouse_person_id": None} | cells
+
+    def happen(self, kind, person, other=None, month=None, source=None, **new):
+        people, year = self.people, self.year + 1
+        if kind == "birth":
+            cells = {"birth_year": year, "birth_month": 1}
+            cells |= {"parent_person_id": other}
+            self.new(person, kind, **(cells | new))
+        elif kind == "arrival":
+            cells = {"birth_year": 1980, "birth_month": 6}
+            self.new(person, kind, **(cells | new))
+        elif kind == "wedding":
+            for one, two in ((person, other), (other, person)):
+                people[one] |= {"marital_status": "married"}
+                people[one] |= {"spouse_person_id": two}
+                people[one] |= {"no_link_reason": None}
+                if people[one]["widowhood_year"] == year:
+                    people[one]["widowhood_year"] = None
+        elif kind == "divorce":
+            for one in (person, other):
+                if one in people:
+                    self.part(one, marital_status="divorced")
+                    people[one]["no_link_reason"] = None
+        elif kind == "partner_death":
+            self.widow(person, None)
+        elif kind == "award":
+            people[person] |= {"di_entitled": True, "di_award_year": year}
+            people[person] |= {"di_award_age": 0, "di_event": "award"}
+        elif kind == "recovery":
+            people[person] |= {"di_entitled": False, "di_recovery_year": year}
+            people[person] |= {"di_event": "recovery"}
+        else:
+            gone = people.pop(person)
+            spouse = gone["spouse_person_id"]
+            if spouse is not None and kind == "death":
+                self.widow(spouse, person)
+            elif spouse is not None:
+                self.part(spouse, no_link_reason="abroad")
+            if person in self.came:
+                self.newcomers.append(gone)
+        self.events.append((year, month, kind, person, other, source))
+
+    def widow(self, person, late):
+        year = self.year + 1
+        self.part(person, marital_status="widowed", no_link_reason=None)
+        self.people[person] |= {"widowhood_year": year}
+        self.people[person] |= {"late_spouse_person_id": late}
+
+    def frame(self, people):
+        """These people's rows, with age and claims as they are now."""
+        out = []
+        for cells in people:
+            p = cells | {"year": self.year}
+            p["age"] = self.year - p["birth_year"]
+            when = None
+            if p["claim_age_months"] is not None:
+                when = at(p["birth_year"], p["birth_month"])
+                when = (when + p["claim_age_months"]) // 12
+            disabled = p["di_entitled"] or p["di_conversion_year"]
+            p["claim_year"] = when
+            p["claimed"] = not disabled and (
+                p["claim_plan"] == "file"
+                or (p["claim_plan"] == "drawn" and when <= self.year)
+            )
+            out.append(p)
+        return typed(pd.DataFrame(out, columns=list(COLUMNS), dtype="object"))
+
+    def close(self, book, draw=None):
+        return close([self], book, draw)
+
+
+def close(towns, book, draw=None):
+    """Hand the towns' year to one book, in any order if there's a ``draw``.
+
+    It gives back the roster and the months.
+    """
+    events = [event for town in towns for event in town.events]
+    table = rows("events", *(e[:5] + ("drawn",) for e in events))
+    sources = [e[5] or "given" for e in events]
+    table["source"] = pd.Series(sources, dtype="object")
+    if draw is not None:
+        draw.shuffle(places := list(range(len(table))))
+        table = table.iloc[places]
+    got = book.add_rows(table).sort_index()
+    born = got[got["kind"] == "birth"]
+    born = dict(zip(born["person_id"], born["month"], strict=True))
+    here, gone = [], []
+    for town in towns:
+        town.year += 1
+        here += town.people.values()
+        gone += town.newcomers
+        town.events, town.came, town.newcomers = [], set(), []
+    for cells in (*here, *gone):
+        if cells["person_id"] in born:
+            cells["birth_month"] = born[cells["person_id"]] % 12 + 1
+    roster = towns[0].frame(here)
+    newcomers = towns[0].frame(gone) if gone else None
+    if draw is not None:
+        roster = roster.sample(frac=1, random_state=draw.randrange(99))
+    book.close_year(roster, newcomers)
+    return roster, got["month"].tolist()
+
+
+WEDDING = at(1975, 6)
+MARCH_2019 = at(2019, 3)
+
+
+def couple_rows(one, two, start, end=None, ended="", known=True):
+    return [
+        (one, two, start, end, ended, known),
+        (two, one, start, end, ended, known),
+    ]
+
+
+def begun(roster=None, *, marriages=None, awards=None, pay=None, **named):
+    """An event book that has started, with the village unless told else."""
+    book = EventBook()
+    if marriages is None:
+        marriages = couple_rows(1, 2, WEDDING)
+    awards = [(7, MARCH_2019)] if awards is None else awards
+    pay = [(5, 2024, 0.0, "reported", None)] if pay is None else pay
+    book.start(
+        village() if roster is None else roster,
+        marriages=rows("marriages", *marriages),
+        awards=rows("awards", *awards),
+        past_pay=rows("past_pay", *pay),
+        **({"groups": STAGE_1, "seed": 10} | named),
+    )
+    return book
+
+
+def told(table, *columns):
+    """The rows of some columns, with None for a missing cell."""
+    out = table[list(columns)].astype("object")
+    out = out.where(out.notna(), None)
+    return [tuple(row) for row in out.itertuples(index=False)]
+
+
+def of(table, person):
+    return table[table["person_id"] == person]
+
+
+def ends(book, person):
+    return told(of(book.marriages, person), "end_month", "ended")
+
+
+def periods(book, person):
+    table = of(book.disability_periods, person)
+    return told(table, "start_month", "award_month", "end_month", "ended")
+
+
+def three_years():
+    """The village to 2027: its rosters, its book, and the event book."""
+    town, book = Town(village()), begun()
+    rosters = [village()]
+    for events in (
+        [("death", 2), ("birth", 9, 5)],
+        [("wedding", 8, 4)],
+        [("death", 8), ("recovery", 7)],
+    ):
+        for event in events:
+            town.happen(*event)
+        rosters.append(town.close(book)[0])
+    return rosters, book.book(), book
+
+
+def test_the_village_through_three_years():
+    rosters, book, _ = three_years()
+    assert [len(roster) for roster in rosters] == [8, 8, 8, 7]
+    assert gives_back(book, rosters) == 31
+    december = at(2025, 12)
+    assert december == 24_311
+    for person in (1, 2):
+        assert ends(book, person) == [(december, "death")]
+    people = book.people.set_index("person_id")
+    assert people["death_month"].dropna().to_dict() == {
+        2: december,
+        8: at(2027, 2),
+    }
+    assert people.loc[9, ["birth_year", "birth_month"]].tolist() == [2025, 3]
+    assert people["first_year"].to_dict() == {
+        **dict.fromkeys(range(1, 9), 2024),
+        9: 2025,
+    }
+    for person, spouse in ((4, 8), (8, 4)):
+        names = ("spouse_person_id", "start_month", "end_month", "ended")
+        assert told(of(book.marriages, person), *names) == [
+            (spouse, at(2026, 8), at(2027, 2), "death")
+        ]
+    began = at(2018, 10)
+    assert periods(book, 7) == [(began, MARCH_2019, at(2027, 1), "recovery")]
+    seven = rosters[-1].set_index("person_id").loc[7]
+    assert seven["claimed"]
+    assert not rosters[-2].set_index("person_id").loc[7, "claimed"]
+    assert book.known_through == at(2027, 12)
+    assert len(book.homes) == 31
+    # A separated man whose wife has no row has no marriage in the book.
+    assert people.loc[3, ["first_status", "first_reason"]].tolist() == [
+        *("married", "separated")
+    ]
+    assert not len(of(book.marriages, 3))
+
+
+def test_pay_of_the_past_and_of_the_run():
+    _, book, _ = three_years()
+    names = ("year", "labor", "labor_origin", "labor_note")
+    assert told(of(book.pay, 5), *names)[:2] == [
+        (2024, 0.0, "reported", None),
+        (2025, 0.0, "projected", None),
+    ]
+    # Whoever died in 2025 has no pay of 2025.
+    assert not len(of(book.pay, 2))
+    assert of(book.pay, 8)["year"].tolist() == [2025, 2026]
+
+
+def test_known_pay_of_the_first_year_is_compared():
+    book = begun(pay=[(5, 2024, 7.0, "reported", None)]).book()
+    good = changed(village(), 5, earnings=7.0)
+    assert gives_back(book, [good]) == 8
+    assert "2024: earnings in 1" in refused(
+        "BOOK_DISAGREES", gives_back, book, [village()]
+    )
+
+
+def test_a_guessed_marriage_stays_marked():
+    guessed = couple_rows(1, 2, WEDDING, known=False)
+    for marriages, known in ((guessed, False), (None, True)):
+        found = begun(marriages=marriages).book().marriages
+        assert found["known"].tolist() == [known, known]
+
+
+def test_pay_outside_the_earnings_law_is_unknown():
+    groups = (*STAGE_1, "pay_memory")
+
+    def with_memory(roster):
+        inside = roster["person_id"] != 6
+        roster = roster.assign(
+            earnings_domain=inside, earnings=inside.map({True: 9.0, False: 0})
+        )
+        for name in list(ROSTER["pay_memory"])[1:]:
+            roster[name] = 0.5
+        return roster
+
+    book, town = begun(with_memory(village()), groups=groups), Town(village())
+    town.year += 1
+    after = with_memory(town.frame(town.people.values()))
+    book.close_year(after)
+    assert told(
+        of(book.book().pay, 6), "labor", "labor_origin", "labor_note"
+    ) == [(None, "unknown", "outside_earnings_law")]
+    assert of(book.book().pay, 4)["labor"].tolist() == [9.0]
+    assert gives_back(book.book(), [after]) == 8
+
+
+def test_a_run_that_knows_nobodys_pay():
+    groups = [group for group in STAGE_1 if group != "pay"]
+    book = begun(village().drop(columns="earnings"), pay=[], groups=groups)
+    town = Town(village())
+    town.year += 1
+    after = town.frame(town.people.values()).drop(columns="earnings")
+    book.close_year(after)
+    assert len(book.book().pay) == 0
+    assert gives_back(book.book(), {2025: after}) == 8
+
+
+def test_both_spouses_die_in_one_year():
+    for order in ((1, 2), (2, 1)):
+        town, book = Town(village()), begun()
+        for person in order:
+            town.happen("death", person)
+        roster, months = town.close(book)
+        assert sorted(months) == [at(2025, 7), at(2025, 12)]
+        for person in (1, 2):
+            assert ends(book.book(), person) == [(24_306, "death")]
+        assert gives_back(book.book(), [village(), roster]) == 14
+        # The same one by one.
+        book = begun()
+        for person in order:
+            book.add("death", 2025, person)
+        book.close_year(roster)
+        assert ends(book.book(), 2) == [(24_306, "death")]
+
+
+def test_a_widow_marries_again_in_the_year_of_the_death():
+    town, book = Town(village()), begun()
+    town.happen("death", 2)
+    town.happen("wedding", 1, 8)
+    roster, months = town.close(book, random.Random(1))
+    assert months == [at(2025, 12), at(2025, 12)]
+    assert ends(book.book(), 1) == [(at(2025, 12), "death"), (None, "")]
+    assert gives_back(book.book(), [village(), roster]) == 15
+    # In a whole year it's September, while number 2 is alive.
+    assert drawn_month(10, "wedding", 2025, 1, 8) == at(2025, 9)
+
+
+def alone(year=2024, **cells):
+    """Number 7, disabled unless told else."""
+    roster = village(year)
+    return changed(roster[roster["person_id"] == 7], 7, **cells)
+
+
+def one_man(*events, awards=None, until=None, roster=None):
+    """The book of number 7 after events with a year, and a month or none."""
+    roster = alone() if roster is None else roster
+    town, book = Town(roster), begun(
+        roster, marriages=[], awards=awards, pay=[]
+    )
+    rosters = [roster]
+    last = until or max((event[1] for event in events), default=2024)
+    for year in range(2025, last + 1):
+        for kind, when, month in events:
+            if when == year:
+                given = None if month is None else at(year, month)
+                town.happen(kind, 7, month=given)
+        rosters.append(town.close(book)[0])
+    assert gives_back(book.book(), rosters) == len(rosters)
+    return periods(book.book(), 7)
+
+
+FIRST = (at(2018, 10), MARCH_2019, None, "")
+RECOVERED = ("recovery", 2027, 4)
+ENDED = (*FIRST[:2], 24_327, "recovery")
+
+
+def test_the_one_man():
+    assert one_man() == [FIRST]
+    assert one_man(RECOVERED) == [ENDED]
+    for year, month, began in (
+        (2030, 3, at(2030, 3)),
+        (2032, 7, at(2032, 7)),
+        (2032, 8, at(2032, 3)),
+    ):
+        award = at(year, month)
+        assert one_man(RECOVERED, ("award", year, month)) == [
+            ENDED,
+            (began, award, None, ""),
+        ]
+
+
+def test_an_award_waits_for_the_months_after_a_recovery():
+    late = ("recovery", 2027, 12)
+    found = one_man(late, ("award", 2028, None))
+    assert found[1][1] == 24_346 == at(2028, 11)
+    assert drawn_month(10, "award", 2028, 7) == at(2028, 9)
+    assert one_man(late, ("award", 2028, 3))[1][1] == at(2028, 3)
+    with pytest.raises(lives_book.JoinedRunError, match="WRONG_ORDER"):
+        one_man(late, ("award", 2028, 2))
+
+
+def test_the_one_man_reaches_full_retirement_age():
+    town, book = Town(alone()), begun(alone(), marriages=[], pay=[])
+    rosters = [alone()]
+    for year in range(2025, 2030):
+        if year == 2029:
+            town.people[7] |= {"di_entitled": False, "di_converted": True}
+            town.people[7] |= {"di_conversion_year": 2029}
+        rosters.append(town.close(book)[0])
+    assert rosters[-1]["di_converted"].tolist() == [True]
+    assert periods(book.book(), 7) == [FIRST]
+    assert gives_back(book.book(), rosters) == 6
+
+
+def test_a_first_award_in_january_began_last_year():
+    never = alone(di_entitled=False, di_event="none", claimed=False)
+    never = changed(never, 7, di_award_year=pd.NA, di_award_age=pd.NA)
+    assert one_man(("award", 2026, 1), awards=[], roster=never) == [
+        (at(2025, 8), at(2026, 1), None, "")
+    ]
+
+
+def test_twins_share_a_month():
+    town, book = Town(village()), begun()
+    town.happen("birth", 9, 5)
+    town.happen("birth", 10, 5)
+    roster, months = town.close(book)
+    assert months == [at(2025, 3)] * 2
+    assert gives_back(book.book(), [village(), roster]) == 18
+
+
+def divorced_village():
+    roster = village()
+    for person in (1, 2):
+        cells = {"marital_status": "divorced", "spouse_person_id": pd.NA}
+        roster = changed(roster, person, **cells)
+    return roster
+
+
+def test_two_marriages_of_the_same_two_stay_two():
+    first = couple_rows(1, 2, at(1990, 1), at(1996, 1), "divorce")
+    second = couple_rows(2, 1, at(1997, 1), at(2003, 1), "divorce")
+    book = begun(divorced_village(), marriages=second + first).book()
+    names = ("spouse_person_id", "start_month", "end_month", "ended")
+    for person, spouse in ((1, 2), (2, 1)):
+        assert told(of(book.marriages, person), *names) == [
+            (spouse, at(1990, 1), at(1996, 1), "divorce"),
+            (spouse, at(1997, 1), at(2003, 1), "divorce"),
+        ]
+    assert len(book.marriages) == 4
+    assert gives_back(book, [divorced_village()]) == 8
+
+
+def test_a_divorce_and_a_wedding_in_one_year():
+    town, book = Town(village()), begun()
+    town.close(book)
+    town.happen("divorce", 2, 1, at(2026, 9), "given")
+    town.happen("wedding", 8, 1)
+    roster, months = town.close(book, random.Random(3))
+    assert months == [at(2026, 9)] * 2
+    assert drawn_month(10, "wedding", 2026, 1, 8) == at(2026, 1)
+    assert ends(book.book(), 1) == [(at(2026, 9), "divorce"), (None, "")]
+    assert gives_back(book.book(), {2026: roster}) == 8
+
+
+def test_a_wedding_and_a_divorce_of_the_same_two_in_one_year():
+    # In a whole year this divorce comes before the wedding for some seeds.
+    early = 0
+    for seed in range(40):
+        town, book = Town(village()), begun(seed=seed)
+        town.happen("wedding", 4, 8)
+        town.happen("divorce", 8, 4)
+        town.close(book, random.Random(seed))
+        start, end = told(
+            of(book.book().marriages, 4), "start_month", "end_month"
+        )[0]
+        assert start <= end
+        early += drawn_month(seed, "divorce", 2025, 4, 8) < start
+    assert early
+
+
+def test_a_departure_ends_no_marriage():
+    town, book = Town(village()), begun()
+    town.happen("departure", 2, month=at(2025, 4))
+    first, _ = town.close(book)
+    assert ends(book.book(), 1) == ends(book.book(), 2) == [(None, "")]
+    assert of(book.book().people, 2)["departure_month"].tolist() == [
+        at(2025, 4)
+    ]
+    # Then he dies where nobody sees it, and she marries again.
+    town.happen("partner_death", 1, month=at(2026, 5))
+    town.happen("wedding", 1, 8, at(2026, 6))
+    second, _ = town.close(book, random.Random(4))
+    found = book.book()
+    assert ends(found, 1) == [(at(2026, 5), "death"), (None, "")]
+    assert ends(found, 2) == [(at(2026, 5), "death")]
+    assert of(found.people, 2)["death_month"].isna().all()
+    assert gives_back(found, [village(), first, second]) == 8 + 7 + 7
+
+
+def test_what_follows_from_an_event_of_the_same_year():
+    november, may = at(2025, 11), at(2025, 5)
+    for seed in range(12):
+        # An absent partner's death comes after the departure, a recovery
+        # after the award, and a new award after the recovery.
+        town, book = Town(village()), begun(seed=seed)
+        town.happen("departure", 2, month=november)
+        town.happen("partner_death", 1)
+        town.happen("recovery", 7, month=may)
+        town.happen("award", 7)
+        town.happen("award", 5, month=november)
+        town.happen("recovery", 5)
+        roster, months = town.close(book, random.Random(seed))
+        assert months[1] >= november
+        assert months[3] >= may + 3
+        assert months[5] >= november
+        assert periods(book.book(), 7)[1] == (*[months[3]] * 2, None, "")
+        assert gives_back(book.book(), [roster]) == 7
+
+
+def test_a_divorce_from_somebody_who_left():
+    town, book = Town(village()), begun()
+    town.happen("departure", 2)
+    town.close(book)
+    town.happen("divorce", 1, 2, at(2026, 5))
+    roster, _ = town.close(book)
+    assert ends(book.book(), 2) == [(at(2026, 5), "divorce")]
+    assert gives_back(book.book(), [roster]) == 7
+
+
+def test_somebody_comes_and_leaves_in_one_year():
+    town, book = Town(village()), begun()
+    town.happen("arrival", 20, month=at(2025, 6), claim_plan="never")
+    town.happen("wedding", 20, 8, at(2025, 7))
+    town.happen("death", 20)
+    town.happen("birth", 9, 5)
+    town.happen("departure", 9)
+    roster, months = town.close(book, random.Random(2))
+    found = book.book()
+    assert months[2] >= at(2025, 7)
+    assert months[4] >= months[3] == at(2025, 3)
+    twenty = of(found.people, 20)
+    assert told(twenty, "arrival_month", "death_month", "claim_plan") == [
+        (at(2025, 6), months[2], "never")
+    ]
+    assert told(twenty, "first_year", "departure_month") == [(2025, None)]
+    assert not len(of(found.homes, 20)) + len(of(found.pay, 20))
+    assert gives_back(found, [village(), roster]) == 16
+    flows = book.flow_events(2025)
+    kinds = PopulationEventKind
+    assert [(f.kind, f.person_id, f.weight, f.entry_kind) for f in flows] == [
+        (kinds.BIRTH, 9, 500.0, "maternal_birth"),
+        (kinds.SCHEDULED_ENTRY, 20, 500.0, "immigrant_cohort"),
+        (kinds.DEATH, 20, 500.0, None),
+        (kinds.EMIGRATION, 9, 500.0, None),
+    ]
+    assert book.flow_events(2024) == ()
+    refused("YEAR_NOT_CLOSED", book.flow_events, 2026)
+
+
+def test_the_book_of_an_earlier_year_knows_nothing_later():
+    rosters, _, book = three_years()
+    early = book.book(through=2025)
+    assert early.known_through == at(2025, 12)
+    assert gives_back(early, rosters[:2]) == 16
+    assert periods(early, 7) == [FIRST]
+    assert not len(of(early.marriages, 4))
+    assert len(book.book(2024).events) == 0
+    for year in (2023, 2028):
+        refused("YEAR_NOT_CLOSED", book.book, year)
+    refused("YEAR_NOT_CLOSED", gives_back, early, rosters)
+
+
+def test_a_plan_that_comes_later_is_the_last_ones():
+    town, book = Town(village()), begun()
+    first, _ = town.close(book)
+    plan = {"claim_plan": "drawn", "claim_age_months": 800}
+    town.people[5] |= plan | {"claim_at_fra": True}
+    second, _ = town.close(book)
+    names = ("claim_plan", "claim_age_months", "claim_at_fra")
+    assert told(of(book.book().people, 5), *names) == [("drawn", 800, True)]
+    assert told(of(book.book(2025).people, 5), *names) == [(None,) * 3]
+    assert gives_back(book.book(), [first, second]) == 16
+    wrong = changed(second, 5, claim_age_months=801)
+    assert "plan" in refused(
+        "BOOK_DISAGREES", gives_back, book.book(), [wrong]
+    )
+
+
+# The projection from 2024
+
+
+def before_and_after():
+    """The village as tables of the projection, with a widow of 2025."""
+    names = {"widowhood_year": "partner_died_year"}
+    before = village().rename(columns=names)
+    after = village(2025).rename(columns=names)
+    after = after[after["person_id"] != 2]
+    widow = {"marital_status": "widowed", "spouse_person_id": pd.NA}
+    return before, changed(after, 1, **widow, partner_died_year=2025)
+
+
+def test_the_events_of_the_projection_from_2024():
+    before, after = before_and_after()
+    alone = {"marital_status": "widowed", "no_link_reason": None}
+    after = changed(after, 3, **alone, partner_died_year=2025)
+    after = changed(after, 7, di_entitled=False, di_recovery_year=2025)
+    found = events_from_2024(before, after)
+    assert told(found, *TABLES["events"]) == [
+        (2025, None, "death", 2, None, "drawn"),
+        (2025, None, "partner_death", 3, None, "drawn"),
+        (2025, None, "recovery", 7, None, "drawn"),
+    ]
+    pd.testing.assert_series_equal(found.dtypes, empty_rows("events").dtypes)
+    nobody = events_from_2024(before, after.iloc[:0])
+    assert nobody["kind"].tolist() == ["death"] * 8
+
+
+def test_a_conversion_is_no_event():
+    before, after = before_and_after()
+    cells = {"di_entitled": False, "di_converted": True}
+    after = changed(after, 7, **cells, di_conversion_year=2025)
+    assert events_from_2024(before, after)["kind"].tolist() == ["death"]
+
+
+@pytest.mark.parametrize(
+    ("code", "person", "cells"),
+    [
+        ("UNEXPECTED_CHANGE", 5, {"marital_status": "married"}),
+        ("UNEXPECTED_CHANGE", 3, {"spouse_person_id": 5}),
+        ("UNEXPECTED_CHANGE", 3, {"marital_status": "divorced"}),
+        ("UNEXPECTED_CHANGE", 3, {"marital_status": "widowed"}),
+        ("UNEXPECTED_CHANGE", 5, {"di_entitled": True}),
+        ("UNEXPECTED_CHANGE", 5, {"di_award_year": 2025}),
+        ("UNEXPECTED_CHANGE", 1, {"person_id": 99}),
+        ("YEAR_ORDER", 5, {"year": 2026}),
+    ],
+)
+def test_other_changes_of_the_projection(code, person, cells):
+    before, after = before_and_after()
+    refused(code, events_from_2024, before, changed(after, person, **cells))
+
+
+def test_a_mark_without_a_death():
+    before, after = before_and_after()
+    his = before[before["person_id"] == 2].assign(year=2025)
+    after = pd.concat([after, his])
+    refused("MARK_WITHOUT_A_DEATH", events_from_2024, before, after)
+    # The two part, though both are there.
+    after = changed(after, 1, partner_died_year=pd.NA)
+    refused("UNEXPECTED_CHANGE", events_from_2024, before, after)
+
+
+def test_what_the_projections_tables_need():
+    before, after = before_and_after()
+    for wrong in (
+        after.drop(columns="partner_died_year"),
+        after.astype({"person_id": "Int64"}),
+    ):
+        refused("WRONG_COLUMNS", events_from_2024, before, wrong)
+    twice = pd.concat([after, after])
+    refused("REPEATED_PERSON", events_from_2024, before, twice)
+    refused("YEAR_ORDER", events_from_2024, after, before)
+    refused("YEAR_ORDER", events_from_2024, before.iloc[:0], after)
+
+
+# Refusals
+
+
+@pytest.mark.parametrize(
+    ("code", "events"),
+    [
+        ("YEAR_ORDER", [("death", 2026, 2)]),
+        ("YEAR_ORDER", [("death", 2024, 2)]),
+        ("BAD_WORD", [("conversion", 2025, 7)]),
+        ("NOT_A_WHOLE_NUMBER", [("death", 2025, 5.5)]),
+        ("UNKNOWN_PERSON", [("death", 2025, 77)]),
+        ("UNKNOWN_PERSON", [("wedding", 2025, 4, 77)]),
+        ("UNKNOWN_PERSON", [("birth", 2025, 9, 77)]),
+        ("OTHER_PERSON_WRONG", [("wedding", 2025, 4)]),
+        ("OTHER_PERSON_WRONG", [("divorce", 2025, 1)]),
+        ("OTHER_PERSON_WRONG", [("birth", 2025, 9)]),
+        ("OTHER_PERSON_WRONG", [("death", 2025, 2, 1)]),
+        ("OTHER_PERSON_WRONG", [("wedding", 2025, 4, 4)]),
+        ("EVENT_TWICE", [("death", 2025, 2), ("death", 2025, 2)]),
+        ("EVENT_TWICE", [("birth", 2025, 9, 5), ("birth", 2025, 9, 5)]),
+        ("EVENT_TWICE", [("birth", 2025, 9, 5), ("arrival", 2025, 9)]),
+        ("EVENT_TWICE", [("arrival", 2025, 8)]),
+        ("EVENT_TWICE", [("recovery", 2025, 7), ("recovery", 2025, 7)]),
+        ("EVENT_TWICE", [("award", 2025, 5), ("award", 2025, 5)]),
+        ("EVENT_TWICE", [("departure", 2025, 5), ("departure", 2025, 5)]),
+        ("EVENT_TWICE", [("partner_death", 2025, 3)] * 2),
+        ("WRONG_ORDER", [("death", 2025, 2), ("departure", 2025, 2)]),
+        ("WRONG_ORDER", [("death", 2025, 5), ("birth", 2025, 9, 5)]),
+        ("WRONG_ORDER", [("departure", 2025, 8), ("wedding", 2025, 4, 8)]),
+        ("AWARD_DURING_A_PERIOD", [("award", 2025, 7)]),
+        ("RECOVERY_WITHOUT_A_PERIOD", [("recovery", 2025, 5)]),
+        ("MARRIAGES_DISAGREE", [("divorce", 2025, 1, 8)]),
+        ("MARRIAGES_DISAGREE", [("wedding", 2025, 8, 1)]),
+        ("MARRIAGES_DISAGREE", [("partner_death", 2025, 1)]),
+        # Her husband's own death has ended this marriage already.
+        (
+            "MARRIAGES_DISAGREE",
+            [("death", 2025, 2), ("partner_death", 2025, 1)],
+        ),
+    ],
+)
+def test_an_event_that_cannot_be(code, events):
+    book = begun()
+    for event in events[:-1]:
+        book.add(*event)
+    message = refused(code, book.add, *events[-1])
+    assert "77" not in message
+
+
+def test_given_months_outside_the_open_ones():
+    book = begun()
+    for month in (at(2024, 12), at(2026, 1), 2025):
+        refused("WRONG_ORDER", book.add, "death", 2025, 4, month=month)
+    may = at(2025, 5)
+    assert book.add("birth", 2025, 9, 5, month=may) == may
+    # A birth comes before any other event of the child and its mother's end.
+    for person in (9, 5):
+        refused("WRONG_ORDER", book.add, "death", 2025, person, month=may - 1)
+        assert book.add("death", 2025, person, month=may) == may
+    book.add("arrival", 2025, 20, month=may)
+    refused("WRONG_ORDER", book.add, "award", 2025, 20, month=may - 1)
+    refused("WRONG_ORDER", book.add, "wedding", 2025, 4, 20, month=may - 1)
+    book.add("recovery", 2025, 7, month=at(2025, 10))
+    refused("WRONG_ORDER", book.add, "award", 2025, 7)
+
+
+@pytest.mark.parametrize(
+    ("event", "month"),
+    [
+        (("death", 2025, 1), 7),
+        (("birth", 2025, 9, 5), 3),
+        (("divorce", 2025, 1, 2), 11),
+        (("divorce", 2025, 2, 1), 11),
+    ],
+)
+def test_the_event_book_draws_the_months_of_the_table(event, month):
+    kind, year, person, *other = event
+    other = other[0] if other else None
+    found = begun().add(*event)
+    assert found == at(year, month)
+    table = rows("events", (year, None, kind, person, other, "drawn"))
+    assert begun().add_rows(table)["month"].tolist() == [found]
+
+
+def test_the_source_of_a_month():
+    book = begun()
+    book.add("birth", 2025, 9, 5)
+    book.add("award", 2025, 4, month=at(2025, 2))
+    book.add("award", 2025, 5, month=at(2025, 11), source="file")
+    refused("BAD_WORD", book.add, "death", 2025, 2, source="guessed")
+    after = Town(village())
+    after.happen("birth", 9, 5, birth_month=3)
+    after.happen("award", 4)
+    after.happen("award", 5)
+    after.year += 1
+    book.close_year(after.frame(after.people.values()))
+    assert told(book.book().events, "person_id", "source") == [
+        (4, "given"),
+        (9, "drawn"),
+        (5, "file"),
+    ]
+    assert told(book.book().disability_periods, "person_id", "source") == [
+        *((4, "given"), (5, "file"), (7, "file"))
+    ]
+
+
+def test_a_table_that_is_refused_changes_nothing():
+    book = begun()
+    good = rows("events", (2025, None, "death", 2, None, "drawn"))
+    bad = rows("events", (2025, None, "recovery", 5, None, "drawn"))
+    refused("RECOVERY_WITHOUT_A_PERIOD", book.add_rows, pd.concat([good, bad]))
+    refused("YEAR_ORDER", book.add_rows, good.assign(year=2026))
+    refused("WRONG_COLUMNS", book.add_rows, good.astype({"person_id": float}))
+    wrong = village(2025)
+    refused("PERSON_LOST", book.close_year, wrong[wrong["person_id"] != 6])
+    book.close_year(wrong)
+    assert gives_back(book.book(), [wrong]) == 8
+
+
+def test_two_weddings_of_one_person_in_one_year():
+    def year(*months):
+        town, book = Town(village()), begun()
+        for spouse, month in zip((7, 8), months, strict=True):
+            town.happen("wedding", 4, spouse, month)
+            town.happen("death", spouse)
+        return partial(town.close, book, random.Random(5)), book
+
+    close, _ = year(None, None)
+    refused("WRONG_ORDER", close)
+    close, book = year(at(2025, 11), at(2025, 2))
+    # Number 8 dies in July, before she marries number 7.
+    _, months = close()
+    assert months == [at(2025, month) for month in (11, 12, 2, 7)]
+    assert ends(book.book(), 4) == [
+        (at(2025, 7), "death"),
+        (at(2025, 12), "death"),
+    ]
+    # With another seed he's still alive in November.
+    book = begun(seed=11)
+    close, _ = year(at(2025, 11), at(2025, 5))
+    refused("WRONG_ORDER", partial(close.func, book, random.Random(5)))
+
+
+START = {"marriages": couple_rows(1, 2, WEDDING), "awards": [(7, MARCH_2019)]}
+
+
+@pytest.mark.parametrize(
+    ("code", "named"),
+    [
+        ("AWARD_MISSING", {"awards": []}),
+        ("EVENT_DISAGREES", {"awards": [(7, at(2018, 3))]}),
+        ("EVENT_DISAGREES", {"awards": [*START["awards"], (5, 24_000)]}),
+        ("WRONG_ORDER", {"awards": [(7, at(2025, 1))]}),
+        ("WRONG_ORDER", {"awards": [(7, at(1961, 1))]}),
+        ("REPEATED_KEY", {"awards": START["awards"] * 2}),
+        ("UNKNOWN_PERSON", {"awards": [(77, MARCH_2019)]}),
+        ("UNKNOWN_PERSON", {"pay": [(77, 2020, 1.0, "filled", None)]}),
+        ("YEAR_ORDER", {"pay": [(5, 2025, 1.0, "filled", None)]}),
+        ("EARNINGS_NEGATIVE", {"pay": [(5, 2020, -1.0, "filled", None)]}),
+        ("EARNINGS_MISSING", {"pay": [(5, 2020, 1e999, "filled", None)]}),
+        ("UNKNOWN_PERSON", {"marriages": couple_rows(3, 77, WEDDING)}),
+        ("MARRIAGES_DISAGREE", {"marriages": []}),
+        ("MARRIAGES_DISAGREE", {"marriages": START["marriages"][:1]}),
+        (
+            "MARRIAGES_DISAGREE",
+            {"marriages": START["marriages"] + couple_rows(4, 8, WEDDING)},
+        ),
+        (
+            "MARRIAGES_DISAGREE",
+            {"marriages": [(1, 2, 1, None, "", True), (2, 1, 2, None, "", 1)]},
+        ),
+        (
+            "MARRIAGES_DISAGREE",
+            {"marriages": couple_rows(1, 2, WEDDING, WEDDING + 9, "death")},
+        ),
+        (
+            "MARRIAGES_DISAGREE",
+            {
+                "marriages": START["marriages"]
+                + couple_rows(5, 8, at(2010, 1), at(2012, 1), "divorce")
+            },
+        ),
+        (
+            "WRONG_ORDER",
+            {
+                "marriages": START["marriages"]
+                + couple_rows(1, 8, at(1974, 1), at(1976, 1), "divorce")
+            },
+        ),
+        ("WRONG_ORDER", {"marriages": couple_rows(1, 2, at(2025, 1))}),
+        ("WRONG_ORDER", {"marriages": couple_rows(1, 2, at(1949, 1))}),
+        ("GROUP_MISSING", {"groups": STAGE_1[:3]}),
+        ("NOT_A_WHOLE_NUMBER", {"seed": 1.5}),
+        ("NOT_A_WHOLE_NUMBER", {"draw": -1}),
+        ("YEAR_ORDER", {"roster": village().iloc[:0]}),
+        ("WRONG_COLUMNS", {"roster": village().astype({"person_id": float})}),
+        (
+            "EVENT_DISAGREES",
+            {"roster": changed(village(), 8, di_recovery_year=2015)},
+        ),
+    ],
+)
+def test_a_start_that_cannot_be(code, named):
+    marriages = named.get("marriages")
+    if marriages and marriages[0][2] == 1:
+        # Two sides that disagree; both begin after the births.
+        marriages = [(a, b, WEDDING + s, *r) for a, b, s, *r in marriages]
+        named = named | {"marriages": marriages}
+    message = refused(code, begun, **named)
+    assert "77" not in message
+
+
+def test_ids_that_are_no_whole_numbers():
+    wrong = rows("awards", (7, MARCH_2019)).astype({"person_id": "float64"})
+    wrong["person_id"] += 0.5
+    refused(
+        "WRONG_COLUMNS",
+        EventBook().start,
+        village(),
+        groups=STAGE_1,
+        marriages=rows("marriages", *START["marriages"]),
+        awards=wrong,
+        past_pay=empty_rows("past_pay"),
+        seed=10,
+    )
+
+
+def test_a_book_starts_once_and_first():
+    book = EventBook()
+    refused("YEAR_ORDER", book.add, "death", 2025, 2)
+    refused("YEAR_ORDER", book.add_rows, empty_rows("events"))
+    refused("YEAR_ORDER", book.close_year, village(2025))
+    refused("YEAR_ORDER", book.book)
+    book = begun()
+    refused(
+        "YEAR_ORDER",
+        book.start,
+        village(),
+        groups=STAGE_1,
+        marriages=empty_rows("marriages"),
+        awards=empty_rows("awards"),
+        past_pay=empty_rows("past_pay"),
+        seed=10,
+    )
+
+
+@pytest.mark.parametrize(
+    ("code", "events", "person", "cells"),
+    [
+        ("YEAR_ORDER", [], None, {"year": 2026}),
+        ("WRONG_YEAR", [], 5, {"year": 2026}),
+        ("BAD_WEIGHT", [], 5, {"weight": 0.0}),
+        ("FIXED_FACT_CHANGED", [], 5, {"weight": 501.0}),
+        ("EVENT_DISAGREES", [], 5, {"di_award_year": 2025}),
+        ("EVENT_DISAGREES", [], 7, {"di_award_year": 2020}),
+        ("EVENT_DISAGREES", [], 7, {"di_entitled": False}),
+        ("EVENT_DISAGREES", [], 5, {"di_entitled": True}),
+        ("EVENT_DISAGREES", [], 7, {"di_recovery_year": 2025}),
+        ("EVENT_DISAGREES", [("award", 5)], 5, {"di_award_year": 2024}),
+        ("EVENT_DISAGREES", [("award", 5)], 5, {"di_award_year": pd.NA}),
+        (
+            "EVENT_DISAGREES",
+            [("recovery", 7)],
+            *(7, {"di_recovery_year": pd.NA}),
+        ),
+        ("EVENT_DISAGREES", [("birth", 9, 5)], 9, {"birth_month": 4}),
+        ("EVENT_DISAGREES", [("birth", 9, 5)], 9, {"parent_person_id": 1}),
+        (
+            "EVENT_DISAGREES",
+            [("birth", 9, 5)],
+            *(9, {"entry_kind": "immigrant_cohort"}),
+        ),
+        (
+            "EVENT_DISAGREES",
+            [("arrival", 9, None, at(2025, 3))],
+            *(9, {"birth_year": 2025, "age": 0}),
+        ),
+    ],
+)
+def test_a_roster_that_does_not_fit(code, events, person, cells):
+    town, book = Town(village()), begun()
+    for event in events:
+        town.happen(*event)
+    table = rows("events", *((*event[:5], "given") for event in town.events))
+    book.add_rows(table)
+    town.year += 1
+    if events and events[0][0] == "birth":
+        town.people[9]["birth_month"] = 3
+    good = town.frame(town.people.values())
+    if person is None:
+        wrong = good.assign(
+            **{
+                name: pd.Series([cell] * len(good), dtype=good[name].dtype)
+                for name, cell in cells.items()
+            }
+        )
+        wrong["age"] = wrong["year"] - wrong["birth_year"]
+    else:
+        wrong = changed(good, person, **cells)
+        if person == 9:
+            wrong["age"] = wrong["year"] - wrong["birth_year"]
+        wrong["claimed"] &= ~wrong["di_entitled"]
+        plans = wrong["claim_plan"].notna() & ~wrong["di_entitled"]
+        wrong["claimed"] = plans & (wrong["claim_year"] <= 2025).fillna(False)
+        wrong["claimed"] = wrong["claimed"].astype(bool)
+    refused(code, book.close_year, wrong)
+    # The right roster still goes in.
+    if "arrival" not in {event[0] for event in events}:
+        book.close_year(good)
+
+
+def test_an_event_that_the_roster_knows_nothing_of():
+    for event, code in (
+        (("wedding", 2025, 4, 8), "MARRIAGES_DISAGREE"),
+        (("divorce", 2025, 1, 2), "MARRIAGES_DISAGREE"),
+        (("award", 2025, 5), "EVENT_DISAGREES"),
+        (("recovery", 2025, 7), "EVENT_DISAGREES"),
+    ):
+        book = begun()
+        book.add(*event)
+        refused(code, book.close_year, village(2025))
+
+
+def test_a_first_link_without_a_wedding():
+    # check_step lets two who were married already get a link; the book has
+    # no month for that marriage.
+    alone = {"marital_status": "married", "no_link_reason": "link_missing"}
+    before = changed(changed(village(), 4, **alone), 8, **alone)
+    town = Town(before)
+    for one, two in ((4, 8), (8, 4)):
+        town.part(one, no_link_reason=None, spouse_person_id=two)
+    town.year += 1
+    linked = town.frame(town.people.values())
+    refused("MARRIAGES_DISAGREE", begun(before).close_year, linked)
+    book = begun(before)
+    book.add("wedding", 2025, 8, 4)
+    book.close_year(linked)
+    assert gives_back(book.book(), [before, linked]) == 16
+
+
+def test_newcomers_who_left_need_cells():
+    def year():
+        town, book = Town(village()), begun()
+        town.happen("arrival", 20)
+        town.happen("departure", 20)
+        book.add("arrival", 2025, 20)
+        book.add("departure", 2025, 20)
+        town.year += 1
+        return town, book, town.frame(town.people.values())
+
+    town, book, roster = year()
+    message = refused("FACTS_MISSING", book.close_year, roster)
+    assert "1 came and left" in message
+    cells = town.frame(town.newcomers)
+    both = pd.concat([cells, roster[roster["person_id"] == 5]])
+    refused("UNKNOWN_PERSON", book.close_year, roster, both)
+    refused("BAD_WEIGHT", book.close_year, roster, cells.assign(weight=0.0))
+    extra = cells.assign(monthly_retirement=0.0)
+    refused("WRONG_COLUMNS", book.close_year, roster, extra)
+    # Their disability and birth date have to fit the events, too.
+    for wrong in (
+        {"di_entitled": True},
+        {"entry_kind": "maternal_birth"},
+        {"birth_year": 2025, "birth_month": 12, "age": 0},
+    ):
+        wrong = cells.assign(**wrong)
+        refused("EVENT_DISAGREES", book.close_year, roster, wrong)
+    book.close_year(roster, cells)
+    assert gives_back(book.book(), [roster]) == 8
+
+
+@pytest.mark.parametrize(
+    ("name", "person", "cells"),
+    [
+        *(
+            (name, 5, {name: cell})
+            for name, cell in (
+                *(("birth_year", 1991), ("birth_month", 7)),
+                *(("birth_day", 3), ("birth_date_drawn", True)),
+                *(("sex", "male"), ("weight", 500.1)),
+                *(("entry_kind", "maternal_birth"), ("household_id", 4)),
+                *(("parent_person_id", 1), ("second_parent_person_id", 1)),
+                *(("marital_status", "divorced"), ("earnings", 1.0)),
+            )
+        ),
+        ("spouse_person_id", 4, {"spouse_person_id": 7}),
+        ("widowhood_year", 1, {"widowhood_year": 2024}),
+        ("widowhood_year", 1, {"widowhood_year": pd.NA}),
+        ("widowhood_year", 4, {"widowhood_year": 2020}),
+        ("disability", 5, {"di_entitled": True}),
+        ("disability", 7, {"di_entitled": True}),
+        ("plan", 4, {"claim_plan": "never"}),
+        ("plan", 1, {"claim_age_months": 793}),
+        ("plan", 1, {"claim_at_fra": True}),
+        ("who lives here", 5, {"person_id": 55}),
+    ],
+)
+def test_one_cell_that_the_book_does_not_give_back(name, person, cells):
+    rosters, book, _ = three_years()
+    wrong = changed(rosters[-1], person, **cells)
+    message = refused("BOOK_DISAGREES", gives_back, book, [wrong])
+    assert f"2027: {name} in 1 row(s)" in message or name == "who lives here"
+    assert name in message
+
+
+def test_rosters_that_gives_back_cannot_read():
+    rosters, book, _ = three_years()
+    last = rosters[-1]
+    refused("YEAR_ORDER", gives_back, book, [last, last])
+    refused("YEAR_ORDER", gives_back, book, {2026: last})
+    refused("YEAR_ORDER", gives_back, book, [last.iloc[:0]])
+    refused("REPEATED_PERSON", gives_back, book, [pd.concat([last, last])])
+    refused("WRONG_COLUMNS", gives_back, book, [last.drop(columns="sex")])
+    refused("BOOK_DISAGREES", gives_back, book, {2027: last.iloc[:0]})
+    refused("BOOK_DISAGREES", gives_back, book, [last.iloc[1:]])
+
+
+def test_a_book_with_an_event_without_a_month():
+    rosters, book, _ = three_years()
+    tables = {name: getattr(book, name) for name in BOOKS}
+    more = (2025, None, "partner_death", 3, None, "drawn")
+    tables["events"] = pd.concat([book.events, rows("events", more)])
+    wrong = Book(**tables, known_through=book.known_through)
+    message = refused("BOOK_DISAGREES", gives_back, wrong, rosters)
+    assert "1 event(s) without a month" in message
+
+
+def test_the_book_and_its_digest():
+    _, book, _ = three_years()
+    tables = {name: getattr(book, name) for name in BOOKS}
+    made = partial(Book, known_through=book.known_through)
+    assert made(**tables).digest() == book.digest()
+    for name in BOOKS:
+        table = tables[name]
+        mixed = table.sample(frac=1, random_state=1)[table.columns[::-1]]
+        again = made(**(tables | {name: mixed}))
+        assert again.digest() == book.digest()
+        one_less = made(**(tables | {name: table.iloc[1:]}))
+        assert one_less.digest() != book.digest()
+        extra = {name: table.assign(monthly_retirement=0.0)}
+        refused("WRONG_COLUMNS", made, **(tables | extra))
+    for year in range(2025, 2028):
+        other = Book(**tables, known_through=at(year, 12))
+        assert (other.digest() == book.digest()) == (year == 2027)
+    for wrong, code in ((at(2027, 11), "NOT_A_MONTH"), (1.5, None)):
+        code = code or "NOT_A_WHOLE_NUMBER"
+        refused(code, Book, **tables, known_through=wrong)
+    # A change of the caller's table doesn't reach the book.
+    people = tables["people"].copy()
+    copied = made(**(tables | {"people": people}))
+    people.loc[0, "weight"] = 1.0
+    assert copied.digest() == book.digest()
+
+
+# Drawn histories
+
+
+def drawn_start(draw, before):
+    """Up to eight people, their marriages, awards and pay."""
+    ids = [before + i for i in draw.sample(range(90), draw.randint(2, 8))]
+    people, marriages, awards, pay = {}, [], [], []
+    for person in ids:
+        born = draw.randint(1945, 2010)
+        people[person] = {
+            **dict.fromkeys(COLUMNS),
+            **{"person_id": person, "birth_year": born},
+            **{"birth_month": draw.randint(1, 12)},
+            **{"birth_day": draw.randint(2, 28), "birth_date_drawn": True},
+            **{"sex": draw.choice(["female", "male"]), "year": 2024},
+            **{"weight": draw.uniform(1, 2000), "household_id": person},
+            **{"entry_kind": "incumbent", "marital_status": "never_married"},
+            **{"di_entitled": False, "di_converted": False},
+            **{"di_event": "none", "earnings": float(draw.randint(0, 9))},
+        }
+        if draw.random() < 0.2:
+            awards.append((person, at(2023, draw.randint(1, 12))))
+            people[person] |= {"di_entitled": True}
+            if draw.random() < 0.5:
+                people[person] |= {"di_award_year": 2023}
+        pay.append((person, 2024, people[person]["earnings"], "filled", None))
+    free = ids[:]
+    while len(free) > 1:
+        one, two = free.pop(), free.pop()
+        fate, start = draw.random(), at(2011, draw.randint(1, 12))
+        if fate < 0.5:
+            marriages += couple_rows(one, two, start)
+            for a, b in ((one, two), (two, one)):
+                people[a] |= {"marital_status": "married"}
+                people[a] |= {"spouse_person_id": b}
+        elif fate < 0.7:
+            marriages += couple_rows(one, two, start, start + 30, "divorce")
+            for a in (one, two):
+                people[a] |= {"marital_status": "divorced"}
+        elif fate < 0.9:
+            people[one] |= {"marital_status": "married"}
+            people[one] |= {"no_link_reason": "separated"}
+            people[two] |= {"marital_status": "widowed"}
+            people[two] |= {"widowhood_year": draw.choice([None, 2003])}
+    return people, marriages, awards, pay
+
+
+def drawn_year(draw, town, unused):
+    """Some events of a year, one after another as they could happen."""
+    people, happen = town.people, town.happen
+
+    def some(chance, wanted=lambda p: True):
+        found = [i for i, p in people.items() if wanted(p)]
+        return [person for person in found if draw.random() < chance]
+
+    for person in list(people):
+        cells = people[person] | {"earnings": float(draw.randint(0, 9))}
+        cells["di_converted"] = False
+        if cells["di_entitled"] and draw.random() < 0.05:
+            cells |= {"di_entitled": False, "di_converted": True}
+            cells |= {"di_conversion_year": town.year + 1}
+        if cells["claim_plan"] is None and draw.random() < 0.1:
+            cells |= {"claim_plan": "drawn", "claim_at_fra": False}
+            cells |= {"claim_age_months": draw.randint(744, 840)}
+        people[person] = cells
+    if len(people) < 11 and draw.random() < 0.3:
+        spouse = unused.pop()
+        happen("arrival", spouse, birth_year=draw.randint(1950, 2020))
+    for mother in some(0.1, lambda p: p["sex"] == "female"):
+        for _ in range(draw.choice([1, 1, 2])):
+            if len(people) < 12:
+                happen("birth", unused.pop(), mother)
+
+    def couples():
+        linked = {i: p["spouse_person_id"] for i, p in people.items()}
+        return [(a, b) for a, b in linked.items() if b is not None and a < b]
+
+    for one, two in couples():
+        if draw.random() < 0.1:
+            happen("divorce", *draw.sample([one, two], 2))
+    for person in some(0.2, lambda p: p["no_link_reason"] is not None):
+        happen("partner_death", person)
+    recovered = some(0.2, lambda p: p["di_entitled"])
+    for person in recovered:
+        happen("recovery", person)
+    for person in some(
+        0.15, lambda p: not p["di_entitled"] and not p["di_conversion_year"]
+    ):
+        if person not in recovered:
+            happen("award", person)
+    for person in some(0.06):
+        happen("death", person)
+    free = some(0.4, lambda p: p["marital_status"] != "married")
+    draw.shuffle(free)
+    for one, two in zip(free[::2], free[1::2], strict=False):
+        happen("wedding", one, two)
+        if draw.random() < 0.2:
+            happen("divorce", two, one)
+    for person in some(0.06):
+        happen(draw.choice(["death", "departure"]), person)
+
+
+def as_tables(parts, draw=None):
+    names, out = ("marriages", "awards", "past_pay"), {}
+    for name, part in zip(names, parts, strict=True):
+        out[name] = rows(name, *part)
+        if draw is not None and len(part):
+            seed = draw.randrange(99)
+            out[name] = out[name].sample(frac=1, random_state=seed)
+    return out
+
+
+def drawn_histories(seeds, *, mix=None, draw=0, last=2030, given=None):
+    """One book of some histories, its rosters, and each year's months.
+
+    The histories share nobody: a person's id has the seed in front.
+    """
+    chances = [random.Random(seed) for seed in seeds]
+    towns, parts = [], [[], [], []]
+    for seed, chance in zip(seeds, chances, strict=True):
+        town = Town(pd.DataFrame({"person_id": [0], "year": [2024]}))
+        town.people, *more = drawn_start(chance, 1000 * seed)
+        towns.append(town)
+        for part, table in zip(parts, more, strict=True):
+            part += table
+    first = towns[0].frame([p for t in towns for p in t.people.values()])
+    book = EventBook()
+    book.start(
+        first,
+        **{"groups": STAGE_1, "seed": seeds[0], "draw": draw},
+        **as_tables(parts, mix),
+    )
+    unused = [list(range(1000 * s + 999, 1000 * s + 100, -1)) for s in seeds]
+    rosters, months = [first], []
+    for year in range(2025, last + 1):
+        for one in zip(chances, towns, unused, strict=True):
+            drawn_year(*one)
+        if given is not None:
+            left = iter(given[year - 2025])
+            for town in towns:
+                town.events = [
+                    (year, next(left), *event[2:5], "given")
+                    for event in town.events
+                ]
+        roster, found = close(towns, book, mix)
+        rosters.append(roster)
+        months.append(found)
+    return book, rosters, months
+
+
+# Twenty books of ten histories, each with up to 12 people.
+@pytest.mark.parametrize("part", range(4))
+def test_drawn_histories(part):
+    kinds = set()
+    for first in range(1 + 50 * part, 51 + 50 * part, 10):
+        seeds = range(first, first + 10)
+        book, rosters, months = drawn_histories(seeds)
+        found = book.book()
+        kinds |= set(found.events["kind"])
+        assert gives_back(found, rosters) == sum(map(len, rosters))
+
+        mix = random.Random(first)
+        again, _, _ = drawn_histories(seeds, mix=mix)
+        assert again.book().digest() == found.digest()
+
+        # Its own months, given in any order, are all open.
+        given, _, _ = drawn_histories(seeds, mix=mix, given=months)
+        for name in ("people", "marriages"):
+            pd.testing.assert_frame_equal(
+                getattr(given.book(), name), getattr(found, name)
+            )
+
+        stop = 2025 + first // 10 % 5
+        early, _, _ = drawn_histories(seeds, last=stop)
+        assert early.book().digest() == book.book(stop).digest()
+
+        other = drawn_histories(seeds, draw=1)[0].book()
+        assert other.digest() != found.digest()
+        for name in BOOKS:
+            one, two = getattr(found, name), getattr(other, name)
+            fixed = [c for c in one if not c.endswith("month")]
+            left, right = (
+                sorted(map(repr, told(table, *fixed))) for table in (one, two)
+            )
+            assert left == right, name
+
+        for name in ("marriages", "disability_periods"):
+            for _, table in getattr(found, name).groupby("person_id"):
+                order = told(table, "start_month", "end_month")
+                order.sort(key=lambda row: (row[0], row[1] or 10**6))
+                for (_, end), (begin, _) in pairwise(order):
+                    assert end is not None
+                    assert begin >= end + (name != "marriages")
+    assert len(kinds) == 9
+
+
+# The two programs beside this one, if they are there
+
+
+def test_the_months_are_those_of_the_made_up_run():
+    scripts = Path(__file__).parents[2] / "scripts"
+    if not (scripts / "joined_run_invented" / "opening.py").exists():
+        pytest.skip("the made-up run isn't on this branch")
+    sys.path.insert(0, str(scripts))
+    try:
+        from joined_run_invented.opening import event_month
+        from joined_run_invented.opening import word as their_word
+    finally:
+        sys.path.remove(str(scripts))
+    draw = random.Random(1)
+    theirs = {"wedding": "marriage", "birth": "newborn"}
+    kinds = {"wedding": 2, "divorce": 2, "birth": 1, "death": 1, "award": 1}
+    for _ in range(1000):
+        kind, seed = draw.choice(list(kinds)), draw.randrange(10_000)
+        year = draw.randint(1950, 2100)
+        people = [draw.randrange(10**6) for _ in range(kinds[kind])]
+        name = theirs.get(kind, kind)
+        assert drawn_month(seed, kind, year, *people) == event_month(
+            seed, name, year, *people
+        )
+        assert word(seed, name, *people) == their_word(seed, name, *people)
+
+
+def test_the_projection_from_2024_to_2027(monkeypatch):
+    """The worked example of the projection, with births on 2 July."""
+    families = pytest.importorskip("populace_dynamics.from_2024.families")
+    from populace_dynamics.from_2024 import in_payment, runner, widowing
+
+    folder = Path(__file__).parents[1] / "from_2024"
+    monkeypatch.syspath_prepend(str(folder))
+    figures = pytest.importorskip("from_2024_figures")
+    first, number = families.worked_example(), families.NUMBERS
+
+    def husband(year, age, sex):
+        return float((year, age, sex) == (2026, 79, "male"))
+
+    done = runner.run(
+        first,
+        tables=figures.InventedTables({2024: 2, 2025: 3, 2026: 5}, husband),
+        death_step=partial(figures.listed_deaths, deaths=families.DEATHS),
+        mark_deaths=widowing.mark_deaths,
+        marriage_step=widowing.marriage_step,
+        pay=in_payment.pay,
+        new_widow=widowing.new_widow,
+        params=figures.todays_law(),
+        di_rates=figures.recovery_rates(women=[62], men=[50]),
+        seed=0,
+    )
+    facts = first[["person_id"]].assign(
+        birth_month=7, birth_day=2, birth_date_drawn=True, earnings=0.0
+    )
+    facts = typed(
+        facts.reindex(columns=list(TABLES["facts"])), TABLES["facts"]
+    )
+    rosters = {
+        year: roster_from_2024(table, facts)
+        for year, table in done.tables.items()
+    }
+    linked = told(rosters[2024], "person_id", "spouse_person_id")
+    book = begun(
+        rosters[2024],
+        marriages=[
+            (one, two, at(2000, 1), None, "", True)
+            for one, two in linked
+            if two is not None
+        ],
+        awards=[
+            (number[name], at(2020, 9)) for name in ("Carl", "Dora", "Frank")
+        ],
+        pay=[],
+    )
+    for year in (2025, 2026, 2027):
+        events = events_from_2024(done.tables[year - 1], done.tables[year])
+        book.add_rows(events)
+        book.close_year(rosters[year])
+    found = book.book()
+    assert len(found.events) == 11
+    assert gives_back(found, rosters) == 75
+    assert len(found.marriages) == 14
+    assert int(found.marriages["end_month"].notna().sum()) == 12
+    assert len(found.disability_periods) == 3
+    assert int(found.disability_periods["end_month"].notna().sum()) == 2
+    for name in ("Ada", "Bert"):
+        assert ends(found, number[name]) == [(at(2025, 7), "death")]
+    # Carl reaches full retirement age in 2026 and dies in 2027.
+    carl = number["Carl"]
+    assert rosters[2026].set_index("person_id").loc[carl, "di_converted"]
+    assert periods(found, carl) == [(at(2020, 4), at(2020, 9), None, "")]
+
+
+# What earlier reviews of other modules found
+
+
+def test_ids_below_zero_are_nobodys():
+    for call in (
+        partial(drawn_month, 10, "death", 2025, -1),
+        partial(word, 10, "pair", 3, -1),
+        partial(begun().add, "birth", 2025, -9, 5),
+        partial(begun().add, "arrival", 2025, -9),
+        partial(begun, changed(village(), 5, person_id=-5), pay=[]),
+        partial(
+            begun().add_rows,
+            rows("events", (2025, None, "arrival", -9, None, "drawn")),
+        ),
+    ):
+        assert "9" not in refused("NOT_A_PERSON", call)
+
+
+def test_a_month_is_drawn_for_a_known_kind_and_its_people():
+    for kind in ("deth", "Death", " ", "", None):
+        refused("BAD_WORD", drawn_month, 10, kind, 2025, 1)
+    for kind, *people in (
+        *(("wedding", 1), ("divorce", 1, 2, 3), ("wedding", 1, 1)),
+        *(("death",), ("birth", 5, 9), ("award", 1, 2)),
+    ):
+        refused("OTHER_PERSON_WRONG", drawn_month, 10, kind, 2025, *people)
+
+
+def test_a_refusal_goes_by_the_people_not_by_the_order_of_rows():
+    # Two faults that have nothing to do with each other.
+    events = rows(
+        "events",
+        *((2025, None, "death", 77, None, "drawn"),),
+        *((2025, None, "recovery", 5, None, "drawn"),),
+        *((2025, None, "award", 7, None, "drawn"),),
+    )
+    for seed in range(6):
+        mixed = events.sample(frac=1, random_state=seed)
+        refused("RECOVERY_WITHOUT_A_PERIOD", begun().add_rows, mixed)
+
+
+def test_a_partners_death_needs_a_partner():
+    # Never married, widowed and divorced.
+    for person in (5, 4, 8):
+        refused(
+            "MARRIAGES_DISAGREE", begun().add, "partner_death", 2025, person
+        )
+    book = begun()
+    book.add("divorce", 2025, 1, 2)
+    refused("MARRIAGES_DISAGREE", book.add, "partner_death", 2025, 1)
+    # Number 3's wife has no row and dies once.
+    town, book = Town(village()), begun()
+    town.happen("partner_death", 3)
+    town.close(book)
+    refused("MARRIAGES_DISAGREE", book.add, "partner_death", 2026, 3)
+    # Of somebody who arrives, the book doesn't know the past.
+    town.happen("arrival", 20)
+    town.happen("partner_death", 20)
+    town.close(book, random.Random(1))
+
+
+def test_nobody_marries_again_while_a_partner_without_a_row_lives():
+    for people in ((3, 4), (4, 3)):
+        refused("MARRIAGES_DISAGREE", begun().add, "wedding", 2025, *people)
+    book = begun()
+    book.add("arrival", 2025, 20)
+    refused("MARRIAGES_DISAGREE", book.add, "wedding", 2025, 20, 3)
+    town, book = Town(village()), begun()
+    town.happen("partner_death", 3)
+    town.happen("wedding", 3, 4)
+    roster, months = town.close(book, random.Random(2))
+    assert months[1] >= months[0]
+    assert gives_back(book.book(), [village(), roster]) == 16
+
+
+@pytest.mark.parametrize("ids", [(20, 21), (21, 20)])
+def test_a_partner_marries_leaves_and_dies_in_one_year(ids):
+    first, second = ids
+    for seed in range(8):
+        town, book = Town(village()), begun(seed=seed)
+        town.happen("arrival", first, month=at(2025, 1))
+        town.happen("wedding", first, 4, at(2025, 1))
+        town.happen("departure", first)
+        town.happen("partner_death", 4)
+        if seed % 2:
+            town.happen("arrival", second)
+            town.happen("wedding", 4, second)
+        roster, months = town.close(book, random.Random(seed))
+        assert months[:4] == sorted(months[:4])
+        found = ends(book.book(), 4)
+        assert found == [(months[3], "death"), (None, "")][: 1 + seed % 2]
+        assert gives_back(book.book(), [roster]) == len(roster)
+
+
+def test_no_two_marriages_of_one_person_start_in_one_month():
+    november, december = at(2025, 11), at(2025, 12)
+    town, book = Town(village()), begun()
+    town.happen("wedding", 4, 8, november)
+    town.happen("divorce", 8, 4, november)
+    for event in town.events:
+        book.add(event[2], 2025, *event[3:5], month=event[1])
+    refused("WRONG_ORDER", book.add, "wedding", 2025, 4, 8, month=november)
+    assert book.add("wedding", 2025, 4, 8) == december
+    town.happen("wedding", 4, 8)
+    town.year += 1
+    book.close_year(town.frame(town.people.values()))
+    found = book.book().marriages
+    assert of(found, 4)["start_month"].tolist() == [november, december]
+    # After a wedding and its end in December no month is left.
+    book = begun()
+    book.add("wedding", 2025, 4, 8, month=december)
+    book.add("divorce", 2025, 4, 8)
+    refused("WRONG_ORDER", book.add, "wedding", 2025, 4, 8)
+
+
+def test_a_newcomers_marital_status_fits_the_marriages():
+    def year(*events):
+        town, book = Town(village()), begun()
+        for event in (("arrival", 20), ("wedding", 20, 8), *events):
+            town.happen(*event)
+        events = [(*event[:5], "drawn") for event in town.events]
+        book.add_rows(rows("events", *events))
+        town.year += 1
+        gone = town.frame(town.newcomers) if town.newcomers else None
+        return book, town.frame(town.people.values()), gone
+
+    unlinked = {"spouse_person_id": pd.NA, "no_link_reason": None}
+    never = {"marital_status": "never_married", "widowhood_year": pd.NA}
+    # She died, or left, and so did he.
+    for last, wrong in (
+        (("death", 20), never),
+        (("death", 20), {"marital_status": "divorced"}),
+        (("departure", 20), never),
+        (("departure", 20), {"marital_status": "widowed"}),
+    ):
+        book, roster, gone = year(last)
+        cells = changed(gone, 20, **(unlinked | wrong))
+        refused("MARRIAGES_DISAGREE", book.close_year, roster, cells)
+        other = changed(gone, 20, spouse_person_id=4)
+        refused("MARRIAGES_DISAGREE", book.close_year, roster, other)
+        book.close_year(roster, gone)
+    # He died, or the two were divorced, and she's here in December.
+    for last, wrong in (
+        (("death", 8), never),
+        (("death", 8), never | {"marital_status": "divorced"}),
+        (("death", 8), {"widowhood_year": 1990}),
+        (("death", 8), {"widowhood_year": pd.NA}),
+        (("divorce", 8, 20), never),
+        (("divorce", 8, 20), {"marital_status": "widowed"}),
+    ):
+        book, roster, _ = year(last)
+        cells = changed(roster, 20, **wrong)
+        refused("MARRIAGES_DISAGREE", book.close_year, cells)
+        book.close_year(roster)
+
+
+def test_the_year_of_an_award_of_the_run_stays_known():
+    town, book = Town(village()), begun()
+    town.happen("award", 5)
+    town.close(book)
+    town.year += 1
+    good = town.frame(town.people.values())
+    lost = changed(good, 5, di_award_year=pd.NA)
+    refused("EVENT_DISAGREES", book.close_year, lost)
+    # The file can lack the year of an award from before the start.
+    book.close_year(changed(good, 7, di_award_year=pd.NA))
+
+
+def test_the_labels_of_the_rows_dont_matter():
+    def alike(table):
+        return table.set_axis([7] * len(table))
+
+    town, book = Town(village()), EventBook()
+    book.start(
+        alike(village()),
+        groups=STAGE_1,
+        marriages=alike(rows("marriages", *couple_rows(1, 2, WEDDING))),
+        awards=alike(rows("awards", (7, MARCH_2019))),
+        past_pay=alike(rows("past_pay", (5, 2024, 0.0, "reported", None))),
+        seed=10,
+    )
+    town.happen("death", 2)
+    town.happen("birth", 9, 5, birth_month=3)
+    events = alike(
+        rows("events", *((*event[:5], "drawn") for event in town.events))
+    )
+    before = events.copy()
+    assert book.add_rows(events).index.tolist() == [7, 7]
+    pd.testing.assert_frame_equal(events, before)
+    town.year += 1
+    roster = town.frame(town.people.values())
+    book.close_year(alike(roster))
+    other = begun()
+    other.add_rows(before.reset_index(drop=True))
+    other.close_year(roster)
+    assert book.book().digest() == other.book().digest()
+    assert gives_back(book.book(), [alike(roster)]) == 8
+
+
+def test_the_caller_can_change_its_tables_afterwards():
+    tables = {
+        "marriages": rows("marriages", *couple_rows(1, 2, WEDDING)),
+        "awards": rows("awards", (7, MARCH_2019)),
+        "past_pay": rows("past_pay", (5, 2024, 0.0, "reported", None)),
+    }
+    town, book = Town(village()), EventBook()
+    first = village()
+    book.start(first, groups=iter(STAGE_1), seed=10, **tables)
+    town.year += 1
+    second = town.frame(town.people.values())
+    book.close_year(second)
+    digest = book.book().digest()
+    for table in (first, second, *tables.values()):
+        for name in table.columns[table.dtypes != "object"]:
+            table[name] = table[name].iloc[::-1].to_numpy()
+    assert book.book().digest() == digest
+    town.close(book)
