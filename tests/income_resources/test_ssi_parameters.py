@@ -1114,6 +1114,10 @@ def test_adapter_omits_uncertified_essential_person_amount():
 def test_adapter_values_pass_real_prepare_on_an_invented_household(
     individual, couple
 ):
+    from populace_dynamics.income_resources.ssi.year_overrides import (
+        year_overrides,
+    )
+
     from .ssi_invented import invented_case
 
     projected = ssi1.ProjectedParameters(
@@ -1122,13 +1126,13 @@ def test_adapter_values_pass_real_prepare_on_an_invented_household(
         ssi1.annual_amount(couple),
         ssi1.annual_amount(611),
     )
-    overrides = ssi1.ssi0_overrides(projected)
+    overrides = year_overrides(projected)
     case = replace(
         invented_case(), period=projected.year, parameter_overrides=overrides
     )
     job, _ = prepare(case)
     assert job["year"] == 2027
-    assert job["reform"] == overrides
+    assert job["reform"] == ssi1.ssi0_overrides(projected)
 
 
 @pytest.mark.parametrize(
