@@ -75,7 +75,7 @@ from __future__ import annotations
 
 import calendar
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, fields, replace
+from dataclasses import dataclass, field, fields, replace
 from datetime import date, timedelta
 from enum import Enum
 from fractions import Fraction
@@ -108,6 +108,7 @@ from populace_dynamics.track_b.gross_benefits import (
     FamilyConfigurationUnsupported,
     InvalidFamilyInput,
     _check_evaluation_inputs,
+    _check_fra_schedule,
 )
 
 VERSION = "track-b-insured-v1"
@@ -170,6 +171,7 @@ _CREDIT_ROUTE_CONDITIONS = frozenset(
 
 
 class InsuredUnsupportedReason(Enum):
+    EARLY_RETIREMENT_AGE = "full_retirement_age_moved_before_march_1981"
     UNKNOWN_EARNINGS = "unknown_earnings_years_decide_status"
     UNKNOWN_PERIODS = "unknown_prior_disability_periods_decide_status"
     UNKNOWN_CURRENT_PERIOD = "unknown_current_disability_period_decides_status"
@@ -256,8 +258,9 @@ def _historical_recovery_month(person):
     if end is None or end >= date(1981, 2, 1):
         return None
     ending_month = end.replace(day=1)
-    fra_end = _fra_date(person).replace(day=1) - timedelta(days=1)
-    if ending_month >= fra_end.replace(day=1):
+    # Paragraph (b) names age 65 even if the caller changes the FRA.
+    age_65 = _attain(person.birth_date, 65).replace(day=1)
+    if end >= age_65 - timedelta(days=1):
         return None
     if (
         person.death_date is not None
@@ -387,6 +390,10 @@ class Person:
     sspa211_applies: bool | None = None
     sspa211_provenance: EarningsProvenance = EarningsProvenance.UNKNOWN
     sspa211_convention_id: str | None = None
+    # Keep the ending and continuity fields together at the end.
+    fra_months_by_birth_year: tuple[tuple[int, int], ...] | None = field(
+        default=None, kw_only=True
+    )
     current_disability_period_end: date | None = None
     current_disability_period_end_provenance: EarningsProvenance = (
         EarningsProvenance.UNKNOWN
@@ -399,6 +406,16 @@ class Person:
     current_disability_period_continues_through_convention_id: str | None = (
         None
     )
+
+    def __repr__(self):
+        # Preserve the original representation unless the caller chose ages.
+        values = ", ".join(
+            f"{item.name}={getattr(self, item.name)!r}"
+            for item in fields(self)
+            if item.name != "fra_months_by_birth_year"
+            or self.fra_months_by_birth_year is not None
+        )
+        return f"Person({values})"
 
     def __post_init__(self):
         _fact_provenance(
@@ -477,6 +494,8 @@ class Person:
             and self.disability_onset > self.death_date
         ):
             raise InvalidFamilyInput("Disability onset follows death")
+        if self.fra_months_by_birth_year is not None:
+            _check_fra_schedule(self.fra_months_by_birth_year)
         fra = _fra_date(self)
         if (
             self.current_disability_period_end is not None
@@ -500,10 +519,10 @@ class Person:
             self.current_disability_period_end is not None
             and self.current_disability_period_end > fra_end
         ):
-            # 404.321(c)(1) ends a period by the month before FRA, and
-            # 404.321(b), for a disability that ended before December 1980,
-            # by the month before 65, which is FRA for anyone 65 by then. So
-            # no completion has a later end.
+            # 404.321(c)(1) ends a period by the month before FRA.
+            # Paragraph (b) names 65. Under a lowered age this input error
+            # comes first. The public calls refuse any other changed age
+            # that could put these limits in conflict.
             raise InvalidFamilyInput(
                 "Current period ends after its statutory FRA end"
             )
@@ -677,9 +696,11 @@ def _requirement(person, at, periods=(), *, onset=True, for_disability=False):
 def fully_insured_requirement(person: Person, month: date) -> int:
     """One QC per elapsed year, bounded by six and forty (214(a)).
 
-    It runs the person and query checks ``insured_status`` runs.
+    It runs the person and query checks ``insured_status`` runs, and refuses
+    the same changed full retirement ages.
     """
     _validate_person_at(person, month)
+    _check_early_retirement_age(person)
     if (
         person.prior_disability_periods_provenance
         is EarningsProvenance.UNKNOWN
@@ -1568,8 +1589,7 @@ def _unknown_prior_history_is_empty(
     return True
 
 
-def _fra_date(person):
-    cohort = (person.birth_date - timedelta(days=1)).year
+def _todays_fra_months(cohort):
     months = 780
     if 1938 <= cohort <= 1942:
         months += (cohort - 1937) * 2
@@ -1579,10 +1599,50 @@ def _fra_date(person):
         months = 792 + (cohort - 1954) * 2
     elif cohort >= 1960:
         months = 804
-    index = person.birth_date.year * 12 + person.birth_date.month - 1 + months
+    return months
+
+
+def _fra_months(person):
+    cohort = (person.birth_date - timedelta(days=1)).year
+    if person.fra_months_by_birth_year is None:
+        return _todays_fra_months(cohort)
+    for year, months in reversed(person.fra_months_by_birth_year):
+        if year <= cohort:
+            return months
+    raise KeyError(f"No FRA bracket covers {cohort}.")
+
+
+def _age_date(birth, months):
+    index = birth.year * 12 + birth.month - 1 + months
     year, month = divmod(index, 12)
-    day = min(person.birth_date.day, calendar.monthrange(year, month + 1)[1])
+    day = min(birth.day, calendar.monthrange(year, month + 1)[1])
     return date(year, month + 1, day) - timedelta(days=1)
+
+
+def _fra_date(person):
+    return _age_date(person.birth_date, _fra_months(person))
+
+
+def _check_early_retirement_age(person):
+    """January 1981 is the last possible 404.321(b) period end."""
+    if person.fra_months_by_birth_year is None or (
+        person.disability_onset is None
+        and not person.prior_disability_periods
+        and person.prior_disability_periods_provenance
+        is not EarningsProvenance.UNKNOWN
+    ):
+        return
+    birth = person.birth_date
+    today = _todays_fra_months((birth - timedelta(days=1)).year)
+    scheduled = _fra_months(person)
+    if scheduled != today and _age_date(birth, min(today, scheduled)) < date(
+        1981, 3, 1
+    ):
+        _refuse(
+            InsuredUnsupportedReason.EARLY_RETIREMENT_AGE,
+            "A changed full retirement age may conflict with the age-65 "
+            "period end under 404.321(b)",
+        )
 
 
 def _fra_quarter(person):
@@ -3230,6 +3290,8 @@ def insured_status(
     to an established historical period's ending under 404.321(b), and
     never establishes a period. Declare establishment, prior-period provenance,
     and section 214(c) applicability; UNKNOWN never silently means none.
+    A person can carry other full retirement ages. A changed age that could
+    meet the fixed 65 of 404.321(b) is refused before any other refusal.
     Declare an administrative ending with its provenance when known. An
     observed continues-through date instead excludes earlier endings and
     may be later than the query; it does not declare an endpoint. An
@@ -3296,6 +3358,7 @@ def insured_status(
     _validate_history(
         person, years, month, coverage_end_month, totalization_credits
     )
+    _check_early_retirement_age(person)
     options = person, month, test, coverage_end_month, totalization_credits
     # Once coverage has ended, the date last insured looks past the query.
     later = (
@@ -3996,6 +4059,8 @@ def _placed_status(
         )
         if identifier is not None
     }
+    if person.fra_months_by_birth_year is not None:
+        conventions["full_retirement_age"] = f"{_fra_months(person)} months"
     return _computed(
         InsuredStatus,
         VERSION,
