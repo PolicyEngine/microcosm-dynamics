@@ -14,18 +14,20 @@ Invariants
 
 * **Nothing is lost or repeated.** The dollars that pass, with or without
   the mark below, and the refused ones add up to the total plus the dollars
-  beside it, exactly. Each money field passes or is
-  refused in one place. A total that equals its parts is accounted for by
-  them, and does neither. The couple's joint business amount has rules of
-  its own, set out below.
-* **Pay of an unsettled kind has a mark.** No entry settles whether pay from
-  roomers, or other job pay, is a wage. Each field for such pay has the point
-  "kind_not_settled". So does each amount and refusal that holds the field's
-  pay, as a caution. An account counts what passes apart. A sum leaves it out
-  and says how much that is, unless the caller asks for it by name. Two
-  things can hold such pay without the mark: a total that :func:`decode`
-  reads alone, and a refused total without a field for that part of it,
-  which is every spouse's total and the 1969 one.
+  beside it, exactly. Each money field passes or is refused in one place. A
+  total that its parts make up for certain does neither, because they
+  account for it. The couple's joint business amount has rules of its own,
+  set out below.
+* **Pay of an unsettled kind is marked by its field.** No entry settles
+  whether pay from roomers, or other job pay, is a wage. Each field for such
+  pay has the point "kind_not_settled". So does each amount and refusal that
+  holds the field's pay, as a caution. An account counts what passes apart.
+  A sum leaves it out and says how much that is, unless the caller asks for
+  it by name. Without that name, the sum raises if every amount is of that
+  kind, or if an amount already mixes the two.
+* **No mark doesn't mean no such pay.** A total, or what its parts leave of
+  it, can hold such pay without a mark. For example, the 1997 total counts
+  lodging, and no field shows how much.
 * **Arithmetic is exact.** Every amount is a field, or a sum or difference
   of the fields it names. All of it is ``Decimal``. No amount is scaled,
   split, annualized or made from a rate or bracket.
@@ -43,7 +45,7 @@ Invariants
   whose code says there was none. If such a field lies inside a refused
   total, that refusal names it.
 * **An accuracy code is only a flag.** It never changes an amount, a
-  refusal or a reason.
+  refusal or a reason. Some amounts have none in the table.
 * **A fact about an amount holds for every field in it.** Merged amounts
   keep an owner, year, kind or flag only if each one has it. Cautions name
   their variable, so all of them stay.
@@ -51,18 +53,31 @@ Invariants
 Rules for a total with dollar parts
 -----------------------------------
 
-* If the parts equal the total, they pass.
+The first line that fits decides.
+
+==============================  ===========================================
+The total and its parts         What happens
+==============================  ===========================================
+One shows an added-sample code  No part passes. The whole total is refused.
+Parts exceed it for certain     No part passes. The whole total is refused.
+Parts make it up for certain    The parts pass. Nothing is refused.
+Anything else                   The parts pass. The total less the parts is
+                                refused, even if that is zero.
+==============================  ===========================================
+
+* The parts exceed the total for certain if they add up to more, the total
+  shows no top code and no part shows a bottom code. In 1997 the excess must
+  also reach the limit below.
+* They make it up for certain if the difference is zero, no part is a
+  bracket, none of these fields shows a top, bottom or low code, and the
+  entry doesn't leave open whether the total holds a part that isn't zero.
+* A refused whole total names its parts in ``inside``. A refused difference
+  has a signed term for the total and for each dollar part. It names only
+  the brackets in ``inside``.
 * Pay of an unsettled kind counts in the comparison like any other part,
   because the total holds it.
-* If they fall short, they pass and the difference is refused.
-* If they exceed the total for certain, none passes and the whole total is
-  refused. A top code in the total, or a bottom code in a part, leaves
-  this open, so the parts then pass and the signed difference is refused.
-* If the total or one of its dollar parts holds an added-sample code, none
-  of them passes. Such a code in a field beside the total withholds that
-  field alone.
-* The 1997 total has cents, so a small difference there has a rule of its
-  own, set out below.
+* An added-sample code in a field beside the total withholds that field
+  alone from that person's result.
 * If the entry leaves open whether the total holds a part, that part's
   pay might lie outside the total. Unless the part is zero, the refused
   dollars then say "at least", even when the total equals its parts. If a
@@ -74,21 +89,24 @@ Small differences in 1997
 
 The 1997 total has cents, and its parts are whole dollars. No entry
 explains the rounding. A whole-dollar part can differ from the true amount
-by less than a dollar, whichever way it was rounded. So parts that exceed
-the total by less than a dollar for each part that isn't zero might not
-exceed it in truth.
+by less than a dollar, whichever way it was rounded. So the limit is a
+dollar for each part that isn't zero. Parts that exceed the total by less
+than that might not exceed it in truth.
 
 That is a tolerance for the comparison and doesn't explain the difference.
 The total also counts lodging, which no part shows, and might leave out
 other job pay.
 
-* If the total and its parts differ by less than that, either way, all the
-  parts pass. Each has the caution "difference consistent with whole-dollar
-  rounding", and the signed difference is refused with that reason. A part
-  that is zero has the caution too, because it was compared as well.
-* If they don't differ, or differ by that much or more, the rules above
-  hold. They also hold if the total or a part has an added-sample, top or
-  bottom code.
+* Codes come first. If the total or a part shows an added-sample, top or
+  bottom code, the rules above hold, however small the difference.
+* Without such a code, the difference and the number of parts that aren't
+  zero decide. If the total and its parts differ by less than the limit,
+  either way, all the parts pass. Each has the caution "difference
+  consistent with whole-dollar rounding", and the signed difference is
+  refused with that reason. A part that is zero has the caution too, because
+  it was compared as well.
+* If they don't differ, or differ by the limit or more, the rules above
+  hold.
 
 Two limits of these rules
 -------------------------
@@ -107,23 +125,26 @@ person's share of it, a labor and an asset part. The couple's result says
 in ``joint`` how the two compare.
 
 * **In 1993 an entry says how the joint amount is divided into the shares,**
-  so they are compared. If they differ, the couple's result refuses the
-  joint amount less the shares. The shares still pass, and neither person's
-  result has any of the difference.
+  so they are compared. If they differ, or if any of these amounts has a
+  top or bottom code, the couple's result refuses the joint amount less the
+  shares. The comparison changes neither person's
+  result. Each person's shares pass or fail by that person's own rules, and
+  neither person gets any of the difference.
 * The reason is "joint amount differs from its shares". A difference below
   a dollar for each share that isn't zero is "consistent with whole-dollar
-  rounding" instead, as for the 1997 total. If a top or bottom code leaves
-  the difference open, it's the remainder of a code. If the joint amount is
-  a missing answer, there is nothing to compare.
+  rounding" instead, as for the 1997 total. If any of these amounts has a
+  top or bottom code, the reason is the remainder of a code, even if the
+  code can't explain the difference. If the joint amount is a missing
+  answer, there is nothing to compare.
 * :func:`joint_checks` counts every refused difference, whatever its reason.
   :func:`unresolved_pay` lists it under its reason, and the rounding and code
   reasons cover totals too.
 * **From 1994 no entry says that the shares make up the joint amount.** They
-  aren't compared, and the result says so. :func:`joint_checks` counts these
-  families and their waves.
-* In 1997 the added sample has the joint amount but no shares. If a share
-  has the added-sample code, the couple's result refuses the joint amount,
-  less any share that has dollars.
+  aren't compared, none of the joint amount is refused, and the result says
+  so. :func:`joint_checks` counts these families and their waves.
+* **1997 has one exception,** because the added sample has the joint amount
+  but no shares. If a share has the added-sample code, the couple's result
+  refuses the joint amount, less any share that has dollars.
 
 Every amount is taken as earned in the income year that the wave asks
 about, which each amount flags.
@@ -250,9 +271,10 @@ JOINT_OUTCOMES: tuple[str, ...] = (
 
 #: The flag on every amount, because no field says when the work was done.
 ASSUMED_EARNED = "assumed earned in the year reported"
-#: The mark on pay from roomers and on other job pay. It's a point in the
-#: table and a caution on each amount and refusal that holds such pay, and
-#: :func:`merge_amounts` takes it as the name to ask for such pay by.
+#: The mark on fields for pay from roomers and for other job pay. It's a
+#: point in the table and a caution on each amount and refusal that holds the
+#: pay of such a field. :func:`merge_amounts` takes it as the name to ask for
+#: such pay by.
 KIND_NOT_SETTLED = "kind_not_settled"
 
 _ZERO = Decimal(0)
@@ -269,8 +291,8 @@ _IF_UNSPLIT = "couple if unsplit"
 class Decoded:
     """What one token says. ``dollars`` is null unless it's an amount.
 
-    ``points`` are the field's own, "kind_not_settled" among them. A total's
-    dollars can hold pay that only its part has that mark for.
+    ``points`` are the field's own, "kind_not_settled" among them. A total
+    doesn't have that mark, though its dollars can hold such pay.
     """
 
     field: str
@@ -328,9 +350,15 @@ class Refusal:
     whether a code, or a part that the total may leave out, makes the true
     dollars more or less. ``inside`` names fields whose pay lies in the
     refused dollars, or can't be told from them, and that no other amount
-    or refusal holds. ``cautions`` has the mark "kind_not_settled" for each
-    field of such pay that the refused dollars hold, or might. A field that
-    says there was none has no mark, nor does one that is subtracted.
+    or refusal holds.
+
+    ``cautions`` has the terms' top, bottom and low codes, their points, and
+    the formula's points if a total is among them. A field that is only
+    ``inside`` adds none of its own but the mark "kind_not_settled". Each field
+    with that mark has it here if the refused dollars hold its pay, or might. A
+    field that says there was none has no mark here, nor does one that is
+    subtracted. Without a mark, the dollars can still hold such pay that no
+    field shows.
     """
 
     reason: str
@@ -380,7 +408,7 @@ class Account:
     there without the shares that a person's own result holds. ``passed``
     leaves out the pay that passes with the mark "kind_not_settled", which
     has a field of its own. The three below ``held`` add up to it. Refused
-    dollars can hold such pay too, as their refusal's cautions say.
+    dollars can hold such pay too, with or without the mark.
     ``without_dollars`` names the fields among them that give no amount.
     """
 
@@ -1029,7 +1057,7 @@ def merge_amounts(
     Raises:
         LaborIncomeError: If there is nothing to add, a variable would count
             twice, or ``include`` is another name. Without ``include``, also
-            if all of the pay is of an unsettled kind, or an amount already
+            if every amount is of an unsettled kind, or an amount already
             mixes such pay with other pay.
     """
 

@@ -1,8 +1,10 @@
 """Work through invented records by hand. No survey record is read."""
 
+import random
 import re
 from dataclasses import replace
 from decimal import Context, Decimal, localcontext
+from itertools import product
 
 import pytest
 
@@ -799,13 +801,20 @@ def test_a_bottom_code_in_a_part_leaves_the_comparison_open():
     assert result.refusals[0].dollars == 999999 - 32652
 
 
-def test_a_total_of_one_dollar_or_less_is_never_exact():
-    zeros = dict.fromkeys(registry.wave_fields(1977).formulas[HEAD].parts, "0")
-    result = _changed(1977, **zeros, head_labor="1")
+@pytest.mark.parametrize("wave", [1976, 1977, 1978])
+def test_a_total_of_one_dollar_or_less_is_never_exact(wave):
+    zeros = dict.fromkeys(registry.wave_fields(wave).formulas[HEAD].parts, "0")
+    result = _changed(wave, **zeros, head_labor="1")
     remainder = result.refusals[0]
     assert (remainder.dollars, remainder.bound) == (1, income.AT_MOST)
+    # A part of one dollar equals it, but the total might be less.
+    result = _changed(wave, **(zeros | {"head_wages": "1"}), head_labor="1")
+    assert "head_wages" in {a.terms[0].field for a in result.amounts}
+    remainder = result.refusals[0]
+    assert remainder.reason == income.CODED_REMAINDER
+    assert (remainder.dollars, remainder.bound) == (0, income.AT_MOST)
     # Parts of two dollars can't lie inside it.
-    result = _changed(1977, **(zeros | {"head_wages": "2"}), head_labor="1")
+    result = _changed(wave, **(zeros | {"head_wages": "2"}), head_labor="1")
     assert result.refusals[0].reason == income.PARTS_EXCEED_TOTAL
 
 
@@ -1003,14 +1012,16 @@ def test_an_unused_field_never_changes_a_result(wave):
 
 
 @pytest.mark.parametrize("wave", ROWS)
-def test_each_accuracy_code_comes_back_with_its_amounts_variable(wave):
+def test_an_amount_that_passes_has_its_own_accuracy_code(wave):
+    """One code at a time isn't zero, so another amount's would show."""
     record, fields = _record(wave), registry.wave_fields(wave).fields
-    flags = {
+    highest = {
         field.field: str(max(field.codes.listed))
         for field in fields.values()
         if field.use == "accuracy"
     }
-    for role in income.ROLES:
+    for raised, role in product(highest, income.ROLES):
+        flags = dict.fromkeys(highest, "0") | {raised: highest[raised]}
         for amount in income.person_year(wave, role, record | flags).amounts:
             (term,) = amount.terms
             flag = fields[term.field].accuracy
@@ -1323,7 +1334,7 @@ def _marks(entry):
 
 
 @pytest.mark.parametrize("wave", ROWS)
-def test_pay_of_an_unsettled_kind_never_comes_without_its_mark(wave):
+def test_a_marked_fields_pay_passes_only_with_its_mark(wave):
     """In a row, a field read alone, a sum, the account and what's left out."""
     record, marked = _record(wave), MARKED.get(wave, ())
     results = income.family_years(wave, [("a", record)])["a"]
@@ -1394,7 +1405,7 @@ def test_a_field_read_alone_has_the_mark_whatever_its_token(wave):
         for name in MARKED_BUT_REFUSED.get(wave, ())
     ],
 )
-def test_refused_pay_of_an_unsettled_kind_has_the_mark(wave, variable):
+def test_a_refused_field_with_such_pay_has_the_mark(wave, variable):
     """A row of its own, or the refused total that such a bracket lies in."""
     names = _names(wave)
     record = _record(wave)
@@ -1521,21 +1532,55 @@ def test_refusals_with_unsettled_pay_are_counted_one_by_one():
 
 
 def test_the_other_fields_with_such_pay_pass_nothing():
-    """A bracket, a couple's amount and a whole that repeats its parts."""
-    names = {
-        1969: "head_farm_gardening_roomers_bracket",
-        1970: "head_gardening_and_roomers_asset_bracket",
-        1979: "couple_roomers_asset",
-        1993: "head_roomers_whole",
-    }
-    for wave, name in names.items():
-        results = income.family_years(
-            wave, [("a", _record(wave) | {name: "2"})]
-        )["a"]
+    """All 28: brackets, a couple's amounts and a whole beside its parts."""
+    assert sum(map(len, MARKED_BUT_REFUSED.values())) == 28
+    for wave, variables in MARKED_BUT_REFUSED.items():
+        names = _names(wave)
+        tokens = {names[variable]: "2" for variable in variables}
+        record = _record(wave) | tokens
+        results = income.family_years(wave, [("a", record)])["a"]
         passed = {a.terms[0].field for r in results for a in r.amounts}
-        refused = {r.terms[0].field for x in results for r in x.refusals}
-        assert name not in passed
-        assert (name in refused) == (wave != 1993)
+        assert not passed & set(tokens)
+        refused = {
+            name
+            for result in results
+            for row in result.refusals
+            for name in (row.terms[0].field, *row.inside)
+        }
+        assert refused & set(tokens) == (set() if wave == 1993 else {*tokens})
+
+
+@pytest.mark.parametrize(
+    ("total", "wages", "reason"),
+    [
+        ("150.00", "100", income.UNEXPLAINED_REMAINDER),
+        ("50.00", "9999999", income.ADDED_SAMPLE),
+    ],
+)
+def test_no_mark_does_not_mean_no_such_pay(total, wages, reason):
+    """The 1997 total counts lodging, and these 50 dollars could be that."""
+    record = dict.fromkeys(_record(1997), "0")
+    record |= {"head_labor": total, "head_wages": wages}
+    (refusal,) = income.person_year(1997, HEAD, record).refusals
+    assert (refusal.reason, refusal.dollars) == (reason, 50)
+    assert _marks(refusal) == []
+    assert MARK not in income.decode(1997, "head_labor", total).points
+
+
+def test_a_refused_total_has_no_points_of_the_parts_inside_it():
+    """A refused difference has them, and so does a part that passes."""
+    point = ("V20431", "accuracy_code_cited_for_wages")
+    record = dict.fromkeys(_record(1992), "0")
+    record |= {"head_bonus_overtime_commissions": "12", "head_labor": "10"}
+    (total,) = income.person_year(1992, HEAD, record).refusals
+    assert (total.reason, total.dollars) == (income.PARTS_EXCEED_TOTAL, 10)
+    assert "head_bonus_overtime_commissions" in total.inside
+    assert point not in total.cautions
+    result = income.person_year(1992, HEAD, record | {"head_labor": "13"})
+    (difference,) = result.refusals
+    assert (difference.dollars, difference.inside) == (1, ())
+    assert point in difference.cautions
+    assert any(point in amount.cautions for amount in result.amounts)
 
 
 JOINT = ("V21734", "V21738", "V21810", "V21806", "V21814")
@@ -1604,6 +1649,21 @@ def test_a_joint_amount_unlike_its_shares_is_refused_by_name(
     assert found.gains + found.losses == Decimal(difference)
 
 
+def test_a_joint_amount_never_makes_a_share_pass_or_fail():
+    """Here a person's own total refuses the labor share, not the couple's."""
+    record = dict.fromkeys(_record(1993), "0") | {"head_labor": "20"}
+    record |= {"head_business_labor": "30", "head_business_asset": "30"}
+    for joint, dollars in (("50", [-10]), ("60", [])):
+        family = record | {"couple_business": joint}
+        head, _, couple = income.family_years(1993, [("a", family)])["a"]
+        (total,) = head.refusals
+        assert (total.reason, total.dollars) == (income.PARTS_EXCEED_TOTAL, 20)
+        assert "head_business_labor" in total.inside
+        assert _dollars(head.amounts)[(("V21810", 1),)] == 30
+        assert head.account.passed == 30
+        assert [refusal.dollars for refusal in couple.refusals] == dollars
+
+
 @pytest.mark.parametrize(
     ("joint", "shares", "small"),
     [
@@ -1667,29 +1727,103 @@ def test_a_joint_amount_without_dollars_has_nothing_to_compare():
     )
 
 
-def test_every_reason_and_outcome_is_reported_in_a_fixed_order():
-    assert income.REASONS == (
-        "mixed total",
-        "unexplained remainder",
-        "net loss that the total doesn't show",
-        "remainder of a top, bottom or low code",
-        "parts exceed the total",
-        "difference consistent with whole-dollar rounding",
-        "a couple's amount",
-        "joint amount differs from its shares",
-        "owner not settled",
-        "bracket",
-        "missing answer",
-        "added sample",
-        "other family member",
+# Every reason and every outcome, in the order of the rows that report them.
+REASON_ORDER = (
+    "mixed total",
+    "unexplained remainder",
+    "net loss that the total doesn't show",
+    "remainder of a top, bottom or low code",
+    "parts exceed the total",
+    "difference consistent with whole-dollar rounding",
+    "a couple's amount",
+    "joint amount differs from its shares",
+    "owner not settled",
+    "bracket",
+    "missing answer",
+    "added sample",
+    "other family member",
+)
+OUTCOME_ORDER = (
+    "equal",
+    "difference refused",
+    "a share has only an added-sample code",
+    "the joint amount is a missing answer",
+    "not compared: no entry says that the shares make it up",
+)
+# A family whose results have each reason: its wave, and what it changes in
+# the worked record. Most have other reasons too. The last reason is absent,
+# because no result holds other members' pay.
+REASON_FAMILIES = {
+    "mixed total": (1969, {}),
+    "unexplained remainder": (1980, {"head_labor": "38346"}),
+    "net loss that the total doesn't show": (
+        1994,
+        {"head_market_gardening": "-40000", "head_labor": "0"},
+    ),
+    "remainder of a top, bottom or low code": (1980, {"head_labor": "99999"}),
+    "parts exceed the total": (1980, {"head_labor": "38344"}),
+    "difference consistent with whole-dollar rounding": (
+        1997,
+        {"head_labor": "32601.75"},
+    ),
+    "a couple's amount": (1994, {}),
+    "joint amount differs from its shares": (
+        1993,
+        {"couple_business": "5000"},
+    ),
+    "owner not settled": (2003, {}),
+    "bracket": (1970, {}),
+    "missing answer": (1972, {"head_farm_asset_bracket": "9"}),
+    "added sample": (1994, {"head_business_labor": "999999"}),
+}
+
+
+def test_the_lists_of_reasons_and_outcomes_are_fixed():
+    assert income.REASONS == REASON_ORDER
+    assert income.JOINT_OUTCOMES == OUTCOME_ORDER
+
+
+def _in_many_orders(results):
+    """Return the list as it is, reversed, and shuffled in twenty ways."""
+    shuffled = [
+        random.Random(seed).sample(results, len(results)) for seed in range(20)
+    ]
+    return [results, results[::-1], *shuffled]
+
+
+def test_every_reason_is_reported_in_a_fixed_order():
+    """The order of the results changes no row and no row's place."""
+    assert (*REASON_FAMILIES, income.OTHER_MEMBER) == REASON_ORDER
+    results, others = [], [Decimal(900)]
+    for reason, (wave, tokens) in REASON_FAMILIES.items():
+        record = _record(wave) | tokens
+        family = income.family_years(wave, [(reason, record)])[reason]
+        assert reason in {row.reason for one in family for row in one.refusals}
+        results += family
+    rows = income.unresolved_pay(results, others)
+    assert tuple(row.reason for row in rows) == REASON_ORDER
+    for ordered in _in_many_orders(results):
+        assert income.unresolved_pay(ordered, others) == rows
+
+
+def test_every_joint_outcome_is_counted_in_a_fixed_order():
+    """Its waves are in order too, whatever the order of the results."""
+    couples = [
+        _joint_family("8000", "2000", "2000", "2000", "2000")[2],
+        _joint_family("5000", "0", "0", "0", "0")[2],
+        income.person_year(1997, COUPLE, _added_sample_business("6734")),
+        _joint_family("-999999", "0", "-500", "0", "0")[2],
+        income.person_year(2013, COUPLE, _record(2013)),
+        income.person_year(1994, COUPLE, _record(1994)),
+    ]
+    couples = [replace(r, record=n) for n, r in enumerate(couples)]
+    waves = ((1993,), (1993,), (1997,), (1993,), (1994, 2013))
+    rows = tuple(
+        income.JointCount(outcome, years, len(years))
+        for outcome, years in zip(OUTCOME_ORDER, waves, strict=True)
     )
-    assert income.JOINT_OUTCOMES == (
-        "equal",
-        "difference refused",
-        "a share has only an added-sample code",
-        "the joint amount is a missing answer",
-        "not compared: no entry says that the shares make it up",
-    )
+    for ordered in _in_many_orders(couples):
+        assert income.joint_checks(ordered) == rows
 
 
 def test_a_difference_under_any_name_counts_as_one():
@@ -1764,10 +1898,22 @@ def test_joint_checks_are_counted_by_outcome():
 def test_a_callers_decimal_context_never_rounds_an_amount():
     # Rounded to one digit, the 1997 gap of 8.99 would reach the limit of 9.
     record = _record(1997) | {"head_labor": "32610.99"}
-    expected = income.person_year(1997, HEAD, record)
-    assert expected.refusals[0].reason == income.WHOLE_DOLLAR_ROUNDING
+    others = [Decimal("900.25"), Decimal("12.50")]
+
+    def every_way_out():
+        results = income.family_years(1997, [("a", record)])["a"]
+        amounts = results[0].amounts
+        return (
+            results,
+            income.merge_amounts(amounts),
+            income.merge_amounts(amounts, include=MARK),
+            income.unresolved_pay(results, others),
+        )
+
+    expected = every_way_out()
+    assert expected[0][0].refusals[0].reason == income.WHOLE_DOLLAR_ROUNDING
     with localcontext(Context(prec=1)):
-        assert income.person_year(1997, HEAD, record) == expected
+        assert every_way_out() == expected
 
 
 def test_a_result_that_does_not_add_up_raises(monkeypatch):

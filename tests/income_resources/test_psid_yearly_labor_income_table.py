@@ -2,7 +2,15 @@
 
 import hashlib
 import json
-from dataclasses import MISSING, FrozenInstanceError, fields, is_dataclass
+from collections.abc import Mapping
+from dataclasses import (
+    MISSING,
+    FrozenInstanceError,
+    fields,
+    is_dataclass,
+    replace,
+)
+from operator import setitem
 
 import pytest
 
@@ -173,7 +181,6 @@ farm_covers_both couple_farm 1994-1996 1999-2001 2005-2013
 farm_names_one_person_with_split couple_farm 1997
 split_answer_not_printed couple_farm 1994-1997 1999-2001
 farm_names_one_person couple_farm 2003
-farm_names_one_person couple_farm_acc 2003
 sixth_field_inferred formula 1972-1973
 list_leaves_out_wages formula 1974
 no_printed_list formula 1982
@@ -286,28 +293,88 @@ def test_the_waves_are_the_direct_income_years():
             registry.wave_fields(wave)
 
 
+# No caller can change these in place. What a tuple holds is walked too.
+PLAIN = (type(None), bool, int, str, tuple)
+
+
+def _walk(value, place):
+    """Yield all that a caller can reach from the value, and its place."""
+    yield place, value
+    if is_dataclass(value):
+        inner = {
+            item.name: getattr(value, item.name) for item in fields(value)
+        }
+    elif isinstance(value, Mapping):
+        inner = value
+    elif isinstance(value, tuple):
+        inner = dict(enumerate(value))
+    else:
+        inner = {}
+    for name, item in inner.items():
+        yield from _walk(item, f"{place}, {name}")
+
+
+def _refuses(change, *args):
+    """Say whether a way to change something raises."""
+    try:
+        change(*args)
+    except (TypeError, FrozenInstanceError):
+        return True
+    return False
+
+
+def check_read_only(value, place):
+    """Nothing that a caller can reach from the value changes in place.
+
+    The walk finds the nested parts, and any other kind of object fails.
+    """
+    for where, found in _walk(value, place):
+        if is_dataclass(found):
+            for item in fields(found):
+                same = getattr(found, item.name)
+                assert _refuses(setattr, found, item.name, same), where
+        elif isinstance(found, Mapping):
+            for key in (*found, "invented"):
+                assert _refuses(setitem, found, key, found.get(key)), where
+        else:
+            assert type(found) in PLAIN, where
+
+
 def test_the_table_is_read_only():
-    source = registry.wave_fields(1980)
-    with pytest.raises(TypeError):
-        source.fields["head_wages"] = None
-    with pytest.raises(TypeError):
-        source.formulas["spouse"] = None
-    with pytest.raises(TypeError):
-        registry.points()["no_printed_list"] = None
-    with pytest.raises(FrozenInstanceError):
-        source.fields["head_wages"].start = 1
+    """Every part of what the registry returns for every wave."""
+    check_read_only(registry.registered_waves(), "waves")
+    check_read_only(registry.points(), "points")
+    for wave in WAVES:
+        check_read_only(registry.wave_fields(wave), wave)
+    # The walk gets to the innermost maps: eight job units in six waves.
+    units = [
+        found
+        for wave in WAVES
+        for _, found in _walk(registry.wave_fields(wave), wave)
+        if isinstance(found, Mapping) and found.get("6") == "year"
+    ]
+    assert len(units) == 48
+
+
+def test_control_a_table_with_a_part_that_can_be_changed():
+    unit = registry.wave_fields(2003).fields["head_job_1_amount_unit"]
+    check_read_only(unit, "unit")
+    for name, kind in (("units", dict), ("listed", list)):
+        changed = kind(getattr(unit.codes, name))
+        codes = replace(unit.codes, **{name: changed})
+        with pytest.raises(AssertionError, match=f"unit, codes, {name}"):
+            check_read_only(replace(unit, codes=codes), "unit")
 
 
 @pytest.mark.parametrize("module", [income, registry])
 def test_no_record_type_has_a_default_that_python_3_11_refuses(module):
     """Python 3.11 refuses a mapping as a dataclass default."""
-    plain = (type(None), bool, int, str, tuple)
     checked = 0
     for name in module.__all__:
         if is_dataclass(getattr(module, name)):
             for item in fields(getattr(module, name)):
                 checked += 1
-                assert item.default is MISSING or type(item.default) in plain
+                assert item.default is MISSING or type(item.default) in PLAIN
     assert checked
     with pytest.raises(TypeError):
         registry.Codes().units["6"] = "year"
@@ -639,16 +706,16 @@ def test_every_named_point_has_text():
 
 
 def test_job_fields_are_amounts_units_or_counts_of_open_scope():
-    jobs = [field for field in FIELDS.values() if field.use in ("job amount",)]
-    assert {field.unit for field in jobs} == {
-        "dollars",
-        "dollars and cents",
-        "time unit code",
-        "count",
+    points = {
+        "dollars": ("job_scope_unstated",),
+        "dollars and cents": ("job_scope_unstated",),
+        "time unit code": ("job_year_unit_unstated",),
+        "count": (),
     }
+    jobs = [field for field in FIELDS.values() if field.use == "job amount"]
+    assert {field.unit for field in jobs} == set(points)
     for field in jobs:
-        if field.in_dollars:
-            assert "job_scope_unstated" in field.points
+        assert field.points == points[field.unit]
 
 
 def test_the_items_registry_agrees():

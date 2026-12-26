@@ -485,8 +485,11 @@ def _rounding_family(data):
 
 @settings(deadline=None, max_examples=400)
 @given(st.data())
-def test_the_1997_tolerance_depends_only_on_the_gap_and_parts_count(data):
-    """The expected outcome is made from those two numbers alone."""
+def test_without_a_code_the_1997_tolerance_needs_only_gap_and_count(data):
+    """The expected outcome comes from those two numbers alone.
+
+    The count is of the parts that aren't zero. No field here has a code.
+    """
     tokens, gap, count = _rounding_family(data)
     results = _results(1997, tokens)
     check_nothing_lost(1997, tokens, results)

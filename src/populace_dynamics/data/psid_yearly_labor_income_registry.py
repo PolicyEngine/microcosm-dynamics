@@ -67,7 +67,7 @@ TABLE_PATH = (
     / "fields.json"
 )
 TABLE_SHA256 = (
-    "515b786c0f42011b7fa29c5a13455c85e6244e85a266fb708319edb20f4429ea"
+    "9977c6095a7ed20ec90768e2a72d1f1effe92946571030932bb2e5ed752aa6a9"
 )
 
 
