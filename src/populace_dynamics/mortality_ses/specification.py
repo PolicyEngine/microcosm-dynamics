@@ -6,7 +6,7 @@ those inputs; the mechanism requires all three named dimensions.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
 import numpy as np
@@ -17,6 +17,19 @@ SEXES = ("female", "male")
 MAX_AGE = 120
 KEYS = ["dimension", "category", "sex", "age"]
 LOG_RISK = "log_relative_risk"
+
+
+#: Whom a group's risk can describe.
+DESCRIBED_PEOPLE = ("not_disabled", "everybody")
+
+
+class RiskPopulationError(ValueError):
+    """Risks that describe other people than those they'd be applied to."""
+
+    code = "RISKS_FOR_EVERYBODY"
+
+    def __init__(self, message: str) -> None:
+        super().__init__(f"{self.code}: {message}")
 
 
 class UnclassifiedValueError(ValueError):
@@ -144,13 +157,28 @@ def _expanded(table: pd.DataFrame) -> pd.DataFrame:
 
 @dataclass(frozen=True)
 class RelativeRiskSpec:
-    """Validated joint specification, with explicit unclassified handling."""
+    """Validated joint specification, with explicit unclassified handling.
+
+    ``describes`` says whose deaths the risks compare, and has no default:
+    ``"not_disabled"`` for people who aren't disabled workers, or
+    ``"everybody"`` for all persons of a group. A group with more disabled
+    workers has a higher risk for everybody even if the others die alike.
+    """
 
     dimensions: tuple[RiskDimension, ...]
     path: CoefficientPath
     unclassified_rule: str = "refuse"
+    describes: str = field(kw_only=True)
 
     def __post_init__(self) -> None:
+        if (
+            type(self.describes) is not str
+            or self.describes not in DESCRIBED_PEOPLE
+        ):
+            raise ValueError(
+                f"describes must be one of {DESCRIBED_PEOPLE}, not "
+                f"{self.describes!r}"
+            )
         object.__setattr__(self, "dimensions", tuple(self.dimensions))
         if len(self.dimensions) != len(DIMENSIONS) or {
             d.name for d in self.dimensions

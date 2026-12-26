@@ -55,7 +55,7 @@ def _grid(*rows):
 
 
 def _target(total, label="a", tolerance=0):
-    return op.Target("births", 17, label, total, tolerance)
+    return op.Target("births", 17, label, total, tolerance, unit="persons")
 
 
 def _select(frame, *targets, year=17, draw_index=3):
@@ -81,7 +81,9 @@ def test_opposite_changes_keep_weights_and_empty_and_unavailable_strata():
         frame,
         _target(3),
         _target(0, "b", 0.25),
-        op.Target("births", 17, "c", None, None, "no schedule"),
+        op.Target(
+            "births", 17, "c", None, None, "no schedule", unit="persons"
+        ),
         _target(0, "d"),
     )
     assert result.outcomes.unit_id.tolist() == [_HIGH, -2, 0, _BIG + 1, 3]
@@ -230,7 +232,7 @@ def test_every_prefix_by_fraction_and_whole_unit_accounting(
     case, draw, margin
 ):
     rows, goal, _ = case
-    target = op.Target(margin, 17, "a", goal, 0.25)
+    target = op.Target(margin, 17, "a", goal, 0.25, unit="persons")
     bundle = op.TargetBundle([target], _SOURCE)
     base, chosen, initial, total, floor, maximum = _reference(
         rows, bundle, draw
@@ -294,10 +296,10 @@ def test_identity_and_unchecked_cells(case, year, draw):
     maximum = sum(c for _, _, _, c, p, _ in rows if p)
     for targets in [
         (),
-        (op.Target("births", year, label, base, 0),),
+        (op.Target("births", year, label, base, 0, unit="persons"),),
         (
-            op.Target("emigration", year, label, 9, 1),
-            op.Target("births", year + 1, label, 9, 1),
+            op.Target("emigration", year, label, 9, 1, unit="persons"),
+            op.Target("births", year + 1, label, 9, 1, unit="persons"),
         ),
     ]:
         result = _select(frame, *targets, year=year, draw_index=draw)
@@ -482,7 +484,7 @@ def test_mixed_keys_and_amounts_preserve_units_and_signed_weight():
         (np.int64(-1), "a", -0.0, 2**64, np.float32(0.25), np.float16(0.25)),
         (np.uint64(_HIGH), "a", 1, 1, 0, 0),
     )
-    target = op.Target("emigration", year, "a", 2**64, 0)
+    target = op.Target("emigration", year, "a", 2**64, 0, unit="persons")
     adjacent = replace(target, year=_HIGH - 1, total=0)
     result = op.select_units(
         frame[_COLUMNS[::-1]],
@@ -519,7 +521,9 @@ def test_refuse_when_a_sum_overflows(field):
 
 def test_digest_pins_hex_amounts_order_unicode_and_absence():
     first = _target(5, "a|β", 0.25)
-    second = op.Target("emigration", 18, "z", None, None, "missing")
+    second = op.Target(
+        "emigration", 18, "z", None, None, "missing", unit="persons"
+    )
     targets = [second, first]
     bundle = op.TargetBundle(targets, _SOURCE)
     targets.clear()
@@ -551,8 +555,10 @@ def test_digest_pins_hex_amounts_order_unicode_and_absence():
 @example(year=1, label="x")
 @example(year=1, label="x\0")
 def test_digest_tracks_each_field(year, label):
-    t = op.Target("births", year, label, 1.0, 0.0)
-    missing = op.Target("emigration", year, label, None, None, "unknown")
+    t = op.Target("births", year, label, 1.0, 0.0, unit="persons")
+    missing = op.Target(
+        "emigration", year, label, None, None, "unknown", unit="persons"
+    )
     digest = op.TargetBundle([t, missing], _SOURCE).digest
     assert op.TargetBundle([missing, t], _SOURCE).digest == digest
     longer = replace(t, stratum=label + "\0")
@@ -638,7 +644,7 @@ def test_refuse_selection_and_even_unavailable_targets_for_reported_margins(
         with pytest.raises(
             op.MarginNotSelectable, match="MARGIN_NOT_SELECTABLE"
         ):
-            op.Target(margin, 17, "a", total, 0, reason)
+            op.Target(margin, 17, "a", total, 0, reason, unit="persons")
     with pytest.raises(op.MarginNotSelectable, match=margin):
         op.select_units(
             _units(),
@@ -816,7 +822,7 @@ def test_fidelity_is_inclusive_two_sided_and_requires_complete_targets():
 def test_fidelity_never_rounds_the_limit_up_or_overflows(tiny):
     # The exact floor is 1 minus tiny. Only the published floor rounds to 1.
     frame = _units((1, "s", 1, tiny, 1, 0), (2, "s", 1, 3, 1, 0.5))
-    target = op.Target("births", 1, "s", 1, 0)
+    target = op.Target("births", 1, "s", 1, 0, unit="persons")
     result = _select(frame, target, year=1, draw_index=0)
     assert result.cells.floor.tolist() == [1]
     assert result.cells.aligned_total.tolist() == [tiny]

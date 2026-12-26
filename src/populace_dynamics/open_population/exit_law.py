@@ -35,7 +35,7 @@ from fractions import Fraction
 from functools import partial
 from numbers import Real
 from types import MappingProxyType
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import numpy as np
 import pandas as pd
@@ -466,7 +466,7 @@ def _fractional(cells, goal, share, low, high, slope):
         left, right = bounds(low), bounds(high)
         result = _certify(cells, goal, left[0], right[1])
         if result is not None:
-            return result
+            return result, (low + high) / 2
         # Continue bisecting at this precision if only scale uncertainty
         # remains. Otherwise improve the endpoint evaluations as well.
         if not refine and all(
@@ -481,19 +481,27 @@ def _fractional(cells, goal, share, low, high, slope):
     raise ExitPrecisionUnavailable("cannot certify exit probabilities")
 
 
-def _size(
+def _size(*inputs: Any) -> np.ndarray:
+    """Return the probabilities of ``_scaled`` alone."""
+    return _scaled(*inputs)[0]
+
+
+def _scaled(
     category: str,
     target: float,
     weights: np.ndarray,
     risks: np.ndarray,
     entrants: np.ndarray,
     timing: ExitTimingConvention,
-) -> np.ndarray:
-    """Collapse equal risks and exposures before solving for the least scale."""
+) -> tuple[np.ndarray, Fraction]:
+    """Collapse equal risks and exposures before solving for the least scale.
+
+    Return the probabilities and the scale behind them.
+    """
     if not np.isfinite(risks).all() or (risks < 0).any() or (risks > 1).any():
         raise ExitBracketInvalid("invalid risk in scale bracket")
     if target == 0:
-        return np.zeros_like(risks)
+        return np.zeros_like(risks), Fraction(0)
 
     share = timing.entry_year_exit_share
     # The low bit marks a current arrival. Keys stay in risk order.
@@ -527,10 +535,12 @@ def _size(
         slope = last.weight * last.risk
         if last.fractional:
             slope *= Fraction(share)
-        values = _fractional(cells, goal, Decimal(share), low, high, slope)
+        values, low = _fractional(
+            cells, goal, Decimal(share), low, high, slope
+        )
     else:
         values = [float(min(1, low * c.risk)) for c in cells]
-    return np.asarray(values)[index]
+    return np.asarray(values)[index], low
 
 
 def _unit_means(
@@ -667,7 +677,8 @@ class AlignedExitLaw:
 
     def _solve(
         self, survivors: pd.DataFrame, context: PeriodContext
-    ) -> tuple[np.ndarray, dict[str, float]]:
+    ) -> tuple[np.ndarray, dict[str, float], np.ndarray]:
+        """Return applied chances, expected exits and whole-year risks."""
         controls = self.controls.for_year(context.year)
         groups = self.categories.components_by_category
         # Give the category rule canonical rows even outside the harness.
@@ -710,11 +721,11 @@ class AlignedExitLaw:
         if not np.array_equal(indices, by_unit[codes]):
             raise ExitUnitSplit("exit unit members must share a category")
 
-        probabilities = np.zeros(len(frame))
+        probabilities, annual = np.zeros(len(frame)), np.zeros(len(frame))
         targets = {k: _target(controls, names) for k, names in groups.items()}
         for i, (category, target) in enumerate(targets.items()):
             selected = (indices == i) & ~excluded
-            probabilities[selected] = _size(
+            probabilities[selected], scale = _scaled(
                 category,
                 target,
                 weights[selected],
@@ -722,6 +733,12 @@ class AlignedExitLaw:
                 entrants[selected],
                 self.timing,
             )
+            # People whose share is zero have a whole-year risk all the same.
+            members = indices == i
+            distinct, at = np.unique(risks[members], return_inverse=True)
+            annual[members] = np.array(
+                [float(min(1, scale * Fraction(float(r)))) for r in distinct]
+            )[at]
         if self.units.unit_column is not None:
             probabilities = _unit_means(codes, weights, probabilities)
         expected = {}
@@ -732,13 +749,39 @@ class AlignedExitLaw:
             )
         result = np.empty_like(probabilities)
         result[order] = probabilities
-        return result, expected
+        whole_year = np.empty_like(annual)
+        whole_year[order] = annual
+        return result, expected, whole_year
 
     def __call__(
         self, survivors: pd.DataFrame, context: PeriodContext
     ) -> np.ndarray:
         """Return each survivor's unit probability in survivor order."""
         return self._solve(survivors, context)[0]
+
+    def annual_risk(
+        self, survivors: pd.DataFrame, context: PeriodContext
+    ) -> np.ndarray:
+        """Return each survivor's own scaled risk for a whole year.
+
+        This is ``min(1, scale * risk)``, before a current arrival's share
+        of the year is applied and before a unit's members are averaged. A
+        schedule applies the share itself, so hand it this risk and never
+        the probability that ``__call__`` returns.
+        """
+        return self._solve(survivors, context)[2]
+
+    @property
+    def sources(self) -> dict[str, dict[str, str]]:
+        """Name each input's source and how far it has been admitted."""
+        inputs = {
+            field.name: getattr(self, field.name).source
+            for field in fields(AlignedExitLaw)
+        }
+        return {
+            name: {"record": source.record, "status": source.status.value}
+            for name, source in inputs.items()
+        }
 
     def expected_exits(
         self, survivors: pd.DataFrame, context: PeriodContext
