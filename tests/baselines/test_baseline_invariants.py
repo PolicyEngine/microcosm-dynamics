@@ -5,8 +5,9 @@ domain is large):
 
 1. **Mortality.**  ``q`` is finite and in [0, 1] for every age 0-120,
    both sexes and every covered year; age 120 repeats age 119; the
-   year-aware model returns ``q[year][sex][min(age, 120)]`` for any
-   frame.
+   year-aware model returns the chance at ``min(age, 120)`` for any
+   frame: ``q`` as published under the legacy baseline, at the age of the
+   last birthday under the 2026 baselines.
 2. **Fertility.**  ASFR covers single ages 14-49, is non-negative and
    below one (a Bernoulli probability per woman-year), and sums to the
    baseline's TFR: exactly (to 1e-12) where the TFR is derived from the
@@ -24,7 +25,8 @@ domain is large):
    level.
 5. **Claiming.**  Every claim-age PMF is non-negative on ages 62-70 and
    sums to one.
-6. **DI.**  Every baseline supplies the 2008 fit (a named gap).
+6. **DI.**  Every baseline supplies the 2008 fit (a named gap); the 2026
+   baselines put the base of its death multiplier at the last birthday.
 7. **Provenance.**  Every recorded file hash is the hash of that file's
    bytes under ``data/external``; derived values carry derived tags.
 
@@ -59,6 +61,7 @@ from populace_dynamics.baselines import (
 )
 from populace_dynamics.baselines.base import (
     SEXES,
+    last_birthday_chance,
     pad_to_max_age,
     replace_awi,
 )
@@ -196,7 +199,7 @@ def test_published_q_are_used_unaltered():
     ages=st.lists(st.integers(0, 140), min_size=1, max_size=40),
     data=st.data(),
 )
-def test_the_year_aware_model_returns_q_at_the_capped_age(
+def test_the_year_aware_model_returns_the_chance_at_the_capped_age(
     name, year, ages, data
 ):
     baseline = get_baseline(name)
@@ -213,9 +216,11 @@ def test_the_year_aware_model_returns_q_at_the_capped_age(
         period_index=1, year=year, draw_index=0, metadata={}
     )
     observed = model(frame, context)
-    qx = baseline.qx(year)
+    chance = baseline.qx(year)
+    if name != "tr2008_intermediate":
+        chance = {sex: last_birthday_chance(q) for sex, q in chance.items()}
     expected = [
-        qx[sex][min(age, MAX_AGE)]
+        chance[sex][min(age, MAX_AGE)]
         for age, sex in zip(ages, sexes, strict=True)
     ]
     assert np.array_equal(observed, np.asarray(expected))
@@ -223,7 +228,9 @@ def test_the_year_aware_model_returns_q_at_the_capped_age(
 
 def test_the_generic_model_refuses_bad_inputs():
     good = {2030: {sex: np.full(MAX_AGE + 1, 0.01) for sex in SEXES}}
-    model = BaselineYearAwareMortality(baseline="INVENTED", qx_by_year=good)
+    model = BaselineYearAwareMortality(
+        baseline="INVENTED", qx_by_year=good, age_footing="exact"
+    )
     frame = pd.DataFrame({"age": [30], "sex": ["female"]})
     with pytest.raises(KeyError, match="no INVENTED mortality for 2031"):
         model.probabilities_for_year(frame, 2031)
@@ -239,13 +246,20 @@ def test_the_generic_model_refuses_bad_inputs():
         model.probabilities_for_year(pd.DataFrame({"age": [30]}), 2030)
     bad = {2030: {"female": np.full(MAX_AGE + 1, 1.5), "male": good[2030]}}
     with pytest.raises(ValueError, match=r"\[0, 1\]"):
-        BaselineYearAwareMortality(baseline="INVENTED", qx_by_year=bad)
+        BaselineYearAwareMortality(
+            baseline="INVENTED", qx_by_year=bad, age_footing="exact"
+        )
     short = {2030: {sex: np.full(MAX_AGE, 0.01) for sex in SEXES}}
     with pytest.raises(ValueError, match="ages 0-120"):
-        BaselineYearAwareMortality(baseline="INVENTED", qx_by_year=short)
+        BaselineYearAwareMortality(
+            baseline="INVENTED", qx_by_year=short, age_footing="exact"
+        )
     with pytest.raises(ValueError, match="single-year"):
         BaselineYearAwareMortality(
-            baseline="INVENTED", qx_by_year=good, bands=((0, 65), (65, 121))
+            baseline="INVENTED",
+            qx_by_year=good,
+            age_footing="exact",
+            bands=((0, 65), (65, 121)),
         )
     with pytest.raises(TypeError):
         model.qx_by_year[2030]["male"] = np.zeros(MAX_AGE + 1)
@@ -502,8 +516,13 @@ def test_every_baseline_supplies_the_2008_di_fit(baseline):
     ours = baseline.di_rates()
     theirs = load_di_entitlement_rates(DIEntitlementSpec())
     assert ours.spec == theirs.spec
+    legacy = isinstance(baseline, TR2008Legacy)
     for name in DI_FIELDS:
+        if name == "population_reference_death" and not legacy:
+            continue  # test_age_footing.py fixes the converted base
         assert _same_values(getattr(ours, name), getattr(theirs, name))
+    added = {} if legacy else {"population_reference_age": "last_birthday"}
+    assert ours.provenance == {**theirs.provenance, **added}
     assert ours.provenance["information_boundary_year"] == 2008
 
 

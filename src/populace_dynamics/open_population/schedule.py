@@ -12,6 +12,7 @@ entrant who exits that year retains both explicit events.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
+from copy import deepcopy
 from numbers import Integral
 from typing import Any
 
@@ -36,6 +37,9 @@ from populace_dynamics.open_population.errors import (
 ScheduleBuilder = Callable[
     [SyntheticPersonIdAllocator], EntrantSchedule | Mapping[int, pd.DataFrame]
 ]
+#: Where the returned metadata keeps the schedule's own record.  None says
+#: that somebody handed in frames without one.
+SCHEDULE_PROVENANCE_KEY = "scheduled_entries_provenance"
 _INT64_MAX = np.iinfo(np.int64).max
 _INT64_MIN = np.iinfo(np.int64).min
 
@@ -44,6 +48,23 @@ class ScheduleIntegerLoss(OpenPopulationError):
     """Refuse a schedule whose roster join changes an integer."""
 
     code = "SCHEDULE_INTEGER_LOSS"
+
+
+class ReservedIdsUnstated(OpenPopulationError):
+    """Refuse a run that doesn't say which person IDs are taken."""
+
+    code = "RESERVED_IDS_UNSTATED"
+
+
+def _reserved(reserved_real_ids: Iterable[int] | None) -> frozenset[int]:
+    """Read the caller's list; only a list that is there can be empty."""
+    if reserved_real_ids is None:
+        raise ReservedIdsUnstated(
+            "pass every ID of the source file as reserved_real_ids, or () "
+            "if nobody was left out; after a restart that's every number "
+            "that the first run ever gave out"
+        )
+    return frozenset(_ids(reserved_real_ids))
 
 
 def _ids(values: Iterable[object]) -> list[int]:
@@ -165,7 +186,7 @@ def prepare_scheduled_entries(
     frames: Mapping[int, pd.DataFrame] | None = None,
     schedule_builder: ScheduleBuilder | None = None,
     metadata: Mapping[str, Any] | None = None,
-    reserved_real_ids: Iterable[int] = (),
+    reserved_real_ids: Iterable[int] | None = None,
 ) -> dict[str, Any]:
     """Return fresh metadata owning one allocator and copied entrant frames.
 
@@ -175,16 +196,27 @@ def prepare_scheduled_entries(
     Both paths refuse any integer loss when joining the opening roster and
     cohorts, including integers in object columns. Float joins that preserve
     the values pass. This check does not change the caller's storage.
+
+    ``reserved_real_ids`` has no default: leaving it out is refused. A
+    number that belongs to somebody outside ``initial_slice`` would
+    otherwise go to a newborn. The metadata keeps a built schedule's
+    ``provenance`` under ``SCHEDULE_PROVENANCE_KEY``.
     """
+    reserved = _reserved(reserved_real_ids)
     if frames is not None and schedule_builder is not None:
         raise ValueError("provide frames or schedule_builder, not both")
     prepared = dict(metadata or {})
-    if {SCHEDULED_ENTRIES_KEY, "synthetic_id_allocator"} & prepared.keys():
+    owned = {
+        SCHEDULED_ENTRIES_KEY,
+        SCHEDULE_PROVENANCE_KEY,
+        "synthetic_id_allocator",
+    }
+    if owned & prepared.keys():
         raise IdOrStreamCollision(
             "metadata cannot supply a separate schedule or allocator"
         )
     initial_ids = _ids(initial_slice["person_id"])
-    reserved = frozenset(_ids(reserved_real_ids))
+    provenance = None
     normalized = _frames(frames) if frames is not None else {}
     known = list(initial_ids)
     known.extend(
@@ -205,9 +237,10 @@ def prepare_scheduled_entries(
     allocator = SyntheticPersonIdAllocator(cursor, reserved_real_ids=reserved)
     if schedule_builder is not None:
         built = schedule_builder(allocator)
-        normalized = _frames(
-            built.frames if isinstance(built, EntrantSchedule) else built
-        )
+        if isinstance(built, EntrantSchedule):
+            provenance = deepcopy(built.provenance)
+            built = built.frames
+        normalized = _frames(built)
         known = list(initial_ids)
         known.extend(
             person_id
@@ -228,6 +261,7 @@ def prepare_scheduled_entries(
     if normalized:
         _check_joins(initial_slice, normalized)
     prepared[SCHEDULED_ENTRIES_KEY] = normalized
+    prepared[SCHEDULE_PROVENANCE_KEY] = provenance
     prepared["synthetic_id_allocator"] = allocator
     try:
         validate_projection_allocator(initial_ids, prepared)
