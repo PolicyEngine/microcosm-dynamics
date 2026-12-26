@@ -7,6 +7,7 @@ from .specification import (
     HoldLastCoefficientPath,
     RelativeRiskSpec,
     RiskDimension,
+    RiskPopulationError,
     UnclassifiedValueError,
 )
 from .step import apply_differential_mortality
@@ -18,6 +19,7 @@ __all__ = [
     "HoldLastCoefficientPath",
     "RelativeRiskSpec",
     "RiskDimension",
+    "RiskPopulationError",
     "UnclassifiedValueError",
     "apply_differential_mortality",
     "normalize_probabilities",
