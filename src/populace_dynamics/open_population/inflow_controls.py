@@ -88,6 +88,19 @@ _FIELDS = (
 _COLUMNS = ("year", "alternative", *_FIELDS)
 #: Donor codes the sealed schedule copies without checking them.
 _DONOR_CODES = ("peinusyr", "prcitshp", "penatvty")
+#: What a donor may say about its family. The sealed schedule copies none.
+_FAMILY = (
+    "marital_status",
+    "spouse_person_id",
+    "partner_person_id",
+    "parent_person_id",
+    "second_parent_person_id",
+    "household_id",
+    "parity",
+)
+#: The one date at which the loop reads an entry age: it ages an arrival
+#: once in its first year (engine/entrant_schedule.py:14–22).
+ENTRY_AGE_AS_OF = "december_31_before_arrival"
 _DECIMAL = re.compile(
     r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[Ee][+-]?[0-9]+)?"
 )
@@ -350,6 +363,24 @@ class InvalidInflowSchedule(OpenPopulationError):
     code = "INVALID_INFLOW_SCHEDULE"
 
 
+class DonorFamilyDropped(OpenPopulationError):
+    """Refuse family columns that the schedule wouldn't carry."""
+
+    code = "DONOR_FAMILY_DROPPED"
+
+
+class EntryAgeDateUnstated(OpenPopulationError):
+    """Refuse donor ages without the date at which they hold."""
+
+    code = "ENTRY_AGE_DATE_UNSTATED"
+
+
+class NetMigrationOpen(OpenPopulationError):
+    """Refuse to replace arrivals who also count toward the outflow."""
+
+    code = "NET_MIGRATION_OPEN"
+
+
 Probability = Callable[
     [pd.DataFrame, int], Sequence[float] | np.ndarray | pd.Series
 ]
@@ -376,8 +407,13 @@ def _dense_codes(cells: list[Any]) -> np.ndarray:
     return np.array(cells, dtype=object)
 
 
-def _donor_snapshot(donor: pd.DataFrame) -> pd.DataFrame:
-    """Check scalar types before the sealed validator coerces numbers."""
+def _donor_snapshot(
+    donor: pd.DataFrame, *, infants: bool = False
+) -> pd.DataFrame:
+    """Check scalar types before the sealed validator coerces numbers.
+
+    With ``infants`` an age of -1 passes: born in the year of arrival.
+    """
     if (
         not isinstance(donor, pd.DataFrame)
         or not all(type(name) is str for name in donor.columns)
@@ -412,12 +448,34 @@ def _donor_snapshot(donor: pd.DataFrame) -> pd.DataFrame:
         _check_amount(weights, InvalidInflowDonor, "donor weight")
         frame["weight"] = weights
         with np.errstate(over="raise"):
-            _validate_donor(frame)
+            if infants:
+                ages = frame["entry_age"].replace(-1, 0)
+                _validate_donor(frame.assign(entry_age=ages))
+            else:
+                _validate_donor(frame)
     except InvalidInflowDonor:
         raise
     except (KeyError, ValueError, TypeError, ArithmeticError) as error:
         raise InvalidInflowDonor("invalid entrant donor") from error
     return frame
+
+
+def _without_infants(frame: pd.DataFrame) -> tuple[pd.DataFrame, float]:
+    """Set aside donors born in the year of arrival; return their share.
+
+    A person enters at the end of the year before arrival, when they
+    weren't born yet.
+    """
+    born = frame["entry_age"].to_numpy() == -1
+    if not born.any():
+        return frame, 0.0
+    rest = frame.loc[~born].copy()
+    if not (rest["weight"] > 0).any():
+        raise InvalidInflowDonor(
+            "every weighted donor was born in the year of arrival"
+        )
+    # The snapshot checked that the whole pool's weight is finite.
+    return rest, float(frame.loc[born, "weight"].sum() / frame["weight"].sum())
 
 
 def _unit(value: object, what: str) -> float:
@@ -459,8 +517,11 @@ def _survival(
     timing: ExitTimingConvention,
     mortality_probability: Probability,
     annual_exit_probability: Probability,
-) -> float:
-    """Average joint survival with the seam's positive donor proportions."""
+) -> tuple[float, np.ndarray]:
+    """Average joint survival with the seam's positive donor proportions.
+
+    Return each donor's exit chance in the entry year beside it.
+    """
     q = _probabilities(mortality_probability, donor, year, "mortality")
     annual = _probabilities(
         annual_exit_probability, donor, year, "annual exit"
@@ -474,20 +535,21 @@ def _survival(
             total = float(weights.sum())
     except (ArithmeticError, ValueError) as error:
         raise TimingBridgeUnresolved("invalid donor survival") from error
+    exits = e
     q, e = q[positive], e[positive]
     # Check even risk-free shares against engine/entrant_schedule.py:249–255.
     with np.errstate(under="ignore"):
         d = weights.to_numpy(dtype=np.float64) / total
         _check_amount(d, TimingBridgeUnresolved, "donor share", zero=False)
         if not q.any() and not e.any():
-            return 1.0
+            return 1.0, exits
         surviving = d * (1 - q) * (1 - e)
     certain = (q == 1) | (e == 1)
     _check_amount(
         surviving, TimingBridgeUnresolved, "survival term", zero=certain
     )
     # Rounding the total weight can put the proportions' sum above one.
-    return min(1.0, math.fsum(surviving))
+    return min(1.0, math.fsum(surviving)), exits
 
 
 @dataclass(frozen=True, slots=True)
@@ -545,7 +607,7 @@ class TimingBridge:
         """Return pre-draw thousands for one year of resident inflow."""
         _resident_inflow(controls)
         year = _integer(year, InvalidInflowSchedule)
-        total, _ = self._size(
+        total, _, _ = self._size(
             _donor_snapshot(donor),
             controls.for_year(year),
             year,
@@ -561,14 +623,14 @@ class TimingBridge:
         year: int,
         mortality_probability: Probability,
         annual_exit_probability: Probability,
-    ) -> tuple[float, float]:
-        """Return the scheduled thousands and the mean survival behind them."""
+    ) -> tuple[float, float, np.ndarray]:
+        """Return scheduled thousands, mean survival and each donor's exits."""
         missing = amounts.keys() - self.arrival_exposure.keys()
         if missing:
             raise TimingBridgeUnresolved(
                 f"missing exposure for {sorted(missing)}"
             )
-        survival = _survival(
+        survival, exits = _survival(
             donor,
             year,
             self.timing,
@@ -590,7 +652,7 @@ class TimingBridge:
         except OverflowError as error:
             raise TimingBridgeUnresolved("timing total overflow") from error
         _check_amount(total, TimingBridgeUnresolved, "scheduled amount")
-        return total, survival
+        return total, survival, exits
 
 
 def _provenance(record: Mapping[str, Any]) -> dict[str, Any]:
@@ -608,6 +670,38 @@ def _provenance(record: Mapping[str, Any]) -> dict[str, Any]:
     return snapshot
 
 
+def _require_net_migration(
+    bridge: TimingBridge,
+    amounts: Mapping[int, Mapping[str, float]],
+    production: bool,
+    net_migration_open: str | None,
+) -> None:
+    """Refuse the case in which leavers are both replaced and counted.
+
+    A control C at year-end with a first-year exit chance e schedules
+    C / (1 - e). The exit law counts the C * e / (1 - e) who leave toward
+    the outflow, so as many residents too few leave, and net migration is
+    that much too high.
+    """
+    if net_migration_open not in (None, "accepted_for_a_test"):
+        raise NetMigrationOpen(
+            'net_migration_open must be "accepted_for_a_test" or left out'
+        )
+    if net_migration_open is not None and not production:
+        return
+    if bridge.timing.entry_year_exit_share == 0:
+        return
+    for year, held in amounts.items():
+        for name, amount in held.items():
+            if amount > 0 and bridge.arrival_exposure.get(name, 1) < 1:
+                raise NetMigrationOpen(
+                    f"{name} in {year} is counted at year-end, and arrivals "
+                    "may leave in their first year: those who do are "
+                    "replaced and also count toward the outflow, so net "
+                    "migration would be too high"
+                )
+
+
 def inflow_schedule_builder(
     donor: pd.DataFrame,
     controls: ComponentControls,
@@ -619,6 +713,8 @@ def inflow_schedule_builder(
     control_provenance: Mapping[str, Any],
     donor_provenance: Mapping[str, Any],
     production: bool,
+    entry_age_as_of: str,
+    net_migration_open: str | None = None,
 ) -> Callable[[SyntheticPersonIdAllocator], EntrantSchedule]:
     """Bind inputs now and allocate only when the harness requests a schedule.
 
@@ -631,7 +727,22 @@ def inflow_schedule_builder(
     bridged. ``provenance["timing_bridge"]`` keeps the resident control, the
     survival and the sources behind it. Discard the allocator if a build
     refuses, because the sealed builder may already have advanced it.
+
+    ``entry_age_as_of`` says when the donors' ages hold. The only answer
+    accepted is ``"december_31_before_arrival"``. Donors of age -1 were born
+    in the year of arrival. They can't enter yet, so the control covers the
+    others' share alone and ``infants_left_out_thousands`` keeps the rest.
+    Family columns are refused, because the sealed builder would drop them:
+    take them off and link the families in the schedule it returns.
+    ``annual_exit_probability`` names whole-year risks, as
+    ``AlignedExitLaw.annual_risk`` returns them. The run compares the
+    first-year chances in ``entry_year_exit_by_donor`` with those it applies.
     """
+    if entry_age_as_of != ENTRY_AGE_AS_OF:
+        raise EntryAgeDateUnstated(
+            f"entry_age must hold on {ENTRY_AGE_AS_OF}; shift the ages of "
+            "a survey taken later"
+        )
     _resident_inflow(controls)
     if type(bridge) is not TimingBridge:
         raise TimingBridgeUnresolved("supply a timing bridge")
@@ -643,7 +754,11 @@ def inflow_schedule_builder(
             TimingBridgeUnresolved, "resident controls"
         )
 
-    frame = _donor_snapshot(donor)
+    frame = _donor_snapshot(donor, infants=True)
+    dropped = [name for name in _FAMILY if name in frame]
+    if dropped:
+        raise DonorFamilyDropped(f"the schedule doesn't carry {dropped}")
+    frame, infant_share = _without_infants(frame)
     control_record = _provenance(control_provenance)
     donor_record = _provenance(donor_provenance)
     if isinstance(years, (str, bytes, bytearray)):
@@ -656,17 +771,32 @@ def inflow_schedule_builder(
         raise InvalidInflowSchedule("supply distinct activation years")
 
     amounts = {year: controls.for_year(year) for year in sorted(requested)}
-    thousands, survivals = {}, {}
+    _require_net_migration(bridge, amounts, production, net_migration_open)
+    thousands, survivals, exits = {}, {}, {}
+    people = [int(person) for person in frame["person_id"]]
     for year, held in amounts.items():
-        thousands[year], survivals[year] = bridge._size(
+        if infant_share:
+            held = {
+                name: amount * (1 - infant_share)
+                for name, amount in held.items()
+            }
+        thousands[year], survivals[year], chances = bridge._size(
             frame, held, year, mortality_probability, annual_exit_probability
         )
+        exits[year] = dict(zip(people, chances.tolist(), strict=True))
     bridge_record = {
         "resident_control_thousands": amounts,
         "mean_entry_year_survival": survivals,
         "scheduled_thousands": thousands,
         "arrival_exposure": dict(bridge.arrival_exposure),
         "entry_year_exit_share": bridge.timing.entry_year_exit_share,
+        "entry_year_exit_by_donor": exits,
+        "entry_age_as_of": entry_age_as_of,
+        "infants_left_out_thousands": {
+            year: math.fsum(held.values()) * infant_share
+            for year, held in amounts.items()
+        },
+        "net_migration_open": net_migration_open,
         "sources": {
             name: {"record": source.record, "status": source.status.value}
             for name, source in (

@@ -46,7 +46,10 @@ def test_gate_requests_reject_target_keywords(keyword):
 def test_gate_runner_refuses_production_request_before_adapters_run():
     with pytest.raises(TypeError, match="requires a GateRunRequest"):
         run_gate(
-            pd.DataFrame(), None, ProductionRequest("tr2026_intermediate")
+            pd.DataFrame(),
+            None,
+            ProductionRequest("tr2026_intermediate"),
+            reserved_real_ids=(),
         )
 
 
@@ -67,7 +70,9 @@ def test_gate_runs_to_its_own_fixed_horizon():
     initial = pd.DataFrame(
         {"person_id": [1], "year": [2025], "age": [25], "weight": [1.0]}
     )
-    result = run_gate(initial, modules, GateRunRequest(horizon=2027))
+    result = run_gate(
+        initial, modules, GateRunRequest(horizon=2027), reserved_real_ids=()
+    )
     assert result.horizon == 2027
     assert result.kind == "gate"
     assert result.scenario is None
@@ -80,6 +85,7 @@ def test_gate_runs_to_its_own_fixed_horizon():
             modules,
             GateRunRequest(horizon=2027),
             target_bundle=object(),
+            reserved_real_ids=(),
         )
 
 
@@ -123,6 +129,7 @@ def test_gate_refuses_unlisted_metadata_before_any_adapter(key):
             modules,
             GateRunRequest(2026),
             metadata={key: object()},
+            reserved_real_ids=(),
         )
     assert not called
 
@@ -155,6 +162,7 @@ def test_gate_allowed_metadata_reaches_advance_age():
             "nawi_by_year": {2026: 123.0},
             "wage_base_by_year": {2026: 456.0},
         },
+        reserved_real_ids=(),
     )
     final = result.projection.slices[-1]
     assert final["nawi"].tolist() == [123.0]
@@ -181,7 +189,7 @@ def test_running_gate_loads_no_project_alignment_module():
             claiming=unchanged, household_composition=unchanged,
         )
         initial = pd.DataFrame({"person_id": [1], "year": [2025], "age": [25], "weight": [1.0]})
-        run_gate(initial, modules, GateRunRequest(2026))
+        run_gate(initial, modules, GateRunRequest(2026), reserved_real_ids=())
         loaded = sorted(name for name in sys.modules
                         if name.startswith("populace_dynamics") and "align" in name.lower())
         assert not loaded, loaded

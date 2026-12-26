@@ -26,6 +26,12 @@ Copy the roster unchanged if none apply. In a birth year, apply these rules.
 * Use the authoritative spouse or partner. Without a link or abroad marker,
   only never_married, divorced or widowed means unpartnered. A missing
   state row always means partner_unknown. Status must be text or missing.
+* A mother whose spouse died in the birth year has no second parent on the
+  roster. Keep his ID in deceased_parent_person_id, because a child can
+  draw on the record of a parent who has died (20 CFR 404.350(a)).
+
+NewbornPacketStep writes the marital result into the roster first
+(open_population/marital_merge.py).
 
 Read distinct nonnegative maternal ordinals from the context mapping.
 Require a Python integer cursor and fresh consecutive IDs in a 1-D int64
@@ -77,17 +83,25 @@ from populace_dynamics.open_population.errors import (
     IdOrStreamCollision,
     OpenPopulationError,
 )
+from populace_dynamics.open_population.marital_merge import (
+    settle_marital_state,
+)
 
 UNLINKED_UNPARTNERED = "unpartnered_mother"
 UNLINKED_PARTNER_OUTSIDE_ROSTER = "partner_outside_roster"
 UNLINKED_PARTNER_UNKNOWN = "partner_unknown"
+UNLINKED_PARTNER_DIED = "partner_died_in_birth_year"
 UNLINKED_REASONS = frozenset(
     {
+        UNLINKED_PARTNER_DIED,
         UNLINKED_UNPARTNERED,
         UNLINKED_PARTNER_OUTSIDE_ROSTER,
         UNLINKED_PARTNER_UNKNOWN,
     }
 )
+
+#: The spouse who died in the birth year, by ID; never a roster link.
+DECEASED_PARENT_COLUMN = "deceased_parent_person_id"
 
 #: The adapter maps these fields into G (docs/design/open_population.md:393).
 NEWBORN_G_FIELDS: Mapping[str, str] = MappingProxyType(
@@ -104,7 +118,12 @@ _STATE_LINKS = (
     SPOUSE_ABROAD_COLUMN,
     "late_spouse_person_id",
 )
-_ROSTER_LINKS = (*_STATE_LINKS, "parent_person_id", SECOND_PARENT_COLUMN)
+_ROSTER_LINKS = (
+    *_STATE_LINKS,
+    "parent_person_id",
+    SECOND_PARENT_COLUMN,
+    DECEASED_PARENT_COLUMN,
+)
 _LINK_YEARS = (SPOUSE_ABROAD_YEAR_COLUMN, "widowhood_year")
 _ROSTER_NUMBERS = {
     *_ROSTER_LINKS,
@@ -332,7 +351,8 @@ def read_second_parents(
     records as one snapshot. Return one link or reason for each mother.
     """
     roster = frame if isinstance(frame, _Roster) else _Roster(frame)
-    return _second_parents(roster, mothers, _normalized_state(marital))
+    parents = _second_parents(roster, mothers, _normalized_state(marital))
+    return {mother: found[:2] for mother, found in parents.items()}
 
 
 def _normalized_state(marital):
@@ -348,6 +368,7 @@ def _normalized_state(marital):
 
 
 def _second_parents(roster, mothers, state):
+    """Give each mother a link or a reason, and a spouse who just died."""
     dated = "year" in state and "year" in roster.frame
     rows = {}
     if len(state):
@@ -370,7 +391,7 @@ def _second_parents(roster, mothers, state):
         year = _cell(roster.frame, "year", position) if dated else None
         row = rows.get((mother, year))
         if row is None:
-            result[mother] = (pd.NA, UNLINKED_PARTNER_UNKNOWN)
+            result[mother] = (pd.NA, UNLINKED_PARTNER_UNKNOWN, pd.NA)
             continue
         if row == -1:
             raise NewbornPacketRefused("a mother has duplicate marital rows")
@@ -382,8 +403,19 @@ def _second_parents(roster, mothers, state):
         if link == mother:
             raise NewbornPacketRefused("a mother cannot be her own parent")
         if link in roster.rows:
-            result[mother] = (link, pd.NA)
+            result[mother] = (link, pd.NA, pd.NA)
             continue
+        late = _cell(state, "late_spouse_person_id", row)
+        widowed = _cell(state, "widowhood_year", row)
+        if link is None and late is not None and widowed is not None:
+            birth_year = _cell(roster.frame, "year", position)
+            if widowed == birth_year:
+                if late == mother:
+                    raise NewbornPacketRefused(
+                        "a mother cannot be her own late spouse"
+                    )
+                result[mother] = (pd.NA, UNLINKED_PARTNER_DIED, late)
+                continue
         abroad = (
             _cell(state, SPOUSE_ABROAD_COLUMN, row)
             if SPOUSE_ABROAD_COLUMN in state
@@ -396,7 +428,7 @@ def _second_parents(roster, mothers, state):
             reason = UNLINKED_UNPARTNERED
         else:
             reason = UNLINKED_PARTNER_UNKNOWN
-        result[mother] = (pd.NA, reason)
+        result[mother] = (pd.NA, reason, pd.NA)
     return result
 
 
@@ -599,6 +631,7 @@ def append_newborn_packet(
         "age": [0] * count,
         "parent_person_id": mothers,
         SECOND_PARENT_COLUMN: [parents[m][0] for m in mothers],
+        DECEASED_PARENT_COLUMN: [parents[m][2] for m in mothers],
         BIRTH_ORDER_COLUMN: [order[m] for m in mothers],
         PARITY_COLUMN: [pd.NA if boy else 0 for boy in male],
     }.items():
@@ -631,7 +664,7 @@ class NewbornPacketStep:
     def __call__(self, frame, context, marital, rng) -> pd.DataFrame:
         """Read births from the marital result (engine/loop.py:67–76)."""
         return append_newborn_packet(
-            frame,
+            settle_marital_state(frame, context, marital),
             getattr(marital, "births", None),
             context,
             marital,

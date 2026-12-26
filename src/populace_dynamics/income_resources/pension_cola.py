@@ -11,11 +11,14 @@ monthly dollars down but gives at least $1 where the cap permits.
 State/local and private options are assumptions for later registration,
 not encoded plan law or selected defaults.
 
-Coverage is adjustment years 2002-2026 and ages 0-120. CPI input means
-growth in average third-quarter CPI-W since the last adjustment base,
-not necessarily growth from the immediately preceding year (5 U.S.C.
-8340(a)-(b), 8462(a)-(b)). Rates are effective December 1. The caller
-tracks the base and the annuity's commencement and statutory category.
+Coverage is adjustment years 2002-2026 and ages 0-120. Price growth comes
+as two index levels: the third quarter's average CPI-W in the last year
+that brought an increase, and this year's (5 U.S.C. 8340(a)-(b),
+8462(a)-(b)). That base is not always the year before: the increase of
+December 2011 counts from 2008, because 2009 and 2010 brought none.
+:func:`last_increase_base` finds it. Two levels have no unit to mistake; a
+growth rate can be 1.2 or 0.012. Rates are effective December 1. The caller
+tracks the annuity's commencement and statutory category.
 The first-increase month count includes any fraction of a month.
 
 The rate helper does not compute disability benefit components, survivor
@@ -30,10 +33,20 @@ from __future__ import annotations
 
 import json
 import math
+from collections.abc import Mapping
 from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal
 from enum import Enum
+from fractions import Fraction
 from numbers import Real
 from pathlib import Path
+
+
+class PensionColaError(ValueError):
+    """Price inputs that aren't two index levels, or lack a year."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(f"{code}: {message}")
+        self.code = code
 
 
 class FederalPensionPlan(str, Enum):
@@ -90,17 +103,87 @@ def _finite_number(value: float, name: str) -> Decimal:
     return Decimal(str(value))
 
 
+_ABSENT = object()
+
+
+def _index_level(value: object) -> Fraction:
+    if isinstance(value, Decimal) and value.is_finite():
+        level = value
+    else:
+        level = _finite_number(value, "an index level")
+    if level <= 0:
+        raise PensionColaError(
+            "INVALID_INDEX_LEVELS", "an index level must be positive"
+        )
+    return Fraction(level)
+
+
+def _price_growth(price_index: object, price_index_change: object) -> Fraction:
+    """Unrounded growth between two index levels, as an exact fraction."""
+    if price_index is _ABSENT or price_index_change is not _ABSENT:
+        raise PensionColaError(
+            "GROWTH_WITHOUT_LEVELS",
+            "give price_index=(base, current), the third quarter's average "
+            "CPI-W in the last year that brought an increase and this "
+            "year's; a growth rate alone can't say whether it's in percent",
+        )
+    if not isinstance(price_index, (tuple, list)) or len(price_index) != 2:
+        raise PensionColaError(
+            "INVALID_INDEX_LEVELS", "price_index holds two index levels"
+        )
+    base, current = map(_index_level, price_index)
+    return current / base - 1
+
+
+def _rounded(growth: Fraction, unit: Decimal) -> Decimal:
+    """Round growth to a multiple of ``unit``, halves up."""
+    return unit * math.floor(growth / Fraction(unit) + Fraction(1, 2))
+
+
+def last_increase_base(averages: Mapping[int, float], year: int) -> float:
+    """Return the index level from which the increase of ``year`` counts.
+
+    ``averages`` holds the third quarter's average CPI-W by year. Its first
+    year has to be one that brought an increase, and no year between it and
+    ``year`` may be missing. A year brings an increase if growth since the
+    last one rounds to at least a tenth of a percent.
+    """
+    if not averages or type(year) is not int or year <= min(averages):
+        raise PensionColaError(
+            "INVALID_INDEX_LEVELS",
+            "the averages must start before the year of the increase",
+        )
+    first = min(averages)
+    missing = sorted(set(range(first, year)) - set(averages))
+    if missing:
+        raise PensionColaError(
+            "INVALID_INDEX_LEVELS", f"no third-quarter average for {missing}"
+        )
+    unit = Decimal(_parameters()["rate_rounding_unit"])
+    base = averages[first]
+    _index_level(base)
+    for later in range(first + 1, year):
+        growth = _price_growth((base, averages[later]), _ABSENT)
+        if _rounded(growth, unit) > 0:
+            base = averages[later]
+    return base
+
+
 def federal_pension_cola_rate(
     *,
     year: int,
     plan: FederalPensionPlan,
-    price_index_change: float,
+    price_index: tuple[float, float] = _ABSENT,
     age: float,
     annuity_category: FederalAnnuityCategory,
     first_increase_months: int = 12,
+    price_index_change: object = _ABSENT,
 ) -> float:
     """Return a fractional COLA rate from statutory CPI and annuity state.
 
+    ``price_index`` is ``(base, current)``, the third quarter's average CPI-W
+    in the last year that brought an increase and this year's. The old
+    ``price_index_change`` is refused (``GROWTH_WITHOUT_LEVELS``).
     ``first_increase_months`` is 0-12 for the first increase, and 12 for
     subsequent increases. It is the statutory month count, not an age
     fraction. ``age`` is age on December 1, the increase's effective date
@@ -121,7 +204,7 @@ def federal_pension_cola_rate(
         raise ValueError(
             "unsupported federal plan or annuity category"
         ) from exc
-    growth = _finite_number(price_index_change, "price_index_change")
+    growth = _price_growth(price_index, price_index_change)
     owner_age = _finite_number(age, "age")
     if not 0 <= owner_age <= parameters["maximum_age"]:
         raise ValueError("age outside federal COLA coverage [0, 120]")
@@ -150,7 +233,7 @@ def federal_pension_cola_rate(
     if growth <= 0:
         return 0.0
     rate_unit = Decimal(parameters["rate_rounding_unit"])
-    rounded_growth = growth.quantize(rate_unit, rounding=ROUND_HALF_UP)
+    rounded_growth = _rounded(growth, rate_unit)
     if plan == FederalPensionPlan.CSRS:
         rate = rounded_growth
     else:
@@ -168,7 +251,7 @@ def federal_pension_cola_rate(
         reduction = Decimal(parameters["fers"]["high_growth_reduction"])
         rate = (
             min(rounded_growth, plateau)
-            if growth <= breakpoint
+            if growth <= Fraction(breakpoint)
             else rounded_growth - reduction
         )
     rate = (rate * first_increase_months / 12).quantize(
@@ -224,15 +307,21 @@ def cola_adjusted_monthly_annuity(
 
 
 def assumed_pension_cola_rate(
-    *, assumption: PensionColaAssumption, price_index_change: float
+    *,
+    assumption: PensionColaAssumption,
+    price_index: tuple[float, float] = _ABSENT,
+    price_index_change: object = _ABSENT,
 ) -> float:
-    """Evaluate an explicitly selected proposed assumption, not plan law."""
+    """Evaluate an explicitly selected proposed assumption, not plan law.
+
+    ``price_index`` works as in :func:`federal_pension_cola_rate`.
+    """
     try:
         assumption = PensionColaAssumption(assumption)
     except (TypeError, ValueError) as exc:
         raise ValueError("unsupported pension COLA assumption") from exc
-    growth = _finite_number(price_index_change, "price_index_change")
+    growth = _price_growth(price_index, price_index_change)
     if assumption == PensionColaAssumption.PRIVATE_FIXED_NOMINAL:
         return 0.0
-    cap = Decimal(_parameters()["proposed_state_local_cap"])
-    return float(min(max(Decimal(0), growth), cap))
+    cap = Fraction(_parameters()["proposed_state_local_cap"])
+    return float(min(max(Fraction(0), growth), cap))
