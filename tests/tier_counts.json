@@ -160,6 +160,7 @@
     "tests/group_breakdowns/test_track_u_registered_script.py": {"artifact": 1},
     "tests/group_breakdowns/test_uniform_cut.py": {"artifact": 14},
     "tests/group_breakdowns/test_uniform_cut_properties.py": {"unit": 18},
+    "tests/harness/test_career_change_score.py": {"unit": 186},
     "tests/harness/test_epuf_cells.py": {"unit": 16},
     "tests/harness/test_epuf_fill_gate.py": {"unit": 47},
     "tests/harness/test_epuf_fill_scoring.py": {"unit": 10},
