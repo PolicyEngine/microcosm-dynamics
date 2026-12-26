@@ -498,6 +498,7 @@
     "tests/test_m7_external_vintage_boundary.py": {"artifact": 3},
     "tests/test_mermin_report_title.py": {"artifact": 16},
     "tests/test_minimum_benefits_spec.py": {"unit": 19},
+    "tests/test_monthly_claiming.py": {"unit": 100},
     "tests/test_mortality_floors.py": {"integration_psid": 10},
     "tests/test_mortality_observer.py": {"unit": 58},
     "tests/test_nchs_asfr.py": {"artifact": 8},

@@ -378,6 +378,7 @@ def test_post_review_sources_are_outside_historical_reducer_identity():
         Path("src/populace_dynamics/claim_months.py"),
         Path("src/populace_dynamics/claim_response.py"),
         Path("src/populace_dynamics/claim_table_tests.py"),
+        Path("src/populace_dynamics/monthly_claiming.py"),
     )
     assert reducer.POST_REVIEW_SHARED_SOURCE_BLOBS == {
         Path(
