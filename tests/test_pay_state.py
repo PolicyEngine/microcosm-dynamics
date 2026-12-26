@@ -35,6 +35,16 @@ def test_people_without_an_earnings_model_are_counted_as_missing():
     ]
 
 
+def test_a_known_zero_is_not_counted_as_pay():
+    # Somebody whom the model describes, and who doesn't work.
+    (count,) = count_by_age([(2030, 40, 3.0, pay_state(40, 0.0, True))])
+    assert (count.state, count.people, count.weight) == (
+        PayState.KNOWN_ZERO,
+        1,
+        3.0,
+    )
+
+
 def test_each_state_has_its_amount():
     assert pay_state(45, 100.0, True) == Pay(PayState.KNOWN_AMOUNT, 100.0)
     assert pay_state(45, 0.0, np.True_) == Pay(PayState.KNOWN_ZERO, 0.0)

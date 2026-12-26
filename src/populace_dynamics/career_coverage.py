@@ -15,7 +15,10 @@ with its reason.
   defaults: the caller names it. Filled years (an odd year that no wave
   asked about, taken from its neighbors) and projected years count toward
   the covered share, as in the finished runs, and the shares are shown
-  apart. Years before a known year of entry aren't filled with later pay.
+  apart. The result keeps its rule.
+* A :class:`RecordedCareer` that knows the year of entry reads a filled year
+  before it as unknown, because later pay may have filled it. Pay that is
+  recorded for such a year stays known: people come, leave and come back.
 * :func:`counts` counts people and weight by reason, age and sex.
 * :func:`amount_from` works out an amount from complete careers only.
 
@@ -217,7 +220,9 @@ class RecordedCareer:
     ``claim_year`` is the year in which the person claims, or ``None``. The
     covered share counts the years before it. ``entered`` is the year in
     which the person came to the country, :data:`BORN_HERE` or
-    :data:`ENTRY_UNKNOWN`. ``years`` is copied.
+    :data:`ENTRY_UNKNOWN`. ``years`` is copied. A ``filled`` year before a
+    known year of entry becomes ``unknown`` in the copy: its amount came
+    from the years beside it, and those can be years after the entry.
     """
 
     person: Person
@@ -252,6 +257,9 @@ class RecordedCareer:
                     "somebody came to the country before the year of birth",
                 )
             object.__setattr__(self, "entered", entered)
+            for year, item in years.items():
+                if year < entered and item.origin is Origin.FILLED:
+                    years[year] = CareerYear(None, Origin.UNKNOWN)
 
 
 @dataclass(frozen=True)
@@ -307,7 +315,7 @@ class Career:
 
     ``years`` holds an amount for every year of the rule's ages up to the
     claim, and for each recorded year outside them. The three shares are of
-    the rule's years.
+    the rule's years. ``rule`` is the rule that completed the career.
     """
 
     person: Person
@@ -317,17 +325,22 @@ class Career:
     share_projected: Fraction
     labels: tuple[str, ...]
     unknown_outside: tuple[int, ...]
+    rule: CoverageRule
 
 
 @dataclass(frozen=True)
 class NoCareer:
-    """Somebody without a career, and why. No amount follows from it."""
+    """Somebody without a career, and why. No amount follows from it.
+
+    ``rule`` is the rule that she or he was asked about.
+    """
 
     person: Person
     reason: NoCareerReason
     share_known: Fraction
     share_filled: Fraction
     share_projected: Fraction
+    rule: CoverageRule
 
 
 @dataclass(frozen=True)
@@ -414,6 +427,8 @@ def careers_with_origin(
     22. ``claim_years`` gives the claim year by person; whoever isn't in it
     hasn't claimed. ``entry_years`` gives ``RecordedCareer.entered`` by
     person, and every member has to be in it. Neither may name anybody else.
+    The cohort fills an odd year without asking when somebody came; the
+    :class:`RecordedCareer` takes that back before a known year of entry.
     """
     careers = getattr(cohort, "careers", None)
     if not isinstance(careers, pd.DataFrame) or (
@@ -654,7 +669,9 @@ def complete_career(
     elif not any(amounts.values()):
         reason = NoCareerReason.KNOWN_NO_PAY
     if reason is not None:
-        return NoCareer(person=career.person, reason=reason, **shares)
+        return NoCareer(
+            person=career.person, reason=reason, rule=rule, **shares
+        )
 
     labels: tuple[str, ...] = ()
     if empty and not own_mean:
@@ -679,6 +696,7 @@ def complete_career(
                 if item.origin is Origin.UNKNOWN and year not in inside
             )
         ),
+        rule=rule,
         **shares,
     )
 

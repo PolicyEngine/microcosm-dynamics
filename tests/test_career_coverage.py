@@ -151,6 +151,20 @@ def test_her_own_zeros_count_in_her_mean():
     assert complete_career(career, rule, FLAT).years[2001] == 25.0
 
 
+@pytest.mark.parametrize("origin", [*Origin][:3])
+def test_filled_and_projected_pay_counts_in_her_mean(origin):
+    # Ages 22 to 26. Three known years over their index: 1, 0 and 1. The
+    # fourth, 260 over 130, is 2 whatever its origin. The mean is 1.
+    rule = dataclasses.replace(ACCEPTED, last_age=26)
+    index = dict(zip(range(2000, 2005), range(100, 150, 10), strict=True))
+    pay = {2000: 100.0, 2001: 0.0, 2002: None, 2004: 140.0}
+    career = _recorded(1978, pay | {2003: (260.0, origin)})
+    result = complete_career(career, rule, index)
+    assert result.years[2002] == pytest.approx(120.0)
+    shares = (result.share_known, result.share_filled, result.share_projected)
+    assert sum(shares) == Fraction(4, 5)
+
+
 def test_pay_outside_the_ages_does_not_enter_her_mean():
     rule = CoverageRule(
         22, 24, Fraction(2, 3), UnknownYears.OWN_MEAN, "invented"
@@ -217,6 +231,35 @@ def test_the_share_ends_the_year_before_the_claim():
     assert claimed.share_known == 1 and max(claimed.years) == 1999
     late = complete_career(_recorded(1950, years, claim=2020), ACCEPTED, FLAT)
     assert late.share_known == Fraction(28, 40)
+
+
+def test_records_that_end_in_2010_reach_32_years_only_up_to_1957():
+    def career(birth, claim=None):
+        years = dict.fromkeys(range(birth + 22, 2011), 100.0)
+        return complete_career(
+            _recorded(birth, years, claim=claim), ACCEPTED, FLAT
+        )
+
+    assert career(1957).share_known == Fraction(32, 40)
+    assert isinstance(career(1957), Career)
+    assert career(1958).reason is NoCareerReason.COVERAGE_TOO_LOW
+    assert career(1958).share_known == Fraction(31, 40)
+    # An early claim ends the years that have to be covered.
+    claimed = career(1958, claim=2010)
+    assert isinstance(claimed, Career) and claimed.share_known == 1
+    assert sorted(claimed.years) == list(range(1980, 2011))
+
+
+def test_a_result_names_the_rule_that_it_was_completed_under():
+    shorter = dataclasses.replace(ACCEPTED, last_age=60)
+    softer = dataclasses.replace(ACCEPTED, least_share=Fraction(1, 2))
+    rules = (ACCEPTED, AS_ZERO, shorter, softer)
+    whole = _recorded(1950, dict.fromkeys(range(1972, 2012), 100.0))
+    for record, kind in ((whole, Career), (_recorded(1950, {}), NoCareer)):
+        results = [complete_career(record, rule, FLAT) for rule in rules]
+        assert {type(result) for result in results} == {kind}
+        assert [result.rule for result in results] == list(rules)
+        assert len(set(result.rule for result in results)) == 4
 
 
 def test_unknown_years_outside_the_ages_are_listed_and_not_filled():
@@ -293,6 +336,70 @@ def test_only_unknown_years_at_the_ages_of_the_rule_count():
     assert _born_1950(1980, years=years) == _born_1950(BORN_HERE, years=years)
     result = _born_1950(1981, years=years)
     assert result.reason is NoCareerReason.BEFORE_ENTRY
+
+
+def _came_1998(entered, rule, more=None):
+    """Born in 1975, $40,000 in each even year from 1998 to 2010.
+
+    The odd years are filled as the career code fills them, 1997 from 1998
+    alone. Projected pay runs to 2036, the year of age 61.
+    """
+    years = {year: 40_000.0 for year in range(1998, 2011, 2)}
+    filled = (40_000.0, Origin.FILLED)
+    years |= dict.fromkeys(range(1997, 2010, 2), filled)
+    projected = (40_000.0, Origin.PROJECTED)
+    years |= dict.fromkeys(range(2011, 2037), projected)
+    career = _recorded(1975, years | (more or {}), entered=entered)
+    return career, complete_career(career, rule, FLAT)
+
+
+def test_a_year_filled_from_pay_after_the_entry_is_unknown():
+    _, result = _came_1998(1998, ACCEPTED)
+    assert isinstance(result, NoCareer)
+    assert result.reason is NoCareerReason.BEFORE_ENTRY
+    assert (result.share_known, result.share_filled) == (
+        Fraction(7, 40),
+        Fraction(6, 40),
+    )
+    _, result = _came_1998(1998, AS_ZERO)
+    assert result.years[1997] == 0.0
+    assert set(result.years) == set(range(1997, 2037))
+    assert sum(result.years.values()) == 39 * 40_000.0
+    assert result.labels == (UNKNOWN_YEARS_AS_ZERO,)
+
+
+def test_only_filled_years_before_the_entry_become_unknown():
+    unknown = CareerYear(None, Origin.UNKNOWN)
+    filled = CareerYear(40_000.0, Origin.FILLED)
+    # The year of entry itself stays filled, and so does each year after.
+    career, result = _came_1998(1997, ACCEPTED)
+    assert career.years[1997] == filled and isinstance(result, Career)
+    # Nothing changes for somebody born here or without a known entry year.
+    for entered in (BORN_HERE, ENTRY_UNKNOWN):
+        career, result = _came_1998(entered, ACCEPTED)
+        assert career.years[1997] == filled
+        assert result.years[1997] == 40_000.0 and result.labels == ()
+    # People come, leave and come back: recorded pay before stays known.
+    more = {1996: 5_000.0, 1994: 0.0, 1995: (2_500.0, Origin.FILLED)}
+    career, result = _came_1998(2001, AS_ZERO, more)
+    became = {year for year, item in career.years.items() if item == unknown}
+    assert became == {1995, 1997, 1999}
+    assert career.years[1996] == CareerYear(5_000.0, Origin.KNOWN)
+    assert result.years[1996] == 5_000.0 and result.years[1998] == 40_000.0
+    # 1995 lies before the ages of the rule, so it's listed there.
+    assert result.unknown_outside == (1995,)
+
+
+def test_a_record_without_pay_since_a_late_entry_is_before_entry():
+    # She came at 28 and never had pay since: nobody knows the years before.
+    years = dict.fromkeys(range(1978, 2012), 0.0)
+    result = _born_1950(1978, years=years)
+    assert result.reason is NoCareerReason.BEFORE_ENTRY
+    assert amount_from(sum, result) == NoAmount((result,))
+    # With zeros for unknown years she has no pay, and the rule tells why.
+    result = _born_1950(1978, AS_ZERO, years=years)
+    assert result.reason is NoCareerReason.KNOWN_NO_PAY
+    assert result.rule == AS_ZERO and result.share_known == Fraction(34, 40)
 
 
 def test_the_share_is_asked_before_the_entry_year():
@@ -447,6 +554,40 @@ def test_pay_before_22_comes_back_from_the_panel(raw):
     )[pid]
     assert career.years[year] == CareerYear(4_321.0, Origin.KNOWN)
     assert career.claim_year == 2009
+
+
+def test_the_cohort_fills_a_year_before_the_entry_and_it_is_taken_back(raw):
+    births = psid2010.build_psid2010_cohort(raw).persons
+    young = births[births["birth_year"].between(1955, 1975)].iloc[0]
+    pid, birth = int(young["person_id"]), int(young["birth_year"])
+    panel = raw.observed_earnings
+    row = panel.iloc[[0]].assign(person_id=pid, earnings=40_000.0)
+    rows = [
+        row.assign(period=year, age=year - birth)
+        for year in range(1998, 2011, 2)
+    ]
+    panel = pd.concat([panel[panel["person_id"] != pid], *rows])
+    panel = panel.reset_index(drop=True)
+    cohort = psid2010.build_psid2010_cohort(
+        dataclasses.replace(raw, observed_earnings=panel, provenance={})
+    )
+    built = cohort.careers.set_index(["person_id", "year"])
+    assert built.loc[(pid, 1997), "provenance"] == "gap_imputed"
+    assert built.loc[(pid, 1997), "earnings"] == 40_000.0
+    rule = dataclasses.replace(
+        ACCEPTED, first_age=1997 - birth, last_age=2010 - birth
+    )
+    found = {}
+    for entered in (1998, BORN_HERE):
+        entry = _born_here(cohort) | {pid: entered}
+        career = careers_with_origin(
+            cohort, panel, claim_years={}, entry_years=entry
+        )[pid]
+        found[entered] = complete_career(career, rule, FLAT)
+    assert found[1998].reason is NoCareerReason.BEFORE_ENTRY
+    assert found[1998].share_known == Fraction(7, 14)
+    assert found[1998].share_filled == Fraction(6, 14)
+    assert found[BORN_HERE].years[1997] == 40_000.0
 
 
 def test_a_panel_that_goes_on_after_the_cohort_year_is_no_mismatch(
