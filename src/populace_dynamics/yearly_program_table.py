@@ -19,16 +19,6 @@ Funds and rates follow the law:
   on "payments from such payor fund". It doesn't divide the tax of one unit
   that both funds paid, so that tax has a column of its own.
 
-As a rule, 42 U.S.C. 402(k)(2) pays a person one benefit a month at most on
-other people's records. The payment rules answer nobody who has two, but they
-see one household at a time. So the table refuses such a person too.
-
-42 U.S.C. 402(k)(3)(A) takes a person's own benefit off one on somebody
-else's record. The payment rules do so when they price both records together,
-and ``family_month`` checks that they knew of both. If the two benefits stand
-in two families in a month, the table can't check that and refuses the person.
-A refused month names nobody, so the table can't see such a person there.
-
 A month's benefit is paid in the next month, so year Y holds December Y-1 to
 November Y. 42 U.S.C. 909(a) can bring December's payment forward into
 December. For the trust fund ratio 909(c) counts it on its regular day, and so
@@ -119,21 +109,6 @@ def _text(value: object, name: str) -> None:
 def _whole(value: object, name: str) -> None:
     if type(value) is not int or value < 0:
         raise InvalidRowError(f"{name} must be an integer of at least 0")
-
-
-def _named_keys(**mappings: object) -> None:
-    """Require every key to be a name. Anything but a mapping passes."""
-    for name, mapping in mappings.items():
-        if isinstance(mapping, Mapping):
-            for key in mapping:
-                _text(key, f"a key of {name}")
-
-
-def _whole_year_keys(mapping: object, name: str) -> None:
-    if not isinstance(mapping, Mapping):
-        raise InvalidRowError(f"{name} must be a mapping")
-    if any(type(key) is not int for key in mapping):
-        raise InvalidRowError(f"a key of {name} must be an integer year")
 
 
 def _fraction(value: object, name: str) -> Fraction:
@@ -360,10 +335,8 @@ def family_month(
     whole dollar (42 U.S.C. 415(g)), before the Medicare premium.
 
     ``person_weights`` maps exactly the people whom the outcome pays to their
-    weights, also somebody whose payment comes to $0.
-
-    Every key of the three mappings has to be a name, also for a refused
-    outcome. Nothing else of ``person_weights`` is read then.
+    weights, also somebody whose payment comes to $0. It isn't read for a
+    refused outcome.
 
     The outcome's own weight goes to the month, never to a payment. It's the
     weight by which a month counts as answered or refused: the sum of the
@@ -375,17 +348,8 @@ def family_month(
 
     A row's ``own_benefit`` is never added, because that person's own record
     pays it. So that record must be among the household's, also for an own
-    benefit of $0. The other way round, a record that pays a person's own
-    benefit asks for it on the person's row, because the payment rules only
-    take off what they know of (42 U.S.C. 402(k)(3)(A)). They refuse a
-    worker as a beneficiary on their own record, and so does this function,
-    because ``worker_ids`` can still name one.
+    benefit of $0.
     """
-    _named_keys(
-        worker_ids=worker_ids,
-        own_withheld=own_withheld,
-        person_weights=person_weights,
-    )
     if type(outcome) is not g.FamilyOutcome:
         raise InvalidRowError("outcome must be a FamilyOutcome")
     try:
@@ -425,7 +389,6 @@ def family_month(
         for key, record in records.items()
     }
     paid: list[tuple[str, str, str, int]] = []
-    undeclared: list[tuple[str, str]] = []
     for key, record in sorted(records.items()):
         worker, kind = worker_ids[key], record.kind.value
         if withheld[key] > (record.worker_benefit or 0):
@@ -436,26 +399,13 @@ def family_month(
         for row in record.beneficiaries:
             person = row.beneficiary_id
             # An own benefit of $0 is declared too, and needs its record.
-            own, held = row.own_benefit, paid_own.get(person)
-            if own is not None and own != held:
+            own = row.own_benefit
+            if own is not None and paid_own.get(person) != own:
                 raise OwnRecordMissingError(
                     "no given record pays a person's own benefit"
                 )
-            if person == worker:
-                raise InvalidRowError(
-                    "worker_ids makes somebody a beneficiary on their own "
-                    "record"
-                )
-            if own != held:
-                undeclared.append((worker, person))
             cents = 100 * row.whole_dollar_auxiliary
             paid.append((person, worker, kind, cents))
-    if undeclared:
-        raise InvalidRowError(
-            "a person's own benefit isn't declared beside one as a family "
-            f"member or survivor in {benefit_month}: "
-            + _listed(min(map(sorted, undeclared)))
-        )
     if not isinstance(person_weights, Mapping) or set(person_weights) != {
         person for person, *_ in paid
     }:
@@ -496,85 +446,39 @@ def _ordinal(month: g.YearMonth) -> int:
     return 12 * month.year + month.month - 1
 
 
-def _listed(names: Iterable[str]) -> str:
-    """Name two or more records in sorted order."""
-    *others, last = sorted(names)
-    return f"{', '.join(others)} and {last}"
-
-
 def _check_families(
     rows: tuple[FamilyMonth, ...], years: tuple[int, ...]
 ) -> None:
-    """Require one record a worker, one weight a person, one payment a month
-    as a family member or survivor, an own benefit in that payment's family,
-    no skipped month and whole years.
-
-    Each rule sees all rows before the next one speaks, and names its first
-    case in sorted order. So the same rows give the same message in any order.
-    """
+    """Require one record a worker, one weight a person, no skipped month
+    and whole years."""
     _unique(
         ((row.family_id, _ordinal(row.benefit_month)) for row in rows),
         "a family's month",
     )
+    family_of: dict[tuple[int, str], tuple[str, str]] = {}
+    months: dict[str, list[int]] = defaultdict(list)
+    weights: dict[str, Fraction] = {}
     for row in rows:
+        month = _ordinal(row.benefit_month)
+        months[row.family_id].append(month)
         _unique(
             ((p.worker_id, p.person_id) for p in row.payments),
             "a person on a worker's record",
         )
-    months: dict[str, list[int]] = defaultdict(list)
-    family_of: dict[tuple[g.YearMonth, str], str] = {}
-    kind_of: dict[tuple[g.YearMonth, str], str] = {}
-    weight_of: dict[str, Fraction] = {}
-    # By month and person: the family that pays the own benefit, and the
-    # families and records that pay one as a family member or survivor.
-    own_family: dict[tuple[g.YearMonth, str], str] = {}
-    as_family: dict[tuple[g.YearMonth, str], list[tuple[str, str]]] = (
-        defaultdict(list)
-    )
-    two_families = two_kinds = two_weights = False
-    for row in rows:
-        family, month = row.family_id, row.benefit_month
-        months[family].append(_ordinal(month))
         for payment in row.payments:
-            worker, person = payment.worker_id, payment.person_id
-            kind, weight = payment.record_kind, payment.weight
-            two_families |= (
-                family_of.setdefault((month, worker), family) != family
+            family, kind = family_of.setdefault(
+                (month, payment.worker_id),
+                (row.family_id, payment.record_kind),
             )
-            two_kinds |= kind_of.setdefault((month, worker), kind) != kind
-            two_weights |= weight_of.setdefault(person, weight) != weight
-            # The worker of a survivor record is dead, so nobody has an own
-            # benefit there.
-            if person == worker and kind != "survivor":
-                own_family[month, person] = family
-            else:
-                as_family[month, person].append((family, worker))
-    if two_families:
-        raise DuplicateRowError("a worker's record appears in two families")
-    if two_kinds:
-        raise InvalidRowError("a worker's record has two kinds")
-    if two_weights:
-        raise InvalidRowError("a person has two weights")
-    several = [key for key, held in as_family.items() if len(held) > 1]
-    if several:
-        month, person = min(several)
-        raise InvalidRowError(
-            "a person is paid as a family member or survivor on more than "
-            f"one record in {month}: "
-            + _listed(worker for _, worker in as_family[month, person])
-        )
-    apart = [
-        key
-        for key, ((family, _),) in as_family.items()
-        if own_family.get(key, family) != family
-    ]
-    if apart:
-        month, person = min(apart)
-        ((_, worker),) = as_family[month, person]
-        raise InvalidRowError(
-            "a person's own benefit and one as a family member or survivor "
-            f"stand in two families in {month}: " + _listed((person, worker))
-        )
+            if family != row.family_id:
+                raise DuplicateRowError(
+                    "a worker's record appears in two families"
+                )
+            if kind != payment.record_kind:
+                raise InvalidRowError("a worker's record has two kinds")
+            held = weights.setdefault(payment.person_id, payment.weight)
+            if held != payment.weight:
+                raise InvalidRowError("a person has two weights")
     for ordinals in months.values():
         if max(ordinals) - min(ordinals) + 1 != len(ordinals):
             raise FamilyGapError("a family skips a month")
@@ -717,13 +621,8 @@ def build_yearly_program_table(
 
     Every year needs all twelve benefit months, and every block rows with
     weight. ``PayrollInputError`` passes through from the payroll rules.
-
-    A person who's paid on an own record and, in the same month, on somebody
-    else's needs both in one ``FamilyMonth``. Every key of
-    ``payroll_parameters`` has to be an integer, also of an unused year.
     """
     years = _check_years(years)
-    _whole_year_keys(payroll_parameters, "payroll_parameters")
     family_months = _typed(family_months, FamilyMonth)
     people = _typed(people, PersonYear)
     refused_people = _typed(refused_people, RefusedPersonYear)
@@ -744,11 +643,9 @@ def build_yearly_program_table(
                 if type(row) is FamilyMonth
                 else row.year
             )
+            if year not in years:
+                raise YearsError(f"a row belongs to {year}, outside the table")
             held[year].append(row)
-        if outside := held.keys() - set(years):
-            raise YearsError(
-                f"a row belongs to {min(outside)}, outside the table"
-            )
     _unique(
         ((row.person_id, row.year) for row in (*people, *refused_people)),
         "a person's year",
