@@ -23,6 +23,7 @@ from populace_dynamics.open_population.errors import OpenPopulationError
 from populace_dynamics.open_population.gate_scoring import (
     Comparison,
     InvalidGateTable,
+    LevelMissing,
     PlanChanged,
     RecordNotFrozen,
     RepeatMissing,
@@ -995,6 +996,7 @@ def test_every_refusal_has_its_own_code():
         RepeatMissing: "REPEAT_MISSING",
         RepeatsIdentical: "REPEATS_IDENTICAL",
         TooFewRepeats: "TOO_FEW_REPEATS",
+        LevelMissing: "LEVEL_MISSING",
         InvalidGateTable: "INVALID_GATE_TABLE",
     }
     for refusal, code in codes.items():
@@ -1237,10 +1239,15 @@ def test_two_halves_matches_random_halves_of_a_survey():
     assert plan.table["tolerance"][0] == pytest.approx(drawn, rel=0.08)
 
 
+#: Planned levels at which moves of these tests don't round away.
+LEVELS = {"reference": 100.0, "run": 100.0}
+
+
 def _rates_a(plan=None, noise=None, profiles=None, **changes: object):
     """Take one cell's pass rates after the named changes."""
     row = {
         "cell": "a",
+        **LEVELS,
         "reference_variance": None,
         "design_variance": 1.0,
         "seed_variance": 1.0,
@@ -1268,7 +1275,10 @@ def test_pass_rates_match_the_normal_curve():
         allowances=_allowances(dict.fromkeys(names, 10.0)),
     )
     noise = pd.DataFrame({"cell": names}).assign(
-        reference_variance=None, design_variance=4.0, seed_variance=2.5
+        **LEVELS,
+        reference_variance=None,
+        design_variance=4.0,
+        seed_variance=2.5,
     )
     errors = {"true": 0.0, "near": 4.0, "limit": 10.0, "far": 20.0}
     profiles = pd.DataFrame(
@@ -1372,6 +1382,23 @@ def test_shares_come_with_wilson_bounds():
         assert line.upper == pytest.approx(centre + half, abs=1e-9)
 
 
+def test_all_profiles_meet_the_same_errors():
+    errors = {"true": 0.0, "one": 2.0, "same": 2.0}
+    profiles = [
+        {"profile": name, "cell": "a", "distance": error}
+        for name, error in errors.items()
+    ]
+    rates = _rates_a(
+        noise={"design_variance": 9.0}, profiles=profiles, trials=5000
+    )
+    true, one, same = (
+        rates.loc[rates["profile"] == name, "share"].tolist()
+        for name in errors
+    )
+    assert one == same != true
+    assert 0.2 < one[0] < 0.9
+
+
 def test_the_same_seed_gives_the_same_rates():
     noise = {"design_variance": 9.0}
     assert_frame_equal(_rates_a(noise=noise), _rates_a(noise=noise))
@@ -1419,13 +1446,17 @@ def test_pass_rates_need_every_gated_cell_and_enough_seeds():
 # Bounds for a run with few repeats.
 
 
-def _coverage(repeats: int, cells: int, ratio: float, *, naive=False) -> float:
+def _coverage(
+    repeats: int, cells: int, ratio: float, *, naive=False, design_degrees=80
+) -> float:
     """Count how often bounds from 20,000 runs hold in every cell at once.
 
-    The design has 80 degrees and a variance of 1. The naive bounds take it as
-    known and use the normal curve. The mean of the run and its
-    seed repeats has ``ratio`` times that, from draws made one by one.
+    The design has 80 degrees, unless the caller says otherwise, and a
+    variance of 1. The naive bounds take it as known and use the normal curve.
+    The mean of the run and its seed repeats has ``ratio`` times that, from
+    draws made one by one.
     """
+    d = design_degrees
     rng = np.random.default_rng(1225 + repeats)
     held = 0
     for _ in range(20):
@@ -1434,8 +1465,8 @@ def _coverage(repeats: int, cells: int, ratio: float, *, naive=False) -> float:
         chance *= math.sqrt(ratio * (repeats + 1))
         error = rng.normal(size=size) + chance.mean(axis=0)
         seed = chance.var(axis=0, ddof=1) / (repeats + 1)
-        design = 1.0 if naive else rng.chisquare(80, size) / 80
-        degrees = (design + seed) ** 2 / (design**2 / 80 + seed**2 / repeats)
+        design = 1.0 if naive else rng.chisquare(d, size) / d
+        degrees = (design + seed) ** 2 / (design**2 / d + seed**2 / repeats)
         critical = t.ppf(
             1 - 0.05 / (2 * cells), math.inf if naive else degrees
         )
@@ -1471,6 +1502,13 @@ def test_the_table_of_coverage_can_be_repeated(repeats, cells, ratio):
 def test_the_designs_degrees_alone_would_miss_too_often():
     """One seed repeat, whose variance is a hundred times the design's."""
     assert _coverage(1, 1, 100, naive=True) == pytest.approx(72, abs=1.0)
+
+
+def test_a_design_of_few_degrees_misses_too_often():
+    """The module's text says 88 percent, and no plan refuses it."""
+    measured = _coverage(19, 20, 0.1, design_degrees=4)
+    assert measured == pytest.approx(88, abs=1.0)
+    assert _plan_a(degrees=4).degrees == 4
 
 
 def test_the_fewest_repeats_come_from_the_table():
@@ -1552,7 +1590,10 @@ def test_a_gate_that_never_scores_has_no_power(column, source):
         allowances=_allowances(dict.fromkeys(names, 10.0)),
     )
     noise = pd.DataFrame({"cell": names}).assign(
-        reference_variance=None, design_variance=1.0, seed_variance=1.0
+        **LEVELS,
+        reference_variance=None,
+        design_variance=1.0,
+        seed_variance=1.0,
     )
     profiles = pd.DataFrame({"cell": names}).assign(
         profile="true", distance=0.0
@@ -1619,6 +1660,113 @@ def test_a_zero_stays_a_zero_where_it_counts_as_rounding():
     assert line["reason"] == "no_log_ratio"
 
 
+NUMBERS = [
+    "distance",
+    "simulation_error",
+    "design_variance",
+    "critical",
+    "lower",
+    "upper",
+]
+#: A run far below its reference of 100, whose own moves count as rounding.
+TINY = (1e-8, [1e-8] * 19, [1e-8] * 4)
+
+
+@pytest.mark.parametrize(
+    "zero",
+    [
+        {"seeds": [1e-8] * 18 + [0.0]},
+        {"design": [1e-8, 0.0, 1e-8, 1e-8]},
+        {"run": 0.0},
+        {"run": 102.0, "seeds": [0.0] + _seeds(102.0)[1:], "design": DESIGN},
+        {"run": 102.0, "seeds": _seeds(102.0), "design": [0.0, *DESIGN[1:]]},
+        {"run": 0.0, "seeds": [0.0] * 19, "design": [0.0] * 4},
+    ],
+    ids=["tiny seed", "tiny design", "tiny run", "seed", "design", "all"],
+)
+def test_a_zero_leaves_a_log_ratio_without_numbers(zero):
+    """No logarithm of it exists, so no row may show a distance or error."""
+    draws = tuple(
+        (dict(zip(("run", "seeds", "design"), TINY, strict=True)) | zero)[part]
+        for part in ("run", "seeds", "design")
+    )
+    log = {"measure": "log_ratio"}
+    cells = [
+        _cell("gated", **log),
+        _cell("aside", **log, eligible=False, reason="too_few"),
+        _survey("wide", reference=100.0),
+        _cell("counts", eligible=False, reason="too_few"),
+        _cell("fine", **log, eligible=False, reason="too_few"),
+        _cell("moves"),
+    ]
+    plan = _plan(
+        cells,
+        survey_rules={"log_ratio": _rule(Comparison.TWO_HALVES)},
+        survey_spread=_spread(wide=400.0),
+        allowances=_allowances({"gated": 0.3, "moves": 10.0}),
+    )
+    values = _values(
+        **dict.fromkeys(["gated", "aside", "wide", "counts"], draws),
+        fine=DRAWS,
+        moves=DRAWS,
+    )
+    score = score_gate(plan, pd.DataFrame(cells), values)
+    for name, verdict, reason in (
+        ("gated", "too_imprecise", "no_log_ratio"),
+        ("aside", "report_only", "too_few; no_log_ratio"),
+        ("wide", "report_only", "tolerance_above_ceiling; no_log_ratio"),
+    ):
+        line = _line(score, name)
+        assert (line["verdict"], line["reason"]) == (verdict, reason)
+        assert line[NUMBERS].isna().all(), name
+    # A difference from 100 exists for a zero, and so does the other ratio.
+    for name in ("counts", "fine"):
+        line = _line(score, name)
+        assert (line["verdict"], line["reason"]) == ("report_only", "too_few")
+        assert line[NUMBERS[:3]].notna().all()
+    assert _line(score, "moves")["verdict"] == "inside"
+
+
+def test_a_reference_of_zero_leaves_a_reported_ratio_without_numbers():
+    aside = {"eligible": False, "reason": "too_few"}
+    cells = [
+        _cell("a"),
+        _survey("zero", reference=0.0, **aside),
+    ]
+    plan = _plan(cells, allowances=_allowances({"a": 10.0}))
+    score = score_gate(plan, pd.DataFrame(cells), _values(a=DRAWS, zero=DRAWS))
+    line = _line(score, "zero")
+    assert line["reason"] == "too_few; no_log_ratio"
+    assert line[[*NUMBERS, "reference_variance"]].isna().all()
+
+
+@pytest.mark.parametrize("value", [-1e-9, -102.0])
+@pytest.mark.parametrize("place", ["reference", "run", "seeds", "design"])
+def test_a_reported_ratio_below_zero_has_no_numbers_either(place, value):
+    """In a gated row it's refused, so only a reported one can show it."""
+    aside = {"reference": 100.0, "eligible": False, "reason": "too_few"}
+    run, seeds, design = TINY
+    draws = {"run": run, "seeds": [*seeds], "design": [*design]}
+    if place == "reference":
+        aside["reference"] = value
+    elif place == "run":
+        draws["run"] = value
+    else:
+        draws[place][2] = value
+    cells = [_cell("a"), _survey("below", **aside)]
+    plan = _plan(cells, allowances=_allowances({"a": 10.0}))
+    values = _values(a=DRAWS, below=tuple(draws.values()))
+    score = score_gate(plan, pd.DataFrame(cells), values)
+    line = _line(score, "below")
+    assert (line["verdict"], line["reason"]) == (
+        "report_only",
+        "too_few; no_log_ratio",
+    )
+    assert line[NUMBERS].isna().all()
+    assert math.isnan(line["reference_variance"]) == (place == "reference")
+    assert score.verdict == "inside"
+
+
 @pytest.mark.parametrize("measure", ["difference", "log_ratio"])
 @pytest.mark.parametrize("source", ["run", "seeds", "design"])
 def test_an_infinite_value_is_refused_before_a_log_of_zero(source, measure):
@@ -1660,7 +1808,10 @@ def test_pass_rates_depend_on_the_variance_behind_the_tolerance(
     exact = max(2 * norm.cdf(room) - 1, 0) ** count
     assert exact == pytest.approx(share, abs=5e-4)
     noise = pd.DataFrame({"cell": names}).assign(
-        reference_variance=1.0, design_variance=1.0, seed_variance=1e-9
+        **LEVELS,
+        reference_variance=1.0,
+        design_variance=1.0,
+        seed_variance=1e-9,
     )
     profiles = pd.DataFrame({"cell": names}).assign(
         profile="true", distance=0.0
@@ -1669,3 +1820,266 @@ def test_pass_rates_depend_on_the_variance_behind_the_tolerance(
         plan, noise, profiles, seed_repeats=19, trials=20_000, seed=3
     )
     assert _share(rates, "true", "inside") == pytest.approx(exact, abs=0.01)
+
+
+# Power where moves round away.
+
+
+def _power(
+    plan, sds, *, levels=LEVELS, distance=0.0, trials=40_000, **changes
+) -> dict[str, float]:
+    """Give a profile's share of each verdict, from the noise of one draw.
+
+    ``sds`` has each cell's standard deviation of a design and a seed draw.
+    """
+    design = plan.design
+    noise = pd.DataFrame(
+        [
+            {
+                "cell": name,
+                **levels,
+                "reference_variance": None,
+                "design_variance": design.count * design.factor * moves**2,
+                "seed_variance": draws**2,
+            }
+            | changes.get(name, {})
+            for name, (moves, draws) in sds.items()
+        ]
+    )
+    profiles = pd.DataFrame(
+        [
+            {"profile": profile, "cell": name, "distance": error}
+            for profile, error in (("true", 0.0), ("wrong", distance or 1.0))
+            for name in sds
+        ]
+    )
+    rates = pass_rates(
+        plan, noise, profiles, seed_repeats=19, trials=trials, seed=11
+    )
+    rates = rates[rates["profile"] == ("wrong" if distance else "true")]
+    assert rates["share"].sum() == pytest.approx(1)
+    return dict(zip(rates["verdict"], rates["share"], strict=True))
+
+
+@pytest.mark.parametrize("degrees", [math.inf, 4])
+def test_power_shows_what_the_score_shows_where_moves_round(degrees):
+    """A move of 0.01 is rounding beside 1e8, and none beside 100."""
+    names = {"large": 1e8, "small": 100.0}
+    cells = [_cell(name, reference=level) for name, level in names.items()]
+    plan = _plan(
+        cells,
+        allowances=_allowances(dict.fromkeys(names, 1.0)),
+        design=ReplicateDesign(4, 0.25, INVENTED),
+        degrees=degrees,
+    )
+    draws = {
+        name: (x, _seeds(x, 0.02), [x + 0.01, x - 0.01] * 2)
+        for name, x in names.items()
+    }
+    score = score_gate(plan, pd.DataFrame(cells), _values(**draws))
+    assert score.verdict == "too_imprecise"
+    assert _line(score, "large")["reason"] == "no_design_spread"
+    assert _line(score, "small")["verdict"] == "inside"
+    sds = dict.fromkeys(names, (0.01, 0.01))
+    large = {"reference": 1e8, "run": 1e8}
+    assert _power(plan, sds, large=large, trials=10_000) == {
+        "inside": 0.0,
+        "outside": 0.0,
+        "too_imprecise": 1.0,
+    }
+    assert _power(plan, sds, trials=10_000)["inside"] == 1.0
+
+
+def _one_cell(measure: str, count: int, degrees: float):
+    return _plan(
+        [_cell("a", measure=measure)],
+        allowances=_allowances({"a": 0.3}),
+        design=ReplicateDesign(count, 0.5, INVENTED),
+        degrees=degrees,
+    )
+
+
+@pytest.mark.parametrize(
+    ("reference", "run", "room"),
+    [(1e6, 1e6, 1e-3), (1e6, 10.0, 1e-3), (-10.0, -1e6, 1e-3), (0, 5, 5e-9)],
+)
+def test_power_loses_a_design_as_often_as_all_its_moves_round(
+    reference, run, room
+):
+    """Moves with as many degrees as repeats are normal, each by itself.
+
+    With known degrees two moves are a point on a circle.
+    """
+    levels = {"reference": reference, "run": run}
+    normal = (2 * norm.cdf(1) - 1) ** 4
+    found = _power(
+        _one_cell("difference", 4, 4), {"a": (room, 9 * room)}, levels=levels
+    )
+    assert found["too_imprecise"] == pytest.approx(normal, abs=0.015)
+    # Room is 0.8 of the radius, which is the root of 2 times a move's sd.
+    sd = room / 0.8 / math.sqrt(2)
+    circle = 1 - 4 * math.acos(0.8) / math.pi
+    found = _power(
+        _one_cell("difference", 2, math.inf),
+        {"a": (sd, 9 * room)},
+        levels=levels,
+    )
+    assert found["too_imprecise"] == pytest.approx(circle, abs=0.015)
+    assert found["inside"] == pytest.approx(1 - circle, abs=0.015)
+
+
+@pytest.mark.parametrize(
+    ("reference", "run", "room"),
+    [(100.0, 100.0, 1e-9), (100.0, 1e6, 1e-9), (100.0, 0.1, 1e-6)],
+)
+def test_power_of_a_log_ratio_rounds_on_the_scale_of_the_values(
+    reference, run, room
+):
+    levels = {"reference": reference, "run": run}
+    plan = _one_cell("log_ratio", 4, 4)
+    found = _power(plan, {"a": (room, 9 * room)}, levels=levels)
+    normal = (2 * norm.cdf(1) - 1) ** 4
+    assert found["too_imprecise"] == pytest.approx(normal, abs=0.015)
+
+
+@pytest.mark.parametrize(
+    ("measure", "distance", "sd"),
+    [("difference", 1e6, 1e-3), ("log_ratio", -math.log(1000), 1e-6)],
+)
+def test_a_profiles_error_moves_the_level_of_its_run(measure, distance, sd):
+    """The room grows a thousandfold or more against the true model's."""
+    plan, sds = _one_cell(measure, 4, 4), {"a": (sd, 9 * sd)}
+    levels = {"reference": 1.0, "run": 1.0}
+    assert _power(plan, sds, levels=levels)["inside"] == 1.0
+    wrong = _power(plan, sds, levels=levels, distance=distance)
+    normal = (2 * norm.cdf(1) - 1) ** 4
+    assert wrong["too_imprecise"] == pytest.approx(normal, abs=0.015)
+    assert wrong["outside"] == pytest.approx(1 - normal, abs=0.015)
+
+
+def test_power_passes_no_gate_that_the_score_refuses_for_its_seeds():
+    """Where no seed moves a gated cell, there is no score."""
+    levels = {"reference": 1e6, "run": 1e6}
+    room, sd = 1e-3, 0.4e-3
+    plan = _one_cell("difference", 4, 4)
+    found = _power(plan, {"a": (0.02, sd)}, levels=levels)
+
+    def still(first: float) -> float:
+        near = norm.cdf(first + room / sd) - norm.cdf(first - room / sd)
+        return norm.pdf(first) * near**19
+
+    lost = quad(still, -8, 8)[0]
+    assert 0.2 < lost < 0.8
+    assert found["too_imprecise"] == pytest.approx(lost, abs=0.015)
+    assert found["inside"] == pytest.approx(1 - lost, abs=0.015)
+    # Beside a cell whose seeds move, the same cell is scored.
+    plan = _plan(
+        [_cell("a"), _cell("b")],
+        allowances=_allowances({"a": 0.3, "b": 0.3}),
+        degrees=4,
+    )
+    sds = {"a": (0.02, sd), "b": (0.02, 0.02)}
+    assert _power(plan, sds, levels=levels)["inside"] > 0.999
+
+
+def test_power_takes_its_critical_values_after_rounding(monkeypatch):
+    """Where some moves round away, the design has a smaller part."""
+    seen = []
+    verdicts = gate_scoring._verdicts
+
+    def watched(distance, error, design, reference, **rest):
+        columns = (design, error, rest["critical"])
+        seen.extend(zip(*(c[:, 0] for c in columns), strict=True))
+        return verdicts(distance, error, design, reference, **rest)
+
+    monkeypatch.setattr(gate_scoring, "_verdicts", watched)
+    levels = {"reference": 1e6, "run": 1e6}
+    plan = _one_cell("difference", 4, math.inf)
+    _power(plan, {"a": (1e-3, 1e-3)}, levels=levels, trials=200)
+    assert len(seen) == 400
+    planned = 4 * 0.5 * 1e-6
+    assert sum(0 < design < 0.99 * planned for design, _, _ in seen) > 100
+    for design, error, critical in seen:
+        expected = _expected_critical(design, error**2, 1, math.inf, 19)
+        assert critical == pytest.approx(expected, rel=1e-9)
+
+
+@pytest.mark.parametrize("distance", [0.0, 0.06], ids=["true", "wrong"])
+def test_power_matches_the_scores_of_gates_drawn_one_by_one(distance):
+    """Draw every value of a gate, score it, and count the verdicts."""
+    rng = np.random.default_rng(749)
+    cells = [_cell("a", reference=1e6), _cell("b", measure="log_ratio")]
+    plan = _plan(
+        cells, allowances=_allowances({"a": 0.05, "b": 0.05}), degrees=4
+    )
+    sds = {"a": (0.9e-3, 0.3e-3), "b": (0.006, 0.002)}
+    trials, frame = 200, pd.DataFrame(cells)
+    counts = dict.fromkeys(("inside", "outside", "too_imprecise"), 0)
+    for _ in range(trials):
+        draws = {}
+        for cell in cells:
+            moves, one = sds[cell["cell"]]
+            error = distance + rng.normal(scale=math.sqrt(2) * moves)
+            chance = error + rng.normal(scale=one, size=20)
+            spread = chance[0] + rng.normal(scale=moves, size=4)
+            values = np.concatenate([chance, spread])
+            if cell["measure"] == "log_ratio":
+                values = 100 * np.exp(values)
+            else:
+                values = 1e6 + values
+            values = values.tolist()
+            draws[cell["cell"]] = (values[0], values[1:20], values[20:])
+        counts[score_gate(plan, frame, _values(**draws)).verdict] += 1
+    large = {"reference": 1e6, "run": 1e6}
+    found = _power(plan, sds, distance=distance, a=large)
+    assert 0.15 < found["too_imprecise"] < 0.85
+    for verdict, count in counts.items():
+        assert found[verdict] == pytest.approx(count / trials, abs=0.1)
+
+
+@pytest.mark.parametrize("absent", [["reference"], ["run"], [*LEVELS]])
+def test_power_needs_the_planned_levels(absent):
+    noise = pd.DataFrame({"cell": ["a"]}).assign(
+        **LEVELS,
+        reference_variance=None,
+        design_variance=1.0,
+        seed_variance=1.0,
+    )
+    profiles = pd.DataFrame({"cell": ["a"]}).assign(
+        profile="true", distance=0.0
+    )
+    arguments = {"seed_repeats": 19, "trials": 10, "seed": 1}
+    assert len(pass_rates(_plan_a(), noise, profiles, **arguments)) == 3
+    without = noise.drop(columns=absent)
+    with pytest.raises(LevelMissing, match=f"planned {absent[0]}"):
+        pass_rates(_plan_a(), without, profiles, **arguments)
+    for missing in (None, math.nan, pd.NA):
+        with pytest.raises(LevelMissing, match=f"a lacks .*{absent[0]}"):
+            _rates_a(noise=dict.fromkeys(absent, missing))
+
+
+@pytest.mark.parametrize("name", LEVELS)
+def test_a_planned_level_is_a_number_its_measure_allows(name):
+    for level in (math.inf, -math.inf, "100", True):
+        with pytest.raises(InvalidGateTable):
+            _rates_a(noise={name: level})
+    for level in (0.0, -100.0):
+        assert len(_rates_a(noise={name: level})) == 3
+        with pytest.raises(InvalidGateTable, match="a .*above 0"):
+            _rates_a(_one_cell("log_ratio", 4, 4), noise={name: level})
+
+
+def test_power_is_drawn_in_blocks_that_leave_out_no_trial(monkeypatch):
+    noise = {"design_variance": 9.0}
+    whole = _rates_a(noise=noise, trials=20_001)
+    # 29 numbers for each trial of this cell, so 34 trials at once.
+    monkeypatch.setattr(gate_scoring, "_NUMBERS_AT_ONCE", 1000)
+    blocks = _rates_a(noise=noise, trials=20_001)
+    assert blocks["share"].sum() == pytest.approx(1, abs=1e-12)
+    counts = blocks["share"] * 20_001
+    assert (counts - counts.round()).abs().max() < 1e-6
+    assert blocks["share"].tolist() == pytest.approx(
+        whole["share"].tolist(), abs=0.02
+    )
+    monkeypatch.setattr(gate_scoring, "_NUMBERS_AT_ONCE", 1)
+    assert len(_rates_a(noise=noise, trials=5)) == 3
