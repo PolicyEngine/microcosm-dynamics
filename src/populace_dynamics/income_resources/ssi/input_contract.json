@@ -749,6 +749,7 @@
     },
     {
       "category": "living arrangement and in-kind support",
+      "detail": "With ssi_medicaid_pays_majority_of_care also true, the person is on the facility rate of 20 CFR 416.414. A marital unit of two with one spouse on the facility rate states that the stay is temporary under 20 CFR 416.1149(c)(1)(i): that spouse intends to return and drew no benefits under 20 CFR 416.212 during it. Nothing checks this. See marital_unit_links",
       "entity": "Person",
       "kind": "engine",
       "name": "ssi_lives_in_medical_treatment_facility",
@@ -1171,7 +1172,7 @@
     },
     {
       "category": "links",
-      "detail": "Person.marital_unit_id and MaritalUnit.members define actual spouse links; PSID's wife label includes cohabiting partners and cannot establish legal marriage alone",
+      "detail": "Person.marital_unit_id and MaritalUnit.members define actual spouse links; PSID's wife label includes cohabiting partners and cannot establish legal marriage alone. A unit of two with one spouse on the facility rate states that the stay is temporary under 20 CFR 416.1149(c)(1)(i): that spouse intends to return and drew no benefits under 20 CFR 416.212 during it. Nothing checks this. Spouses parted for good go in separate marital units and separate tax units",
       "entity": "Context",
       "kind": "context",
       "name": "marital_unit_links",

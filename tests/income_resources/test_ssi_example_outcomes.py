@@ -83,42 +83,26 @@ REFUSALS = {
     "couple": (("resource_ownership",), True),
     "under_65": (("meets_ssi_disability_criteria",), True),
     "retirement_account": (("retirement_accounts",), True),
-    "interest": (("interest_income", "dividend_income"), False),
-    "negative_income": (("rental_income",), False),
-    "veterans_benefits": (("veterans_benefits",), False),
-    "immigration": (("immigration_status",), False),
-    "withdrawal": (("retirement_distributions",), False),
-    "shelter_inputs": (("ssi_receives_outside_shelter_support",), False),
-    "minimum": (("ssi",), False),
-    "food_2024": (("ssi_receives_food_from_others",), False),
-    "joint_income": (("ssi_lives_in_medical_treatment_facility",), False),
+    "interest": (("interest_income", "dividend_income"), True),
+    "negative_income": (("rental_income",), True),
+    "veterans_benefits": (("veterans_benefits",), True),
+    "immigration": (("immigration_status",), True),
+    "withdrawal": (("retirement_distributions",), True),
+    "shelter_inputs": (("ssi_receives_outside_shelter_support",), True),
+    "minimum": (("ssi",), True),
+    "food_2024": (("ssi_receives_food_from_others",), True),
+    "joint_income": (("ssi_lives_in_medical_treatment_facility",), True),
 }
 
-# The runner accepts these households today, but should refuse them. For
-# most, its engine or its inputs can't reach the law's answer. C5b's answer
-# may come out right, but its record is the same as C5a's, whose answer
-# differs. A new guard shortens this list.
-ACCEPTED_BUT_SHOULD_BE_REFUSED = {
-    "C1",
-    "C2",
-    "C3",
-    "C5a",
-    "C5b",
-    "C6",
-    "C7",
-    "C8",
-    "C9",
-    "C10",
-    "C11",
-    "C12",
-    "C13",
-}
+# ``prepare`` accepts these households, and the runner refuses them once it
+# has a result. So only a run of the engine can clear them.
+REFUSED_ONLY_AFTER_A_RESULT = {"C8", "C10", "C13"}
 
 
-def test_households_accepted_today_that_should_be_refused():
+def test_three_households_need_a_result_before_they_are_refused():
     assert (
         set(TODAY.keys(Outcome.ACCEPTED_SHOULD_REFUSE))
-        == ACCEPTED_BUT_SHOULD_BE_REFUSED
+        == REFUSED_ONLY_AFTER_A_RESULT
     )
 
 
@@ -130,7 +114,7 @@ def test_every_household_lands_where_its_group_says():
     expected = {
         "A": Outcome.ACCEPTED_NOT_RUN,
         "B": Outcome.ACCEPTED_NOT_RUN,
-        "C": Outcome.ACCEPTED_SHOULD_REFUSE,
+        "C": Outcome.REFUSED_AS_EXPECTED,
         "D": Outcome.REFUSED_AS_EXPECTED,
         "E": Outcome.REFUSED_AS_EXPECTED,
         "F": Outcome.NO_INPUT,
@@ -140,11 +124,13 @@ def test_every_household_lands_where_its_group_says():
         for key, (group, outcome) in landed.items()
         if outcome is not expected[group]
     }
-    assert not wrong
+    assert wrong == dict.fromkeys(
+        REFUSED_ONLY_AFTER_A_RESULT, Outcome.ACCEPTED_SHOULD_REFUSE
+    )
     assert TODAY.counts == {
         Outcome.ACCEPTED_NOT_RUN: 70,
-        Outcome.ACCEPTED_SHOULD_REFUSE: 13,
-        Outcome.REFUSED_AS_EXPECTED: 21,
+        Outcome.ACCEPTED_SHOULD_REFUSE: 3,
+        Outcome.REFUSED_AS_EXPECTED: 31,
         Outcome.NO_INPUT: 12,
     }
     assert TODAY.denominator == 116
@@ -162,7 +148,7 @@ def test_each_household_names_its_own_refusal():
     } == REFUSALS
 
 
-def test_three_guards_in_the_runner_stop_the_households_they_should():
+def test_ten_guards_in_the_runner_stop_the_households_they_should():
     """The runner has other guards. No household here reaches them."""
     stopped = {
         item.example.key: item.reason
@@ -170,21 +156,25 @@ def test_three_guards_in_the_runner_stop_the_households_they_should():
         if item.outcome is Outcome.REFUSED_AS_EXPECTED
     }
     there = {name for name, (_, in_runner) in REFUSALS.items() if in_runner}
+    # Two of the runner's guards read a result, and none ran here.
+    before_a_result = there - {"minimum", "joint_income"}
     assert stopped.keys() == {
-        key for key, name in EXPECTED_REFUSAL.items() if name in there
+        key
+        for key, name in EXPECTED_REFUSAL.items()
+        if name in before_a_result
     }
-    # Three guards, three texts, and each household meets its own.
-    assert len(set(stopped.values())) == len(there) == 3
+    # Ten guards, ten texts, and each household meets its own.
+    assert len(set(stopped.values())) == len(before_a_result) == 10
     assert len(
         {(EXPECTED_REFUSAL[key], text) for key, text in stopped.items()}
-    ) == len(there)
+    ) == len(before_a_result)
 
 
 def test_households_are_counted_by_configuration():
     table = TODAY.by_configuration
     assert len(table) == 71
     assert table["Basic income"] == {Outcome.ACCEPTED_NOT_RUN: 15}
-    assert table["Time-limited status"] == {Outcome.ACCEPTED_SHOULD_REFUSE: 2}
+    assert table["Time-limited status"] == {Outcome.REFUSED_AS_EXPECTED: 2}
     assert table["Own retirement account"] == {Outcome.REFUSED_AS_EXPECTED: 2}
     assert table["State supplement"] == {Outcome.NO_INPUT: 2}
 
@@ -213,8 +203,12 @@ def test_a_missing_interpreter_is_a_failure_for_every_accepted_household(
     tmp_path,
 ):
     accepted = [
-        example for example in EXAMPLES.examples if example.group in "ABC"
+        item.example
+        for item in TODAY.outcomes
+        if item.outcome
+        in (Outcome.ACCEPTED_NOT_RUN, Outcome.ACCEPTED_SHOULD_REFUSE)
     ]
+    assert len(accepted) == 73
     runner = SSIRunner(python=tmp_path / "no-interpreter-here")
     results = runner.run_many(
         [build_case(item, EXAMPLES.runner_defaults) for item in accepted]
@@ -353,7 +347,7 @@ def observations(example):
     choices = [
         st.just(AcceptedNotRun()),
         st.builds(EngineFailed, WORDS),
-        st.builds(Refused, WORDS, NAMES, WORDS),
+        st.builds(Refused, WORDS, NAMES, WORDS, st.booleans()),
         CENTS.map(
             lambda gap: MonthlyAmounts(
                 {
@@ -366,7 +360,13 @@ def observations(example):
     if example.refusal is not None:
         named = example.refusal
         choices.append(
-            st.just(Refused(named.condition, named.inputs, named.detail))
+            st.builds(
+                Refused,
+                st.just(named.condition),
+                st.just(named.inputs),
+                st.just(named.detail),
+                st.booleans(),
+            )
         )
         choices.append(st.just(EngineFailed(named.detail)))
     return st.one_of(choices)
@@ -424,7 +424,9 @@ def test_order_changes_no_outcome(drawn, random):
 
 def asked_an_engine(observed):
     """Written from the observation's type, apart from the module's count."""
-    return isinstance(observed, (MonthlyAmounts, EngineFailed))
+    return isinstance(observed, (MonthlyAmounts, EngineFailed)) or (
+        isinstance(observed, Refused) and observed.engine_asked
+    )
 
 
 @given(observed_rows())
@@ -451,6 +453,55 @@ def test_agreement_shares_count_only_agreement(drawn):
         assert counted.agreement_over_sent == Fraction(agrees, sent)
     else:
         assert counted.agreement_over_sent is None
+
+
+@given(observed_rows())
+@settings(deadline=None)
+def test_the_line_accounts_for_every_example_sent(drawn):
+    """The four counts add up, however an example that was sent ended."""
+    rows, seen = drawn
+    counted = tally(rows, seen)
+    agree = failed = refused = 0
+    for row in rows:
+        observed = seen.get(row.example_id)
+        failed += isinstance(observed, EngineFailed)
+        refused += isinstance(observed, Refused) and observed.engine_asked
+        agree += classify(row, observed).outcome is Outcome.AGREES
+    sent = sum(map(asked_an_engine, seen.values()))
+    disagree = sent - agree - failed - refused
+    assert counted.sent_line() == (
+        f"{agree} agree, {disagree} disagree, {refused} refused after a "
+        f"calculation, {failed} failed, of {sent} sent"
+    )
+    numbers = [
+        row
+        for row in rows
+        if isinstance(seen.get(row.example_id), MonthlyAmounts)
+    ]
+    assert disagree == len(numbers) - agree
+
+
+def test_the_line_with_nothing_sent_claims_nothing():
+    assert TODAY.sent_line() == (
+        "0 agree, 0 disagree, 0 refused after a calculation, 0 failed, "
+        "of 0 sent"
+    )
+
+
+def test_a_refusal_after_a_result_matches_and_counts_as_sent():
+    """The same refusal before a calculation matches, but wasn't sent."""
+    example = BY_KEY["C10"]
+    named = example.refusal
+    before = Refused(named.condition, named.inputs, named.detail)
+    for observed, sent in (
+        (before, 0),
+        (replace(before, engine_asked=True), 1),
+    ):
+        only = classify(example, observed)
+        assert only.outcome is Outcome.REFUSED_AS_EXPECTED
+        assert only.refused_by == "runner"
+        counted = tally([example], {example.example_id: observed})
+        assert counted.sent_to_engine == sent
 
 
 def right_amounts(example):
@@ -513,6 +564,11 @@ def test_an_engine_that_answers_every_household_is_sent_all_of_them():
     )
     assert counted.sent_to_engine == 104
     assert counted.agreement_over_sent == Fraction(70, 104)
+    # A number where a refusal was due isn't agreement.
+    assert counted.sent_line() == (
+        "70 agree, 34 disagree, 0 refused after a calculation, 0 failed, "
+        "of 104 sent"
+    )
     assert counted.agreement_over_all == Fraction(70, 116)
 
 
@@ -573,6 +629,13 @@ def test_a_real_refusal_isnt_right_for_a_household_due_a_number():
         "couple",
         "under_65",
         "retirement_account",
+        "immigration",
+        "negative_income",
+        "interest",
+        "veterans_benefits",
+        "withdrawal",
+        "food_2024",
+        "shelter_inputs",
     }
     for named in real:
         observed = Refused(named.condition, named.inputs, named.detail)
