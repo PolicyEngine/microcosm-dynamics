@@ -251,6 +251,7 @@
     "tests/open_population/test_live_fertility.py": {"unit": 252},
     "tests/open_population/test_newborn.py": {"unit": 485},
     "tests/open_population/test_op0_1_records.py": {"unit": 19},
+    "tests/open_population/test_own_children.py": {"unit": 95},
     "tests/open_population/test_relational.py": {"unit": 162},
     "tests/open_population/test_schedule.py": {"unit": 13},
     "tests/open_population/test_stream_injection.py": {"unit": 497},
