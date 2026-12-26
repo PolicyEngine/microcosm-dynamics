@@ -234,6 +234,55 @@ def test_the_years_of_a_table_are_whole():
     for year in ("2028", 2028.0, True):
         with pytest.raises(TypeError):
             _table({year: 2040}, {})
+        with pytest.raises(TypeError):
+            _table({2028: 2040}, {year: 2040})
+        with pytest.raises(TypeError):
+            QuarterAmounts(_path({1976: 1}), {}, {}, {year: "a"}, ())
+
+
+class _Pairs(dict):
+    """A mapping whose items are the pairs that it was made with."""
+
+    def __init__(self, pairs):
+        super().__init__(pairs)
+        self.pairs = list(pairs)
+
+    def items(self):
+        return self.pairs
+
+
+@pytest.mark.parametrize("kind", [list, iter, _Pairs])
+@pytest.mark.parametrize(
+    "pairs",
+    [
+        [(2028, 2040), (2028, 2050)],
+        [(2028, 2050), (2028, 2040)],
+        # Also when both agree.
+        [(2028, 2040), (2028, 2040)],
+    ],
+)
+def test_a_year_that_stands_twice_in_a_table_is_refused(kind, pairs):
+    path, last = _path({1976: 1}), dict(pairs)
+    with pytest.raises(ValueError, match="the amount year 2028 .* twice"):
+        QuarterAmounts(path, kind(pairs), last, {}, ())
+    with pytest.raises(ValueError, match="later amount year 2028 .* twice"):
+        QuarterAmounts(path, last, kind(pairs), {}, ())
+    with pytest.raises(ValueError, match="basis year 2028 .* twice"):
+        QuarterAmounts(path, last, last, kind(pairs), ())
+    # Two years with the same amount are no fault.
+    both = [(2028, 2040), (2029, 2040)]
+    table = QuarterAmounts(path, kind(both), kind(both), kind(both), ())
+    for name in ("amounts", "later_amounts", "basis"):
+        assert list(getattr(table, name).items()) == both
+
+
+def test_a_year_that_stands_twice_in_a_wage_path_is_refused():
+    wages = _Pairs([(1976, 1), (1976, 2)])
+    with pytest.raises(ValueError, match="wage year 1976 .* twice"):
+        WagePath("invented", wages, {1976: "a"})
+    sources = _Pairs([(1976, "a"), (1976, "b")])
+    with pytest.raises(ValueError, match="source year 1976 .* twice"):
+        WagePath("invented", {1976: 1}, sources)
 
 
 # --- Reading a wage ------------------------------------------------------

@@ -77,6 +77,21 @@ def _year(value: Any, label: str) -> int:
     return int(value)
 
 
+def _by_year(table: Any, label: str) -> dict[int, Any]:
+    """Read a table by year once, and refuse a year that stands there twice.
+
+    The table is a mapping or pairs. ``dict`` would keep the last of two
+    entries for a year and drop the first without a word.
+    """
+    entries: dict[int, Any] = {}
+    for given, value in table.items() if hasattr(table, "items") else table:
+        year = _year(given, label)
+        if year in entries:
+            raise ValueError(f"the {label} {year} stands there twice")
+        entries[year] = value
+    return entries
+
+
 def _dollars(value: Any, label: str) -> Fraction | None:
     """Exact dollars, a float by its shortest decimal; None for NaN."""
     if isinstance(value, bool) or not isinstance(
@@ -129,21 +144,20 @@ class WagePath:
                     f"{label} must be a mapping by year, not {given.__name__}"
                 )
         wages: dict[int, Fraction] = {}
-        for year, value in self.wages.items():
-            wage = _dollars(value, f"the wage of {_year(year, 'wage year')}")
+        for year, value in _by_year(self.wages, "wage year").items():
+            wage = _dollars(value, f"the wage of {year}")
             if wage is None or wage <= 0:
                 raise ValueError(
                     f"the wage of {year} must be positive and finite, "
                     f"not {value!r}"
                 )
-            wages[int(year)] = wage
-        sources: dict[int, str] = {}
-        for year, source in self.sources.items():
+            wages[year] = wage
+        sources = _by_year(self.sources, "source year")
+        for year, source in sources.items():
             if not isinstance(source, str):
                 raise TypeError(
                     f"the source of {year} must be text, not {source!r}"
                 )
-            sources[_year(year, "source year")] = source
         if set(sources) != set(wages):
             raise ValueError(
                 "wages and sources must cover the same years; they differ in "
@@ -183,7 +197,9 @@ class QuarterAmounts:
 
     A table made by hand has to keep 413(d)(2)'s form too: positive whole
     multiples of ten dollars that never fall, and the same amounts in
-    ``later_amounts``. Whether they follow from ``path`` isn't checked.
+    ``later_amounts``. Each of its three tables is a mapping or pairs, and
+    holds no year twice, also not with the same entry. Whether the amounts
+    follow from ``path`` isn't checked.
     """
 
     path: WagePath
@@ -193,10 +209,10 @@ class QuarterAmounts:
     gaps: tuple[tuple[int, int, int], ...]
 
     def __post_init__(self) -> None:
-        table = dict(self.amounts)
+        table = _by_year(self.amounts, "amount year")
         amounts: dict[int, int] = {}
         before = 0
-        for year in sorted(_year(year, "amount year") for year in table):
+        for year in sorted(table):
             amount = table[year]
             if (
                 isinstance(amount, bool)
@@ -219,10 +235,7 @@ class QuarterAmounts:
             for year, amount in amounts.items()
             if year > _LAST_PUBLISHED_YEAR
         }
-        given = {
-            _year(year, "later amount year"): amount
-            for year, amount in dict(self.later_amounts).items()
-        }
+        given = _by_year(self.later_amounts, "later amount year")
         if given != later:
             differ = sorted(
                 year
@@ -236,7 +249,7 @@ class QuarterAmounts:
         for name, values in (
             ("amounts", amounts),
             ("later_amounts", later),
-            ("basis", dict(self.basis)),
+            ("basis", _by_year(self.basis, "basis year")),
         ):
             object.__setattr__(self, name, MappingProxyType(values))
         object.__setattr__(self, "gaps", tuple(self.gaps))
