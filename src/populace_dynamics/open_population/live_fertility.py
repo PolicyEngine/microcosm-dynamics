@@ -24,6 +24,16 @@ more. On input and return, refuse floats of magnitude 2**53 or more in
 every _id column because they may hide rounding. Keep the stricter integer
 rules above. ParitySeed.seed leaves omitted people missing.
 
+Order and horizon
+-----------------
+The step writes the year's marital result into the roster before anything
+else (open_population/marital_merge.py). Nothing here gives a girl born in
+the run children of her own yet. So the step refuses the run, by
+LATER_GENERATION_UNDEFINED, in the year of a girl's birth if she turns 15
+within it, and in any year with a marked woman of 15 to 49 on the roster.
+A marked woman whose birth year is missing or no whole number is refused by
+BIRTH_YEAR_MISSING, whatever her age.
+
 Materializer contract
 ---------------------
 Call the materializer annually with the updated frame, births, context,
@@ -44,14 +54,16 @@ categories and sparse columns, may change to Int64, UInt64, boolean, object
 or string storage.
 
 Only add parent_person_id, second_parent_person_id,
-second_parent_unlinked_reason, birth_order, foreign_born, synthetic_entry
+second_parent_unlinked_reason, deceased_parent_person_id, birth_order,
+foreign_born, synthetic_entry
 and the five OUT_OF_DOMAIN_COLUMNS. New incumbent cells must be missing.
 Only synthetic_entry and the five domain flags also accept Python or NumPy
 False, never numeric zero. BirthEntryAdapter adds entry_kind and entry_year
 (births.py:91–104).
 
-Keep returned second_parent_person_id values as Int64 after checking the
-packet. Accept missing or whole signed int64 values. For floats require
+Keep returned second_parent_person_id and deceased_parent_person_id values
+as Int64 after checking the packet. Accept missing or whole signed int64
+values. For floats require
 an absolute value below 2**(np.finfo(dtype).nmant + 1) and keep the 2**53
 ceiling above. Reject booleans, fractions and all complex cells. OP2(a)
 chooses the second parent (design §5.4).
@@ -61,7 +73,8 @@ mother and birth year, age zero and maternal weight, household and start
 weight where present, and the event order if supplied. Newborn parity must
 be missing or integer zero (docs/design/open_population.md:80,447–448).
 Fertility markers must be Python or NumPy booleans or missing. Only True
-excludes a person. OP2(a) sets the intended newborn flags.
+excludes a person, and at 15 to 49 it stops the run for a woman. OP2(a)
+sets the intended newborn flags.
 
 Compare shorter horizons only with the same opening roster and full schedule
 within both horizons. The loop numbers even later entrants before the first
@@ -72,7 +85,7 @@ fixed roster and draws. Later parity and rosters can differ.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping, MutableMapping
 from dataclasses import dataclass, field, replace
 from numbers import Real
 from types import MappingProxyType
@@ -81,7 +94,12 @@ from typing import Protocol
 import numpy as np
 import pandas as pd
 
-from populace_dynamics.engine.loop import MaritalStepResult, PeriodContext
+from populace_dynamics.engine.accounting import PopulationEventKind
+from populace_dynamics.engine.loop import (
+    SCHEDULED_ENTRIES_KEY,
+    MaritalStepResult,
+    PeriodContext,
+)
 from populace_dynamics.engine.rng import ProjectionModule
 from populace_dynamics.models.family_transitions.components.fertility import (
     FERTILITY_AGE_HI,
@@ -105,6 +123,11 @@ from populace_dynamics.open_population.errors import (
     IdOrStreamCollision,
     OpenPopulationError,
 )
+from populace_dynamics.open_population.events import FlowEvent
+from populace_dynamics.open_population.marital_merge import (
+    settle_marital_state,
+)
+from populace_dynamics.open_population.newborn import DECEASED_PARENT_COLUMN
 
 PARITY_SEED_METHODS = frozenset(
     {"own_children_in_household", "cps_june_children_ever_born"}
@@ -135,6 +158,18 @@ class FertilityDrawInvalid(OpenPopulationError):
     code = "FERTILITY_DRAW_INVALID"
 
 
+class LaterGenerationUndefined(OpenPopulationError):
+    """Refuse a run in which a girl born in it would reach fertile age."""
+
+    code = "LATER_GENERATION_UNDEFINED"
+
+
+class BirthYearMissing(OpenPopulationError):
+    """Refuse a marked woman who may be of fertile age or not."""
+
+    code = "BIRTH_YEAR_MISSING"
+
+
 def _integer(value: object) -> bool:
     """NumPy also registers durations as integers. Check the scalar kind."""
     return type(value) is int or (
@@ -156,10 +191,13 @@ _NEW_COLUMNS = (
     "parent_person_id",
     SECOND_PARENT_COLUMN,
     SECOND_PARENT_UNLINKED_COLUMN,
+    DECEASED_PARENT_COLUMN,
     BIRTH_ORDER_COLUMN,
     FOREIGN_BORN_COLUMN,
     *_FLAGS,
 )
+#: Links that a materializer may return in any exact storage.
+_PARENT_LINKS = (SECOND_PARENT_COLUMN, DECEASED_PARENT_COLUMN)
 _MARKER = OUT_OF_DOMAIN_COLUMNS["fertility"]
 _BOOLEAN = (bool, np.bool_)
 _CALLBACK_ERRORS = (
@@ -226,7 +264,7 @@ def _count(value: object) -> bool:
 def _prepare_empty(frame: pd.DataFrame) -> None:
     """Give empty fields nullable storage before the loop joins entrants."""
     if frame.empty:
-        for name in ("person_id", *_NORMALIZED, SECOND_PARENT_COLUMN):
+        for name in ("person_id", *_NORMALIZED, *_PARENT_LINKS):
             if name in frame:
                 frame[name] = pd.array([], dtype="Int64")
 
@@ -499,9 +537,9 @@ def _compatible_storage(before: object, after: object) -> bool:
     return after in other or types.is_string_dtype(after)
 
 
-def _normalize_second_parents(result: pd.DataFrame) -> None:
+def _normalize_parent_link(result: pd.DataFrame, name: str) -> None:
     """Check the returned link at its original precision before conversion."""
-    links = result[SECOND_PARENT_COLUMN]
+    links = result[name]
     if links.dtype == pd.Int64Dtype():
         return
     exact = []
@@ -518,17 +556,16 @@ def _normalize_second_parents(result: pd.DataFrame) -> None:
         if isinstance(value, (float, np.floating)):
             if abs(value) >= 2 ** (np.finfo(type(value)).nmant + 1):
                 raise AccountingIdentityError(
-                    f"person_id {person} has a possibly rounded "
-                    f"{SECOND_PARENT_COLUMN}"
+                    f"person_id {person} has a possibly rounded {name}"
                 )
             if value.is_integer():
                 value = int(value)
         if not _integer(value) or not -(2**63) <= int(value) < 2**63:
             raise AccountingIdentityError(
-                f"person_id {person} has invalid {SECOND_PARENT_COLUMN}"
+                f"person_id {person} has invalid {name}"
             )
         exact.append(int(value))
-    result[SECOND_PARENT_COLUMN] = pd.array(exact, dtype="Int64")
+    result[name] = pd.array(exact, dtype="Int64")
 
 
 def _check_materialization(
@@ -579,8 +616,94 @@ def _check_materialization(
                     f"person_id {person} has a value in new column {name}"
                 )
     _check_children(result, positions, incumbents, parents, events)
-    if SECOND_PARENT_COLUMN in result:
-        _normalize_second_parents(result)
+    for name in _PARENT_LINKS:
+        if name in result:
+            _normalize_parent_link(result, name)
+
+
+@dataclass(frozen=True)
+class _AtRisk:
+    """The year's women at risk, by position in the roster, in ID order."""
+
+    ids: np.ndarray
+    updated: pd.DataFrame
+    positions: np.ndarray
+    ages: np.ndarray
+    parity: np.ndarray
+    decades: np.ndarray
+    marked_birth_years: tuple[int, ...]
+
+
+def _whole_year(value: object) -> bool:
+    """Whether a cell holds a year as a whole number of int64's range."""
+    return (
+        _real(value)
+        and np.iinfo(np.int64).min <= _number(value) <= np.iinfo(np.int64).max
+        and value == int(value)
+    )
+
+
+def _marked_birth_years(
+    frame: pd.DataFrame, marked: np.ndarray, year: int
+) -> tuple[int, ...]:
+    """Birth years of the marked women who are of fertile age this year.
+
+    Without her birth year nobody can say whether a marked woman is of
+    fertile age, so the step refuses her whatever ``age`` says.
+    """
+    rows = np.flatnonzero(marked)
+    if not rows.size:
+        return ()
+    if "birth_year" not in frame:
+        unknown, years = rows.size, []
+    else:
+        years = frame["birth_year"].iloc[rows].tolist()
+        unknown = sum(not _whole_year(value) for value in years)
+    if unknown:
+        raise BirthYearMissing(
+            f"{unknown} women marked {_MARKER} in {year} have no birth year "
+            "in whole numbers"
+        )
+    return tuple(
+        int(value)
+        for value in years
+        if FERTILITY_AGE_LO <= year - int(value) <= FERTILITY_AGE_HI
+    )
+
+
+def _last_year(context: PeriodContext) -> int | None:
+    """The run's last year, by the stream registry's number of periods."""
+    periods = getattr(context.rng_registry, "n_periods", None)
+    if periods is None:
+        return None
+    return int(context.year) + int(periods) - int(context.period_index)
+
+
+def _later_generation(
+    birth_year: int, context: PeriodContext
+) -> LaterGenerationUndefined:
+    last = _last_year(context)
+    return LaterGenerationUndefined(
+        f"a girl born in {birth_year} turns {FERTILITY_AGE_LO} in "
+        f"{birth_year + FERTILITY_AGE_LO}, the run's last year is "
+        f"{'unknown' if last is None else last}, and no rule gives her "
+        "children"
+    )
+
+
+def _check_later_generation(
+    result: pd.DataFrame, incumbents: list[object], context: PeriodContext
+) -> None:
+    """Stop in the year of the birth, not fifteen years of run later."""
+    if "sex" not in result or len(result) == len(incumbents):
+        return
+    children = ~result["person_id"].isin(incumbents)
+    girls = result["sex"].eq("female").fillna(False) & children
+    if not girls.any():
+        return
+    last = _last_year(context)
+    if last is None or int(context.year) + FERTILITY_AGE_LO <= last:
+        raise _later_generation(int(context.year), context)
 
 
 def _callback_context(context: PeriodContext) -> PeriodContext:
@@ -595,12 +718,21 @@ def _callback_context(context: PeriodContext) -> PeriodContext:
 
 @dataclass(frozen=True)
 class LiveRosterFertility:
-    """Draw once per woman at risk and persist her uncapped parity (§7)."""
+    """Draw once per woman at risk and persist her uncapped parity (§7).
+
+    ``entry_year_log``, when given, gets a year's scheduled arrivals:
+    ``arrived_women`` who were asked, by weight, their
+    ``arrived_expected_births`` as the step draws them, and
+    ``arrived_births_too_many``, the half that falls before an arrival in
+    the middle of the year. :meth:`log_leavers` adds the other end after
+    the run. Neither changes a draw.
+    """
 
     components: FertilityComponents
     decade_rule: BirthDecadeRule
     materialize: Materializer
     draws: Callable[[np.ndarray, PeriodContext], Draws] | None = None
+    entry_year_log: MutableMapping[int, dict[str, float]] | None = None
     _lookup: np.ndarray = field(init=False, repr=False, compare=False)
     _decades: Mapping[int, int] = field(init=False, repr=False, compare=False)
     _cells: frozenset[tuple[int, int, int]] = field(
@@ -756,14 +888,111 @@ class LiveRosterFertility:
             ]
         )
 
-    def generate_events(
-        self, frame: pd.DataFrame, context: PeriodContext
-    ) -> tuple[pd.DataFrame, pd.DataFrame]:
-        """Return incumbents and raw maternal events for comparison only.
+    def _log_arrivals(
+        self,
+        ids: np.ndarray,
+        weights: pd.Series | None,
+        probabilities: np.ndarray,
+        context: PeriodContext,
+    ) -> None:
+        """Count the women asked in the year in which they arrive."""
+        if self.entry_year_log is None:
+            return
+        entries = context.metadata.get(SCHEDULED_ENTRIES_KEY, {})
+        arrived = set()
+        for year, cohort in entries.items():
+            if int(year) == context.year:
+                arrived.update(cohort["person_id"].tolist())
+        rows = np.fromiter((int(i) in arrived for i in ids), dtype=bool)
+        if rows.any() and weights is None:
+            raise FertilityInputInvalid("the entry-year log needs weights")
+        weight = (
+            weights.to_numpy(dtype=np.float64)[rows]
+            if rows.any()
+            else np.empty(0)
+        )
+        births = float((weight * probabilities[rows]).sum())
+        self.entry_year_log.setdefault(int(context.year), {}).update(
+            arrived_women=float(weight.sum()),
+            arrived_expected_births=births,
+            arrived_births_too_many=births / 2.0,
+        )
 
-        Projections use the callable step to materialize and reconcile the
-        children. Returning only the first frame would discard the births.
+    def log_leavers(
+        self,
+        slices: Iterable[pd.DataFrame],
+        events: Iterable[FlowEvent],
+        *,
+        scheduled_entries: Mapping[int, pd.DataFrame] | None = None,
+    ) -> None:
+        """Add the women who left to the log, and the births they missed.
+
+        People leave in the first step of a year, so whoever leaves isn't
+        asked in it. She was here for half the year on average, so half of
+        her year's chance is missing. Pass the finished run's ``slices``
+        and ``events``. Somebody may leave in the year of her arrival; the
+        run's ``scheduled_entries`` hold her then. Each year in the log gets
+        both numbers, 0 where no woman left. A marked woman who left at 15 to
+        49 is refused, because no rule says how many births she missed.
         """
+        if self.entry_year_log is None:
+            raise FertilityInputInvalid("log_leavers needs an entry_year_log")
+        left: dict[int, set[int]] = {}
+        for event in events:
+            if event.kind is PopulationEventKind.EMIGRATION:
+                left.setdefault(int(event.year), set()).add(event.person_id)
+        # Nobody leaves after the last slice.
+        before = {
+            int(frame["year"].iloc[0]) + 1: frame
+            for frame in tuple(slices)[:-1]
+            if len(frame)
+        }
+        cohorts = {
+            int(year): frame
+            for year, frame in (scheduled_entries or {}).items()
+        }
+        # A year after an empty roster has a row too: nobody was there to go.
+        for year in sorted({*self.entry_year_log, *before, *left}):
+            leavers = left.get(year, set())
+            women = births = 0.0
+            found = set()
+            for frame in (before.get(year), cohorts.get(year)):
+                if frame is None or not leavers:
+                    continue
+                rows = frame.loc[frame["person_id"].isin(leavers)]
+                found.update(int(person) for person in rows["person_id"])
+                risk = self._at_risk(rows, year)
+                if risk.marked_birth_years:
+                    # The run never asked her, as she left before the births.
+                    raise LaterGenerationUndefined(
+                        f"{len(risk.marked_birth_years)} women marked "
+                        f"{_MARKER} left in {year} at {FERTILITY_AGE_LO} to "
+                        f"{FERTILITY_AGE_HI}, and no rule says how many "
+                        "births they missed"
+                    )
+                if not risk.positions.size:
+                    continue
+                weight = (
+                    rows["weight"]
+                    .iloc[risk.positions]
+                    .to_numpy(dtype=np.float64)
+                )
+                chance = self._probabilities(
+                    risk.ages, risk.parity, risk.decades
+                )
+                women += float(weight.sum())
+                births += float((weight * chance).sum()) / 2.0
+            if leavers - found:
+                raise FertilityInputInvalid(
+                    f"{len(leavers - found)} people who left in {year} are "
+                    "in neither the slice before nor scheduled_entries"
+                )
+            self.entry_year_log.setdefault(year, {}).update(
+                left_women=women, left_births_missing=births
+            )
+
+    def _at_risk(self, frame: pd.DataFrame, year: int) -> _AtRisk:
+        """The women the table is about: 15 to 49 this year, not marked."""
         ids = _validate_roster(frame)
         updated = frame.copy()
         _prepare_empty(updated)
@@ -773,39 +1002,31 @@ class LiveRosterFertility:
         candidate = (
             frame["sex"].eq("female").fillna(False).to_numpy(dtype=bool)
         )
+        marked = np.zeros(len(frame), dtype=bool)
         if _MARKER in frame:
-            excluded = np.fromiter(
+            marked = np.fromiter(
                 (False if pd.isna(v) else v for v in frame[_MARKER]),
                 dtype=bool,
             )
-            candidate = candidate & ~excluded
-        positions = np.flatnonzero(candidate)
+        born = _marked_birth_years(frame, candidate & marked, year)
+        positions = np.flatnonzero(candidate & ~marked)
         if positions.size:
             if "birth_year" not in frame:
                 raise FertilityInputInvalid(
                     "fertility needs female birth years"
                 )
             birth_years = frame["birth_year"].iloc[positions].tolist()
-            if any(
-                not _real(value)
-                or not np.iinfo(np.int64).min
-                <= _number(value)
-                <= np.iinfo(np.int64).max
-                or value != int(value)
-                for value in birth_years
-            ):
+            if not all(_whole_year(value) for value in birth_years):
                 raise FertilityInputInvalid(
                     "female birth years must be known integers"
                 )
-            ages = np.asarray(
-                [context.year - int(value) for value in birth_years]
-            )
+            ages = np.asarray([year - int(value) for value in birth_years])
             positions = positions[
                 (ages >= FERTILITY_AGE_LO) & (ages <= FERTILITY_AGE_HI)
             ]
         positions = positions[np.argsort(ids[positions], kind="stable")]
-        mothers = np.empty(0, dtype=np.int64)
-        orders = np.empty(0, dtype=np.int64)
+        empty = np.empty(0, dtype=np.int64)
+        ages = parity = decades = empty
         if positions.size:
             if PARITY_COLUMN not in frame:
                 raise ParitySeedMissing(
@@ -816,8 +1037,29 @@ class LiveRosterFertility:
                 frame["birth_year"].iloc[positions].to_numpy(dtype=np.int64)
             )
             decades = birth_years // 10 * 10
-            ages = context.year - birth_years
-            probabilities = self._probabilities(ages, parity, decades)
+            ages = year - birth_years
+        return _AtRisk(ids, updated, positions, ages, parity, decades, born)
+
+    def generate_events(
+        self, frame: pd.DataFrame, context: PeriodContext
+    ) -> tuple[pd.DataFrame, pd.DataFrame]:
+        """Return incumbents and raw maternal events for comparison only.
+
+        Projections use the callable step to materialize and reconcile the
+        children. Returning only the first frame would discard the births.
+        """
+        risk = self._at_risk(frame, int(context.year))
+        if risk.marked_birth_years:
+            raise _later_generation(min(risk.marked_birth_years), context)
+        ids, updated, positions = risk.ids, risk.updated, risk.positions
+        parity = risk.parity
+        mothers = np.empty(0, dtype=np.int64)
+        orders = np.empty(0, dtype=np.int64)
+        probabilities = np.empty(0, dtype=np.float64)
+        if positions.size:
+            probabilities = self._probabilities(
+                risk.ages, parity, risk.decades
+            )
             born = self._uniforms(ids[positions], context) < probabilities
             if (parity[born] == np.iinfo(np.int64).max).any():
                 raise ParitySeedMissing(
@@ -829,6 +1071,12 @@ class LiveRosterFertility:
             updated.iloc[
                 positions[born], updated.columns.get_loc(PARITY_COLUMN)
             ] = orders
+        self._log_arrivals(
+            ids[positions],
+            frame["weight"].iloc[positions] if "weight" in frame else None,
+            probabilities,
+            context,
+        )
         births = pd.DataFrame(
             {
                 "parent_person_id": mothers,
@@ -852,6 +1100,7 @@ class LiveRosterFertility:
         rng: np.random.Generator,
     ) -> pd.DataFrame:
         """Materialize exactly once and check the result against the draws."""
+        frame = settle_marital_state(frame, context, marital)
         updated, births = self.generate_events(frame, context)
         # Snapshot each event before the callback can edit its arguments.
         # The allocator increases IDs in event order (engine/steps.py:488–490,
@@ -879,4 +1128,5 @@ class LiveRosterFertility:
             raise AccountingIdentityError(
                 f"materializer failed for person_id {reference}: {error}"
             ) from error
+        _check_later_generation(result, incumbents["person_id"], context)
         return result
