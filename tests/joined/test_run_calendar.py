@@ -219,6 +219,15 @@ def test_ids():
     refused("NOT_A_WHOLE_NUMBER", person_text, 7.0)
 
 
+def test_an_id_fits_in_the_tables():
+    most = 2**63 - 1
+    assert person_number(person_text(most)) == most
+    for wrong in (most + 1, np.uint64(most + 1), 10**5000):
+        refused("NOT_A_PERSON", person_text, wrong)
+    for wrong in (str(most + 1), "9" * 5000):
+        assert "9" not in refused("NOT_A_PERSON", person_number, wrong)
+
+
 def test_a_weight_counts_by_its_decimal():
     assert exact_weight(1234.56) == Fraction(30864, 25)
     assert exact_weight(np.float64(1234.56)) == Fraction(30864, 25)
@@ -252,6 +261,35 @@ def test_not_a_number():
         assert "pay" in refused("NOT_A_NUMBER", exact_number, wrong, "pay")
         refused("NOT_A_NUMBER", exact_weight, wrong)
         refused("NOT_A_NUMBER", percent, wrong)
+
+
+@pytest.mark.filterwarnings("error")
+def test_a_fraction_of_narrow_numbers_counts_in_full():
+    narrow = Fraction(np.int16(40))
+    assert exact_number(narrow) * 1800 == 72_000
+    assert exact_weight(narrow) * 1800 == 72_000
+    tenths = Fraction(np.int8(14), np.int8(5))
+    assert percent(tenths) * 1000 == 2800
+    assert as_share(tenths) * 1000 == 28
+    found = december_percents({2024: tenths}, 2024, 2024)
+    assert found[2024] * 1000 == 2800
+    for number in (exact_number(narrow), percent(tenths), found[2024]):
+        assert type(number.numerator) is int
+        assert type(number.denominator) is int
+
+
+def test_huge_numbers_are_refused_by_name():
+    # Python writes no whole number of more than 4,300 digits.
+    huge, born = 10**5000, date(1964, 5, 2)
+    refused("NOT_A_MONTH", month_index, huge, 1)
+    refused("NOT_A_MONTH", month_index, 2024, -huge)
+    refused("NOT_A_MONTH", year_month, huge)
+    refused("NOT_A_MONTH", month_reached, born, huge)
+    refused("NOT_A_MONTH", first_full_month, born, huge)
+    refused("NOT_A_DATE", as_date, 24_300, huge)
+    refused("PERCENT_OUT_OF_RANGE", percent, huge)
+    refused("PERCENT_OUT_OF_RANGE", percent, -huge)
+    refused("NOT_A_MONTH", december_percents, {}, 1, huge)
 
 
 def test_percents():
@@ -300,3 +338,19 @@ def test_the_increase_of_each_december():
     refused("YEARS_REVERSED", december_percents, listed, 2025, 2023)
     refused("YEARS_REVERSED", december_percents, listed, 2025, 2024)
     assert december_percents(listed, 2024, 2024) == {2024: Fraction(5, 2)}
+
+
+@pytest.mark.parametrize(
+    "wrong", [None, 5, "2023", [2023, 2024], (2023,), iter([2023])]
+)
+def test_increases_that_are_not_filed_under_their_years(wrong):
+    refused("NOT_A_MAPPING", december_percents, wrong, 2023, 2024)
+
+
+def test_the_callers_increases_stay_as_they_are():
+    listed = {2025: 2.8, 2024: np.float64(2.5)}
+    found = december_percents(listed, 2024, 2025)
+    listed[2024] = 9
+    assert found == {2024: Fraction(5, 2), 2025: Fraction(14, 5)}
+    found[2025] = 0
+    assert listed == {2025: 2.8, 2024: 9}
