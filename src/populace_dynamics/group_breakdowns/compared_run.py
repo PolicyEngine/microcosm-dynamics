@@ -9,6 +9,7 @@ people alone. The file has rounded numbers only.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import sys
@@ -936,6 +937,12 @@ class Assignments:
             else:
                 pool = self.pool()
                 value = "own" if group == OWN else "shared"
+                known = pool.weight.ge(0).all()
+                if known and not pool.weight[pool[value].notna()].any():
+                    # Everybody who has an average has a weight of zero.
+                    # Wherever the cuts are, the lowest row then has no
+                    # percent, and the breakdown isn't printed.
+                    pool = pool.assign(weight=1.0)
                 item = sg.build_fifths(
                     self.register,
                     group,
@@ -1082,15 +1089,22 @@ class Sample:
             )
         return tuple(result)
 
-    def weight_share(self, mask):
-        """These people's share of the weight, averaged over the draws."""
+    def under_half(self, lacking):
+        """Whether under half of the people, by weight, have a fifth.
+
+        Compare the people who have one with those who lack one, in each draw
+        and then on average. A draw without any weight has no shares.
+        """
         weights = self.frame.weight.to_numpy()
-        shares = []
+        leads = []
         for counted in self.counted:
-            everybody = weights[counted].sum()
-            _require(everybody > 0, "empty population")
-            shares.append(weights[counted & mask].sum() / everybody)
-        return float(np.mean(shares))
+            # These sums don't depend on the order of the people.
+            without = math.fsum(weights[counted & lacking])
+            having = math.fsum(weights[counted & ~lacking])
+            if without + having > 0:
+                leads.append((without - having) / (without + having))
+        # Weights like 0.1 aren't exact, so a smaller lead is a tie.
+        return math.fsum(leads) > 1e-12 * len(leads)
 
 
 @dataclass(frozen=True)
@@ -1237,30 +1251,58 @@ def _estimate(stat):
     return Estimate(stat.statistic, stat.value, spread, info["floor"]["mean"])
 
 
-def minimum_results(document, settings):
-    """Copy Table 6, and the finished test's own count of its people."""
-    tabulation = document["rows"][settings["row"]]["tabulation"]
+def _minimum_cells(tabulation):
+    """Table 6's cells by column and row, if all of their counts agree."""
     counted = tabulation["n_column"]
-    source = {
-        label: counted[row]["unweighted"]
-        for label, row in (("Men", "men"), ("Women", "women"), ("All", "all"))
-    }
-    missing = source["All"] - source["Men"] - source["Women"]
+    people = {r: counted[r]["unweighted"] for r in ("men", "women", "all")}
+    missing = people["all"] - people["men"] - people["women"]
     _require(
-        missing >= 0 and counted["all"]["weighted"] > 0,
-        "inconsistent minimum population",
+        min(missing, *people.values()) >= 0, "inconsistent minimum population"
     )
-
-    def copy(row):
-        counts, estimates = [], []
-        for column in COLUMNS[T6]:
-            item = _single(
+    cells = {}
+    for column in COLUMNS[T6]:
+        # The fewest and the most people who can receive the minimum.
+        least, most = {}, {}
+        for row, n in people.items():
+            item = cells[column, row] = _single(
                 tabulation["cells"],
                 option=int(column.removeprefix("option_")),
                 row=row,
             )
+            least[row], most[row] = 0, n
             # A cell without a percent has no counts of its own.
-            people = counted[row]["unweighted"]
+            if item["defined"]:
+                receiving = item["unweighted_receiving"]
+                _require(
+                    item["unweighted_n"] == n
+                    and 0 <= receiving <= n
+                    and counted[row]["weighted"] > 0,
+                    "contradictory counts in a cell",
+                )
+                least[row] = most[row] = receiving
+        _require(
+            least["men"] + least["women"] <= most["all"]
+            and least["all"] <= most["men"] + most["women"] + missing,
+            "contradictory counts of who receives the minimum",
+        )
+    return cells
+
+
+def minimum_results(document, settings):
+    """Copy Table 6, and the finished test's own count of its people."""
+    tabulation = document["rows"][settings["row"]]["tabulation"]
+    cells = _minimum_cells(tabulation)
+    source = {
+        label: tabulation["n_column"][row]["unweighted"]
+        for label, row in (("Men", "men"), ("Women", "women"), ("All", "all"))
+    }
+    missing = source["All"] - source["Men"] - source["Women"]
+
+    def copy(row):
+        counts, estimates = [], []
+        for column in COLUMNS[T6]:
+            item = cells[column, row]
+            people = tabulation["n_column"][row]["unweighted"]
             receiving, numbers = 0, (None, None, None)
             if item["defined"]:
                 people = item["unweighted_n"]
@@ -1410,8 +1452,9 @@ def tabulate(pop, settings, register, *, registration_pointer=None):
         found = choose(breakdown, counts)
         if found:
             chosen[group] = found
-        lacking = sample.weight_share(parts[group][WITHOUT])
-        if register.groups[group].kind == "fifth" and lacking > 0.5:
+        if register.groups[group].kind == "fifth" and sample.under_half(
+            parts[group][WITHOUT]
+        ):
             under_half.add(group)
 
     found = {}
@@ -1464,14 +1507,11 @@ def _spread_name(table):
 
 
 def _public_block(block):
-    item = dict(group=block.breakdown.name)
-    if not block.cells:
-        return item | dict(not_printed=NOT_PRINTED)
-
     def beside(value):
         return NOT_AVAILABLE if value is None else _round(value, 2)
 
-    item["rows"] = [
+    item = dict(group=block.breakdown.name)
+    rows = [
         dict(
             label=cell.row.label,
             people=_round_people(_least(cell.counts)),
@@ -1487,6 +1527,8 @@ def _public_block(block):
         )
         for cell in block.cells
     ]
+    item |= dict(rows=rows) if rows else dict(not_printed=NOT_PRINTED)
+    # This holds whether or not the rows are printed.
     if block.under_half:
         item["note"] = UNDER_HALF
     return item
@@ -1809,16 +1851,10 @@ def _check_groups(table, items):
         "breakdown coverage",
     )
     for breakdown, item in zip(BREAKDOWNS[table], items, strict=True):
-        if "rows" not in item:
-            _require(
-                list(item.items())
-                == [("group", breakdown.name), ("not_printed", NOT_PRINTED)],
-                "unexpected sentence",
-            )
-            continue
+        body = "rows" if "rows" in item else "not_printed"
         extra = list(item)[2:]
         _require(
-            list(item)[:2] == ["group", "rows"] and extra in ([], ["note"]),
+            list(item)[:2] == ["group", body] and extra in ([], ["note"]),
             "unexpected breakdown field",
         )
         if extra:
@@ -1826,6 +1862,9 @@ def _check_groups(table, items):
                 breakdown.steps == _FIFTHS and item["note"] == UNDER_HALF,
                 "unexpected note",
             )
+        if body == "not_printed":
+            _require(item[body] == NOT_PRINTED, "unexpected sentence")
+            continue
         for row in item["rows"]:
             _check_row(row, table)
         shown = [(row["label"], row["source"]) for row in item["rows"]]
@@ -1868,6 +1907,8 @@ def _check_finished(text, register):
         for before, after in zip(groups[T19], groups[T21], strict=True):
             same = _without_results(before) == _without_results(after)
             _require("rows" not in after or same, "Table 21 has other rows")
+            # Both tables have the same people, so both or neither says it.
+            _require(before.get("note") == after.get("note"), "another note")
     # Everything else is the same in each run of a test. So write the file
     # anew around these rows. No other field, sentence or number can stay.
     anew = _document(settings, register, registration, years, groups)
