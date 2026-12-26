@@ -13,6 +13,8 @@ import ast
 import functools
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = "src/populace_dynamics/"
 
@@ -43,6 +45,9 @@ OLD_RULE_USERS = {
     "spouse_scenario_paths": {SCENARIO},
     "widow_scenario_paths": {SCENARIO},
 }
+#: The one helper of ``household.py`` that new code may take. Each call has
+#: to name the span, which goes by the widow's or widower's birth year.
+HELPER = "survivor_months_early"
 #: As text they serve ``getattr``.
 OLD_NAMES = frozenset(OLD_RULE_USERS)
 HOUSEHOLD = PACKAGE + "household.py"
@@ -71,6 +76,42 @@ def _names(tree: ast.AST) -> set[str]:
         elif isinstance(node, ast.Constant) and node.value in OLD_NAMES:
             found.add(node.value)
     return found
+
+
+def _without_a_span(tree: ast.AST) -> bool:
+    """Whether the helper is called, or handed on, without naming a span.
+
+    The span is an argument whose name holds "span". A name that the file
+    gives the helper when it imports it, from any module, counts too. As an
+    attribute of a module, the helper is only seen where it's called.
+    """
+    imported = {
+        alias.asname or alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom)
+        for alias in node.names
+        if alias.name == HELPER
+    }
+    calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)]
+    named = {
+        id(call.func)
+        for call in calls
+        if any("span" in (word.arg or "") for word in call.keywords)
+    }
+    used = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Name)
+        and node.id in imported
+        and isinstance(node.ctx, ast.Load)
+    ]
+    # Not imported by name: only calls, as others name their numbers so.
+    used += [
+        call.func
+        for call in calls
+        if getattr(call.func, "attr", getattr(call.func, "id", "")) == HELPER
+    ]
+    return any(id(node) not in named for node in used)
 
 
 def _package(path: str) -> list[str]:
@@ -119,7 +160,7 @@ def _household_names(tree: ast.AST, path: str) -> set[str]:
 @functools.cache
 def _trees() -> dict[str, ast.AST]:
     """The sources that hold any of the old names as text, parsed once."""
-    words = ("household", *OLD_RULE_USERS)
+    words = ("household", HELPER, *OLD_RULE_USERS)
     texts = {
         path.relative_to(ROOT).as_posix(): path.read_text(encoding="utf-8")
         for base in ("src", "scripts")
@@ -152,27 +193,39 @@ def test_no_new_user_of_the_old_benefit_rules():
 
 
 def _household_strangers(trees) -> list[str]:
-    """Files that take more than ``survivor_months_early``, without a list."""
+    """Files off the list that take more than the helper with its span."""
     return sorted(
         path
         for path, tree in trees.items()
         if path != HOUSEHOLD
         and path not in HOUSEHOLD_USERS
-        and _household_names(tree, path) - {"survivor_months_early"}
+        and (_household_names(tree, path) - {HELPER} or _without_a_span(tree))
     )
 
 
 def test_no_new_user_of_the_old_family_payments():
     new = _household_strangers(_trees())
-    assert (
-        not new
-    ), f"{new}: family payments go through track_b/gross_benefits.py"
+    assert not new, (
+        f"{new}: family payments go through track_b/gross_benefits.py, and "
+        f"{HELPER} needs its span by name"
+    )
     gone = sorted(
         path
         for path in HOUSEHOLD_USERS
         if not _household_names(_trees()[path], path)
     )
     assert not gone, f"{gone} no longer use household.py: take them off"
+
+
+def test_the_helper_has_an_argument_for_the_span():
+    """Else the rule about calls below would ask for something else."""
+    arguments = [
+        argument.arg
+        for node in ast.walk(_trees()[HOUSEHOLD])
+        if isinstance(node, ast.FunctionDef) and node.name == HELPER
+        for argument in [*node.args.args, *node.args.kwonlyargs]
+    ]
+    assert [name for name in arguments if "span" in name]
 
 
 def _strangers(source: str, path: str = "scripts/new.py") -> bool:
@@ -208,3 +261,43 @@ def test_the_scan_sees_these_ways_to_the_old_code():
         "from populace_dynamics.household import survivor_months_early"
     )
     assert not _strangers("household = 3\nframe.household")
+
+
+HELPED = f"from populace_dynamics.household import {HELPER}"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        f"{HELPED}\n{HELPER}(63)",
+        # A span without its name, or among arguments that one can't read.
+        f"{HELPED}\n{HELPER}(63, 72)",
+        f"{HELPED}\n{HELPER}(63, **more)",
+        f"{HELPED} as early\nearly(63)",
+        f"{HELPED}\nlist(map({HELPER}, ages))",
+        f"{HELPED}\nearly = {HELPER}",
+        # One good call doesn't cover another.
+        f"{HELPED}\n{HELPER}(63, span=72) + {HELPER}(63)",
+        # Through another module, or as an attribute of one.
+        f"from populace_dynamics.other import {HELPER}\n{HELPER}(63)",
+        f"from populace_dynamics.other import {HELPER} as early\nearly(63)",
+        f"import a\na.{HELPER}(63)",
+    ],
+)
+def test_the_helper_without_a_span_by_name_is_found(source):
+    assert _strangers(source)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        f"{HELPED}\n{HELPER}(63, span=72)",
+        f"{HELPED} as early\nearly(63, survivor_span_months=span)",
+        f"{HELPED}\nlist(map(lambda age: {HELPER}(age, span=72), ages))",
+        # A number that somebody calls the same.
+        f"{HELPER} = max(0, 72 - 36)\nreduce({HELPER}={HELPER})",
+        "early(63)",
+    ],
+)
+def test_the_helper_with_its_span_and_other_names_pass(source):
+    assert not _strangers(source)

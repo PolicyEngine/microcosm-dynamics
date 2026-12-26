@@ -27,9 +27,13 @@ def _cents(amount) -> float:
     return round(float(amount), 2)
 
 
-def _retired(months, birth, at_fra=False):
+def _retired(months, birth, at_fra=False, insured=744, params=PARAMS):
     return rules.retired_factor(
-        months, at_fra=at_fra, birth_year=birth, params=PARAMS
+        months,
+        at_fra=at_fra,
+        fully_insured_from=insured,
+        birth_year=birth,
+        params=params,
     )
 
 
@@ -39,9 +43,15 @@ def _disabled(claim, award, birth=1960):
     )
 
 
-def _unclaimed(months, birth):
+def _unclaimed(months, birth, insured=744, params=PARAMS):
     return rules.unclaimed_death_factor(
-        months, birth_year=birth, params=PARAMS
+        months, fully_insured_from=insured, birth_year=birth, params=params
+    )
+
+
+def _extra(his, hers, paid, without, months, own_first=True):
+    return rules.spouse_excess(
+        his, hers, paid, without, months, PARAMS, own_benefit_first=own_first
     )
 
 
@@ -80,7 +90,7 @@ def test_an_award_in_the_year_of_fra_counts_to_fra_only():
 def test_her_delayed_credits_end_a_small_spouse_part():
     own = 900 * _retired(840, 1960)
     assert own == 1_116
-    extra = rules.spouse_excess(2_000, 900, own, 900, 0, PARAMS)
+    extra = _extra(2_000, 900, own, 900, 0)
     assert extra == 0
     assert PIA + own + extra == 3_116
 
@@ -88,18 +98,88 @@ def test_her_delayed_credits_end_a_small_spouse_part():
 def test_her_delayed_credits_lower_a_larger_spouse_part():
     own = 1_000 * _retired(816, 1950)
     assert own == 1_160
-    extra = rules.spouse_excess(2_400, 1_000, own, 1_000, 0, PARAMS)
+    extra = _extra(2_400, 1_000, own, 1_000, 0)
     assert extra == 40
     assert 2_400 + own + extra == 3_600
 
 
 def test_spouse_part_with_an_early_claim_and_credits():
-    extra = rules.spouse_excess(
-        2_000, 600, F("523.90"), F("422.50"), 59, PARAMS
-    )
+    extra = _extra(2_000, 600, F("523.90"), F("422.50"), 59)
     assert _cents(extra) == 160.27
-    as_floats = rules.spouse_excess(2_000.0, 600.0, 523.9, 422.5, 59, PARAMS)
+    as_floats = _extra(2_000.0, 600.0, 523.9, 422.5, 59)
     assert as_floats == extra
+
+
+def test_a_spouse_benefit_that_began_first_is_cut_as_a_whole():
+    # Half of 2,000, 36 months early: 750. Later 600 of her own at full
+    # retirement age come off. In the other order, 400 is cut to 300.
+    assert _extra(2_000, 600, 600, 600, 36, own_first=False) == 150
+    assert _extra(2_000, 600, 600, 600, 36, own_first=True) == 300
+    # Her own benefit comes off as it's paid, with 10 months of credits.
+    assert _extra(2_000, 600, 640, 600, 36, own_first=False) == 110
+    # Or cut to 500 for an own claim before full retirement age.
+    assert _extra(2_000, 600, 500, 500, 36, own_first=False) == 250
+    # An own benefit above the cut half leaves nothing.
+    assert _extra(2_000, 900, 900, 900, 36, own_first=False) == 0
+    with pytest.raises(TypeError, match="own_benefit_first"):
+        rules.spouse_excess(2_000, 600, 600, 600, 36, PARAMS)
+
+
+def test_an_own_basic_amount_of_half_of_the_workers_ends_the_spouse_part():
+    # Her own 1,000 cut to 700 for 60 months is less than the 750, and yet
+    # nobody with half of the worker's basic amount gets a spouse's benefit.
+    assert _extra(2_000, 1_000, 700, 700, 36, own_first=False) == 0
+    assert _extra(2_000, 1_000, 700, 700, 36, own_first=True) == 0
+    assert _extra(2_000, F("999.90"), 700, 700, 36, own_first=False) == 50
+
+
+def test_half_of_an_odd_basic_amount_goes_down_to_the_dime_first():
+    # Half of 2,000.10 is 1,000.05. Less 600 and four months' cut of a
+    # 36th, 1,000.00 leaves 388.89 and pays 388.80; 1,000.05 would leave
+    # 388.94 and pay 388.90.
+    extra = _extra(F("2000.10"), 600, 600, 600, 4)
+    assert extra == 400 * F(35, 36)
+    assert g.floor_dime(extra) == F("388.80")
+    # In the other order: 1,000 less a 36th less 600.
+    extra = _extra(F("2000.10"), 600, 600, 600, 4, own_first=False)
+    assert extra == 1_000 * F(35, 36) - 600
+    # An own amount of 1,000.00 is still less than half of 2,000.10.
+    odd = _extra(F("2000.10"), 1_000, 700, 700, 36, own_first=False)
+    assert odd == 50
+
+
+@pytest.mark.parametrize("factor", [_retired, _unclaimed])
+def test_credits_count_only_from_the_month_of_being_fully_insured(factor):
+    # Born 1960, full retirement age at 804. Insured from 68 on, a claim or
+    # a death at 69: 12 months, not 24.
+    assert factor(828, 1960, insured=816) == F(108, 100)
+    # Months before full retirement age add nothing, whoever is insured then.
+    for insured in (0, 480, 744, 780, 804):
+        assert factor(828, 1960, insured=insured) == F(116, 100)
+    assert factor(828, 1960, insured=805) == 1 + 23 * F(8, 1200)
+    # Insured in that very month, or after 70: no credit.
+    assert factor(828, 1960, insured=828) == 1
+    assert factor(850, 1960, insured=845) == 1
+    assert factor(850, 1960, insured=830) == 1 + 10 * F(8, 1200)
+
+
+def test_nobody_claims_or_leaves_anything_before_being_insured():
+    _refused("CLAIM_BEFORE_INSURED", _retired, 828, 1960, insured=829)
+    _refused("CLAIM_BEFORE_INSURED", _retired, 750, 1960, insured=751)
+    _refused(
+        "CLAIM_BEFORE_INSURED", _retired, 804, 1960, at_fra=True, insured=805
+    )
+    _refused("DEATH_BEFORE_INSURED", _unclaimed, 828, 1960, insured=829)
+    _refused("DEATH_BEFORE_INSURED", _unclaimed, 750, 1960, insured=751)
+    # An early claim in the month itself has its ordinary cut.
+    assert _retired(750, 1960, insured=750) == _retired(750, 1960)
+    assert _unclaimed(750, 1960, insured=750) == 1
+    for function, month in (
+        (rules.retired_factor, {"claim_months": 828, "at_fra": False}),
+        (rules.unclaimed_death_factor, {"death_months": 828}),
+    ):
+        with pytest.raises(TypeError, match="fully_insured_from"):
+            function(**month, birth_year=1960, params=PARAMS)
 
 
 def test_death_without_a_claim_leaves_the_credits_up_to_that_month():
@@ -257,6 +337,26 @@ def test_the_insured_function_gets_the_question_and_must_answer_by_name():
     )
 
 
+ANSWERS = tuple(rules.InsuredAnswer)
+QUESTIONS = tuple(rules.InsuredTest)
+
+
+@pytest.mark.parametrize("asked", QUESTIONS)
+@pytest.mark.parametrize("answer", ANSWERS)
+@pytest.mark.parametrize("others", ANSWERS)
+def test_each_question_gets_its_own_answer(asked, answer, others):
+    # Such as a worker who is fully insured and not insured for disability.
+    worker = dict.fromkeys(QUESTIONS, others) | {asked: answer}
+
+    def insured(person_id, month, test):
+        return worker[test]
+
+    assert rules.ask_insured(insured, 7, 804, asked) is answer
+    for test in QUESTIONS:
+        if test is not asked:
+            assert rules.ask_insured(insured, 7, 804, test) is others
+
+
 # The number of years behind the PIA --------------------------------------------
 
 
@@ -276,9 +376,9 @@ def test_months_must_be_whole(value):
     _refused("MONTHS_NOT_WHOLE", _retired, value, 1960)
     _refused("MONTHS_NOT_WHOLE", _unclaimed, value, 1960)
     _refused("MONTHS_NOT_WHOLE", _disabled, 744, value)
-    _refused(
-        "MONTHS_NOT_WHOLE", rules.spouse_excess, 1, 1, 1, 1, value, PARAMS
-    )
+    _refused("MONTHS_NOT_WHOLE", _extra, 1, 1, 1, 1, value)
+    _refused("MONTHS_NOT_WHOLE", _retired, 750, 1960, insured=value)
+    _refused("MONTHS_NOT_WHOLE", _unclaimed, 750, 1960, insured=value)
     if value is not None:
         _refused("MONTHS_NOT_WHOLE", _disabled, value, 800)
 
@@ -288,16 +388,18 @@ def test_a_missing_yes_or_no_is_refused(value):
     # NaN would read as a claim at FRA, None as no period of disability.
     _refused("FLAG_INVALID", _retired, 792, 1960, at_fra=value)
     _refused("FLAG_INVALID", _at_death, 36, 2030, disability_period=value)
+    _refused("FLAG_INVALID", _extra, 2_000, 600, 600, 600, 36, value)
     assert _retired(804, 1960, at_fra=np.bool_(True)) == 1
 
 
 def test_numpy_months_and_amounts_give_the_same_exact_result():
     assert _retired(np.int64(750), 1960) == _retired(750, 1960)
-    result = rules.spouse_excess(
-        np.float64(2_000), 600, 600, np.int64(600), np.int64(5), PARAMS
-    )
-    assert type(result) is F
-    assert result == rules.spouse_excess(2_000, 600, 600, 600, 5, PARAMS)
+    for first in (True, False):
+        result = _extra(
+            np.float64(2_000), 600, 600, np.int64(600), np.int64(5), first
+        )
+        assert type(result) is F
+        assert result == _extra(2_000, 600, 600, 600, 5, first)
 
 
 def test_refusals_by_name():
@@ -310,19 +412,8 @@ def test_refusals_by_name():
     _refused("BIRTH_BEFORE_1913", rules.quarters_needed_at_death, 1912, 1980)
     _refused("MONTHS_NOT_WHOLE", rules.birthday_month, 1960, 1950)
     for bad in (-1, float("nan"), float("inf"), "5", None, True):
-        _refused(
-            "AMOUNT_INVALID", rules.spouse_excess, bad, 1, 1, 1, 0, PARAMS
-        )
-    _refused(
-        "OWN_PAID_BELOW_BASE",
-        rules.spouse_excess,
-        2_000,
-        600,
-        500,
-        501,
-        0,
-        PARAMS,
-    )
+        _refused("AMOUNT_INVALID", _extra, bad, 1, 1, 1, 0)
+    _refused("OWN_PAID_BELOW_BASE", _extra, 2_000, 600, 500, 501, 0)
 
 
 def _every_year(value):
@@ -368,14 +459,14 @@ def test_numpy_years_count_like_plain_ones(kind):
 def test_a_length_of_time_is_no_number():
     months = np.timedelta64(750, "M")
     _refused("MONTHS_NOT_WHOLE", _retired, months, 1960)
-    _refused("AMOUNT_INVALID", rules.spouse_excess, months, 1, 1, 1, 0, PARAMS)
+    _refused("AMOUNT_INVALID", _extra, months, 1, 1, 1, 0)
 
 
 def test_a_fraction_of_narrow_numbers_stays_exact():
     small = F(np.int16(30_000), np.int16(7))
-    result = rules.spouse_excess(small, small / 9, 0, 0, np.int8(59), PARAMS)
+    result = _extra(small, small / 9, 0, 0, np.int8(59))
     plain = F(30_000, 7)
-    assert result == rules.spouse_excess(plain, plain / 9, 0, 0, 59, PARAMS)
+    assert result == _extra(plain, plain / 9, 0, 0, 59)
     assert type(result.numerator) is int
 
 
@@ -387,25 +478,15 @@ def test_births_that_the_parameters_do_not_cover():
     _refused(code, rules.survivor_span, 1901, PARAMS)
     assert rules.survivor_span(1902, PARAMS) == 60
     bare = dataclasses.replace(PARAMS, delayed_credit_by_birth_year=[])
-    for ask in (
-        lambda: rules.retired_factor(
-            830, at_fra=False, birth_year=1960, params=bare
-        ),
-        lambda: rules.unclaimed_death_factor(
-            830, birth_year=1960, params=bare
-        ),
-    ):
-        _refused(code, ask)
+    _refused(code, _retired, 830, 1960, params=bare)
+    _refused(code, _unclaimed, 830, 1960, params=bare)
 
 
 def test_a_claim_after_70_never_costs_anything():
     # A retirement age past 70 would make the credits negative.
     late = dataclasses.replace(PARAMS, fra_months_by_birth_year=[(1900, 852)])
-    assert (
-        rules.retired_factor(860, at_fra=False, birth_year=1960, params=late)
-        == rules.unclaimed_death_factor(860, birth_year=1960, params=late)
-        == 1
-    )
+    assert _retired(860, 1960, params=late) == 1
+    assert _unclaimed(860, 1960, params=late) == 1
 
 
 @pytest.mark.parametrize("claim, award", [(100, 50), (743, 740), (743, 743)])
@@ -427,13 +508,13 @@ def test_the_edges_of_62_of_an_award_and_of_the_quarters():
 
 
 def test_a_month_of_age_is_no_number_of_months_early():
-    def extra(months):
-        return rules.spouse_excess(2_000, 0, 0, 0, months, PARAMS)
-
     # 25 percent for 36 months and 10 for the 24 others.
-    assert extra(60) == 650
-    for months in (61, 744):
-        _refused("MONTHS_EARLY_TOO_MANY", extra, months)
+    for first in (True, False):
+        assert _extra(2_000, 0, 0, 0, 60, first) == 650
+        for months in (61, 744):
+            _refused(
+                "MONTHS_EARLY_TOO_MANY", _extra, 2_000, 0, 0, 0, months, first
+            )
 
 
 @pytest.mark.parametrize(
@@ -497,8 +578,10 @@ def test_a_couple_that_claims_at_fra_gets_the_larger_of_hers_and_half():
     for _ in range(300):
         his, hers = draw.randrange(1, 40_000), draw.randrange(0, 40_000)
         his, hers = F(his, 10), F(hers, 10)
-        extra = rules.spouse_excess(his, hers, hers, hers, 0, PARAMS)
-        assert his + hers + extra == his + max(hers, his / 2)
+        half = g.floor_dime(his / 2)
+        for first in (True, False):
+            extra = _extra(his, hers, hers, hers, 0, first)
+            assert his + hers + extra == his + max(hers, half)
 
 
 def test_the_span_goes_by_the_schedule_two_births_earlier():
@@ -512,17 +595,23 @@ def test_the_span_goes_by_the_schedule_two_births_earlier():
 # An independent check against the family benefit code ---------------------------
 
 
-def test_drawn_couples_agree_with_the_family_code_but_for_its_dimes():
+@pytest.mark.parametrize("own_first", [True, False])
+def test_drawn_couples_agree_with_the_family_code_but_for_its_dimes(own_first):
     month = g.YearMonth(2024, 12)
     draw = random.Random(1)
-    paid = reduced = 0
+    paid = reduced = credited = ended = 0
     for _ in range(200):
         birth = draw.choice([1943, 1948, 1950, 1954])
         fra = PARAMS.fra_months(birth)
         his = F(draw.randrange(10_000, 40_000), 10)
         hers = F(draw.randrange(1_000, 15_000), 10)
-        claim = draw.choice([draw.randrange(744, 841), fra])
-        early, late = max(0, fra - claim), max(0, claim - fra)
+        # The own claim, and that for the spouse's benefit: the same month
+        # or a later one if the own benefit began first, else an earlier.
+        own_claim = draw.choice([draw.randrange(745, 841), fra])
+        months = (own_claim, 841) if own_first else (744, own_claim)
+        spouse_claim = draw.choice([draw.randrange(*months), months[0]])
+        early, late = max(0, fra - own_claim), max(0, own_claim - fra)
+        spouse_early = max(0, fra - spouse_claim)
         own = g.OwnBenefit(
             g.OwnBenefitKind.OLD_AGE,
             hers,
@@ -541,9 +630,9 @@ def test_drawn_couples_agree_with_the_family_code_but_for_its_dimes():
         spouse = g.Beneficiary(
             "spouse",
             g.Role.SPOUSE,
-            reduction_months=early,
+            reduction_months=spouse_early,
             own_benefit=own,
-            own_benefit_first=True,
+            own_benefit_first=own_first,
             birth_year=birth,
         )
         result = g.family_benefits(
@@ -556,17 +645,17 @@ def test_drawn_couples_agree_with_the_family_code_but_for_its_dimes():
         without, with_credits = g.worker_age_adjusted(
             hers, early, late, birth, PARAMS
         )
-        extra = rules.spouse_excess(
-            his, hers, with_credits, without, early, PARAMS
+        extra = _extra(
+            his, hers, with_credits, without, spouse_early, own_first
         )
         theirs = result.by_id()["spouse"].auxiliary_payable
-        # The family code floors half of an odd-dime PIA to the dime first,
-        # so up to 5 cents come on top of the last floor.
-        half = his / 2 - g.floor_dime(his / 2)
-        assert 0 <= extra - theirs < F(1, 10) + half
+        # The family code takes the last amount down to a dime as well.
+        assert theirs == g.floor_dime(extra)
         paid += extra > 0
-        reduced += extra > 0 and early > 0
-    assert paid > 40 and reduced > 10
+        reduced += extra > 0 and spouse_early > 0
+        credited += extra > 0 and late > 0
+        ended += 2 * hers >= his and with_credits < his / 2
+    assert paid > 40 and reduced > 10 and credited > 10 and ended > 0
 
 
 def test_drawn_widows_agree_with_the_family_code_but_for_its_dimes():

@@ -1,11 +1,12 @@
 """Benefit factors by month of age for claims, awards, widows and couples.
 
 Pure functions on whole months of age, amounts and an ``SSAParameters``
-bundle. They return exact ``Fraction`` values and round nothing: the
-caller rounds. The benefit code of the 2010 tests
+bundle. They return exact ``Fraction`` values, and the caller rounds. One
+step is rounded here: :func:`spouse_excess` takes half of the worker's PIA
+down to a dime. The benefit code of the 2010 tests
 (``cola_track_a/benefits.py``, ``scenario_benefits.py``, ``household.py``)
-counts differently in five places. Its finished runs keep that code, and
-new runs take these functions.
+counts differently in at least five places. Its finished runs keep that
+code, and new runs take these functions.
 
 Months of age count as in ``claim_months.py``: from the month in which
 somebody attains age 0, the day before the birthday (20 CFR 404.2(c)(4)).
@@ -16,12 +17,14 @@ before the birthday. A birthday on January 1 belongs to the year before
 The rules, all in 42 U.S.C.:
 
 * :func:`retired_factor`: 402(q)(1) and 402(w). Credits run from full
-  retirement age (FRA) to 70, not for at most 48 months.
+  retirement age (FRA) to 70, not for at most 48 months, and only for
+  months in which the worker was fully insured (402(w)(2)(B)(i)).
 * :func:`disabled_after_claim_factor`: 402(q)(2), and 402(q)(7) with 20
   CFR 404.412(a)(6) after the benefit converts at FRA.
 * :func:`unclaimed_death_factor`: 402(e)(2)(C) and 20 CFR 404.313(e)(1).
 * :func:`survivor_span`: 416(l) and 20 CFR 404.409(b).
-* :func:`spouse_excess`: 402(k)(3)(A) and 402(q)(1).
+* :func:`spouse_excess`: 402(k)(3)(A) and 402(q)(1), in the two orders of
+  POMS RS 00615.250 and RS 00615.240.
 * :func:`quarters_needed_at_death`, :func:`fully_insured_at_death` and
   :func:`ask_insured`: 414(a) and 402(e)(1).
 
@@ -48,7 +51,10 @@ from populace_dynamics.fra68_track.reform import (
 )
 from populace_dynamics.ss import statutory_aime
 from populace_dynamics.ss.params import SSAParameters
-from populace_dynamics.track_b.gross_benefits import statutory_rates
+from populace_dynamics.track_b.gross_benefits import (
+    floor_dime,
+    statutory_rates,
+)
 from populace_dynamics.track_b.insured_status import InsuredTest
 
 __all__ = [
@@ -207,6 +213,7 @@ def retired_factor(
     claim_months: int,
     *,
     at_fra: bool,
+    fully_insured_from: int,
     birth_year: int,
     params: SSAParameters,
 ) -> Fraction:
@@ -215,6 +222,12 @@ def retired_factor(
     ``at_fra`` says that the claim came at full retirement age. The month
     beside it has to be the person's own, such as 798 for somebody born in
     1957, not 12 times the whole age. Claims after 70 earn nothing more.
+
+    ``fully_insured_from`` is the month of age from which on the worker is
+    fully insured. Credits count from that month or from full retirement
+    age, whichever is later (402(w)(2)(B)(i)), and a claim before it is
+    refused. For somebody who was insured at 62, any month up to 744 gives
+    the same. The function takes it that nobody loses the status later.
 
     A caller who prints a yearly amount puts
     :data:`CREDITS_COUNTED_AT_ONCE`, with a count, beside everybody who
@@ -226,6 +239,12 @@ def retired_factor(
         raise BenefitRuleError(
             "CLAIM_BEFORE_62", "no old-age benefit starts before 62"
         )
+    insured_from = _whole(fully_insured_from, "fully_insured_from")
+    if claim < insured_from:
+        raise BenefitRuleError(
+            "CLAIM_BEFORE_INSURED",
+            "nobody has an old-age benefit before being fully insured",
+        )
     fra = _retirement_age(birth_year, params)
     if _flag(at_fra, "at_fra") and claim != fra:
         raise BenefitRuleError(
@@ -236,7 +255,8 @@ def retired_factor(
         return Fraction(1)
     if claim < fra:
         return 1 - _own_reduction(fra - claim, params)
-    return 1 + _credit(min(claim, _AGE_70) - fra, birth_year, params)
+    months = min(claim, _AGE_70) - max(fra, insured_from)
+    return 1 + _credit(months, birth_year, params)
 
 
 def disabled_after_claim_factor(
@@ -278,13 +298,22 @@ def disabled_after_claim_factor(
 
 
 def unclaimed_death_factor(
-    death_months: int, *, birth_year: int, params: SSAParameters
+    death_months: int,
+    *,
+    fully_insured_from: int,
+    birth_year: int,
+    params: SSAParameters,
 ) -> Fraction:
     """What a worker who died without a claim leaves, as a share of the PIA.
 
-    1 before FRA. From then on the credits of every month "up to but not
+    1 before FRA. From then on the credits of each month "up to but not
     including the month of death", at most to 70. If only the year of
     death is known, pass :func:`birthday_month`.
+
+    ``fully_insured_from`` is the month of age from which on the worker was
+    fully insured, and credits count from it at the earliest, as in
+    :func:`retired_factor`. A death before it is refused: this benefit
+    needs a worker who died fully insured (402(e)(1)).
     """
     birth_year = _year(birth_year, "birth_year")
     death = _whole(death_months, "death_months")
@@ -292,8 +321,15 @@ def unclaimed_death_factor(
         raise BenefitRuleError(
             "DEATH_BEFORE_62", "a death before 62 has another PIA"
         )
+    insured_from = _whole(fully_insured_from, "fully_insured_from")
+    if death < insured_from:
+        raise BenefitRuleError(
+            "DEATH_BEFORE_INSURED",
+            "a widow or widower needs a worker who died fully insured",
+        )
     fra = _retirement_age(birth_year, params)
-    return 1 + _credit(min(death, _AGE_70) - fra, birth_year, params)
+    months = min(death, _AGE_70) - max(fra, insured_from)
+    return 1 + _credit(months, birth_year, params)
 
 
 def survivor_span(birth_year: int, params: SSAParameters) -> int:
@@ -322,15 +358,32 @@ def spouse_excess(
     own_paid_without_credits: object,
     months_early: int,
     params: SSAParameters,
+    *,
+    own_benefit_first: bool,
 ) -> Fraction:
     """What a spouse gets on top of an old-age benefit of their own.
 
-    Half of the worker's PIA less the own PIA, cut for the months before
-    the spouse's own FRA, less the delayed credits in the own benefit:
-    402(k)(3)(A) takes off the old-age benefit that is really paid.
-    ``months_early`` counts back from FRA, at most the 60 from 67 to 62. A
-    month of age in its place would cut everything, and is refused.
+    402(k)(3)(A) takes off the old-age benefit that is really paid. Which
+    amount is cut for the months before the spouse's own FRA depends on
+    ``own_benefit_first``:
+
+    * True, for an own benefit that began before the spouse's or in the
+      same month (POMS RS 00615.250): half of the worker's PIA less the own
+      PIA is cut, and the delayed credits in the own benefit come off.
+    * False, for a spouse's benefit that began first (RS 00615.240): half
+      of the worker's PIA is cut, and the own benefit as paid comes off.
+
+    Nothing is due if the own PIA is half of the worker's or more
+    (402(b)(1)(D)). Half of the worker's PIA is rounded down to a dime
+    first, as ``original_benefit`` in ``track_b/gross_benefits.py`` does it
+    ("the statutory share of the PIA, dime-floored"). Nothing else is
+    rounded.
+
+    ``months_early`` counts back from FRA to the month in which the
+    spouse's benefit began, at most the 60 from 67 to 62. A month of age in
+    its place would cut everything, and is refused.
     """
+    own_first = _flag(own_benefit_first, "own_benefit_first")
     rates = statutory_rates(params)
     months = _whole(months_early, "months_early")
     if months > _MOST_SPOUSE_MONTHS:
@@ -338,7 +391,8 @@ def spouse_excess(
             "MONTHS_EARLY_TOO_MANY",
             f"months_early must be at most {_MOST_SPOUSE_MONTHS}",
         )
-    credits = _amount(own_paid, "own_paid") - _amount(
+    paid = _amount(own_paid, "own_paid")
+    credits = paid - _amount(
         own_paid_without_credits, "own_paid_without_credits"
     )
     if credits < 0:
@@ -348,12 +402,14 @@ def spouse_excess(
         )
     first = min(months, rates.spouse_bracket_months)
     cut = first * rates.spouse_first + (months - first) * rates.spouse_later
-    excess = max(
-        Fraction(0),
-        _amount(worker_pia, "worker_pia") * rates.spouse_share
-        - _amount(own_pia, "own_pia"),
-    )
-    return max(Fraction(0), excess * (1 - cut) - credits)
+    half = _amount(worker_pia, "worker_pia") * rates.spouse_share
+    own = _amount(own_pia, "own_pia")
+    if own >= half:
+        return Fraction(0)
+    half = floor_dime(half)
+    if own_first:
+        return max(Fraction(0), (half - own) * (1 - cut) - credits)
+    return max(Fraction(0), half * (1 - cut) - paid)
 
 
 class InsuredAnswer(Enum):
