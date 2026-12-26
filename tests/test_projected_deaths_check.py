@@ -13,6 +13,7 @@ import gzip
 import itertools
 import json
 import math
+import re
 from decimal import Decimal
 from enum import Enum
 from fractions import Fraction
@@ -800,6 +801,77 @@ def test_empty_short_and_repeated_slices_are_refused():
     assert caught.reason == "row_repeated"
 
 
+#: What none of the public functions takes for any of its arguments.
+NOTHING_USABLE = {
+    "None": None,
+    "NA": pd.NA,
+    "array_of_None": np.array([None]),
+    "array_of_a_number": np.array([2010.5]),
+    "array_without_a_dimension": np.array(None),
+    "list_of_None": [None],
+    "list_of_a_number": [2010.5],
+    "number": 2010.5,
+}
+
+
+@pytest.mark.parametrize("value", NOTHING_USABLE)
+@pytest.mark.parametrize(
+    ("name", "says"),
+    [
+        ("people", "column_missing at year:"),
+        ("deaths_are", "source_not_named at deaths_are:"),
+        ("chances_from", "source_not_named at chances_from:"),
+        ("reference", "source_not_named at reference:"),
+        ("year", "value_unusable at .*: year isn't whole"),
+        ("sex", "value_unusable at .*: sex must be in"),
+        ("cell_log", "value_unusable at cell_log:"),
+        # What one can go through is looked at item by item.
+        (
+            "slices",
+            "value_unusable at slices:|column_missing at person_id:",
+        ),
+        ("check", "value_unusable at check:"),
+    ],
+)
+def test_each_public_argument_refuses_by_name(name, says, value):
+    given = NOTHING_USABLE[value]
+    call, arguments = {
+        **dict.fromkeys(
+            ("people", "deaths_are", "chances_from"),
+            (check.compare_projected_deaths, {"people": one_row()} | SOURCES),
+        ),
+        **dict.fromkeys(
+            ("reference", "year", "sex"),
+            (
+                check.published_chances,
+                {"reference": "nchs", "year": 2010, "sex": "male"},
+            ),
+        ),
+        "cell_log": (
+            check.from_cell_log,
+            {"cell_log": {2012: invented_log()}},
+        ),
+        "slices": (
+            check.from_mortality_slices,
+            {"slices": [invented_slice(2010)]},
+        ),
+        "check": (
+            check.as_record,
+            {"check": check.compare_projected_deaths(one_row(), **SOURCES)},
+        ),
+    }[name]
+    call(**arguments)
+    caught = refusal(call, **(arguments | {name: given}))
+    assert re.match(says, str(caught))
+
+
+def test_the_row_labels_of_a_log_say_nothing():
+    plain = check.from_cell_log({2012: invented_log()})
+    for labels in ([pd.NA, 0], [7, 7], [1, 0]):
+        log = invented_log().set_axis(pd.Index(labels, dtype=object))
+        pd.testing.assert_frame_equal(check.from_cell_log({2012: log}), plain)
+
+
 def without_an_age(table):
     del table["tables"]["male"][99]
 
@@ -821,6 +893,18 @@ def with_a_chance_in_words(table):
     table["tables"]["male"][60]["qx"] = "0.01"
 
 
+def without_a_sex(table):
+    del table["tables"]["male"]
+
+
+def of_this_year_and_a_fraction(table):
+    table["vintage_year"] = 2010.0
+
+
+def of_this_year_in_words(table):
+    table["vintage_year"] = "2010"
+
+
 @pytest.mark.parametrize(
     "change",
     [
@@ -829,21 +913,61 @@ def with_a_chance_in_words(table):
         of_another_year,
         with_an_age_twice,
         with_a_chance_in_words,
+        without_a_sex,
+        of_this_year_and_a_fraction,
+        of_this_year_in_words,
     ],
 )
 def test_an_nchs_file_that_changed_is_refused(change, tmp_path, monkeypatch):
     table = json.loads(check.NCHS_PATHS[2010].read_text(encoding="utf-8"))
     change(table)
+    caught = refused_file(json.dumps(table), tmp_path, monkeypatch)
+    assert caught.reason == "table_changed"
+    assert caught.cell == ("nchs.json", "male")
+
+
+def refused_file(text, tmp_path, monkeypatch) -> check.DeathCheckRefused:
+    """The refusal of men's chances from a file of 2010 with this text."""
     path = tmp_path / "nchs.json"
-    path.write_text(json.dumps(table), encoding="utf-8")
+    path.write_text(text, encoding="utf-8")
     monkeypatch.setitem(check.NCHS_PATHS, 2010, path)
     check._nchs_exact_age.cache_clear()
     try:
-        caught = refusal(check.published_chances, "nchs", 2010, "male")
+        return refusal(check.published_chances, "nchs", 2010, "male")
     finally:
         check._nchs_exact_age.cache_clear()
+
+
+@pytest.mark.parametrize("last_first", [False, True])
+@pytest.mark.parametrize(
+    ("age", "written"),
+    [
+        (65, "64.9999999999999999"),
+        (65, "65.0"),
+        (65, '"65"'),
+        (65, "null"),
+        (65, "[65]"),
+        (1, "true"),
+        (1, "1.0"),
+        # An age that the report itself doesn't look up.
+        (0, "false"),
+    ],
+)
+def test_an_nchs_age_is_a_whole_number_as_json_writes_it(
+    age, written, last_first, tmp_path, monkeypatch
+):
+    """Python finds 65.0 under 65 and ``True`` under 1."""
+    table = json.loads(check.NCHS_PATHS[2010].read_text(encoding="utf-8"))
+    rows = table["tables"]["male"]
+    assert {type(row["age"]) for row in rows} == {int}
+    if last_first:
+        rows.reverse()
+    place = [row["age"] for row in rows].index(age)
+    rows[place]["age"] = "HERE"
+    text = json.dumps(table).replace('"HERE"', written)
+    caught = refused_file(text, tmp_path, monkeypatch)
     assert caught.reason == "table_changed"
-    assert caught.cell == ("nchs.json", "male")
+    assert caught.cell == ("nchs.json", "male", place)
 
 
 def test_a_refusal_counts_rows_whatever_their_order():

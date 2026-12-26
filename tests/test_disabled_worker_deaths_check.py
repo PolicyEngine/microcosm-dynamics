@@ -554,6 +554,12 @@ def test_options_that_cannot_be_used_are_refused(changes, reason):
     assert refusal(compare, **changes).reason == reason
 
 
+def test_a_year_that_isnt_one_has_its_place():
+    for bad in (None, pd.NA, 2008.5, True, "2008"):
+        caught = refusal(compare, years=(2007, bad))
+        assert (caught.reason, caught.cell) == ("value_unusable", ("years", 1))
+
+
 def test_a_year_without_published_deaths_is_refused():
     caught = refusal(
         compare, invented_rolls(deaths={}), population=FLAT, years=(2023,)
@@ -682,14 +688,201 @@ def test_a_series_counts_by_place_only_where_its_labels_agree():
     )
 
 
+def test_labels_of_every_kind_of_whole_number_agree_with_the_places():
+    chances = [0.01, 0.02]
+    plain = check.death_rates(RATES, "male", [0, 1], chances, **EXACT)
+    for labels, dtype in (
+        *(([0, 1], "Int64"), ([0.0, 1.0], "float64"), ([0, 1], object)),
+        *(([0, 1], np.uint8), ([Decimal(0), Fraction(1)], object)),
+    ):
+        given = pd.Series(chances, index=pd.Index(labels, dtype=dtype))
+        rates = check.death_rates(RATES, "male", [0, 1], given, **EXACT)
+        assert rates.tolist() == plain.tolist()
+    # Almost the place, a yes and a word are no places.
+    for label in (Decimal("0.99999999999999999999"), True, "1", 1.5):
+        index = pd.Index([0, label], dtype=object)
+        given = pd.Series(chances, index=index)
+        caught = refusal(check.death_rates, RATES, "male", [0], given, **EXACT)
+        assert (caught.reason, caught.cell) == (
+            "population_missing",
+            ("male",),
+        )
+
+
+def test_a_missing_label_is_refused_wherever_it_stands():
+    chances = [0.01] * 61
+    ages = list(range(61))
+    for place in (0, 30, 60):
+        for missing, dtype in (
+            *((pd.NA, "Int64"), (pd.NA, object), (None, object)),
+            *((np.nan, "float64"), (pd.NaT, object)),
+        ):
+            labels = [*ages[:place], missing, *ages[place + 1 :]]
+            index = pd.Index(labels, dtype=dtype)
+            bad = pd.Series(chances, index=index)
+            caught = refusal(
+                check.death_rates, RATES, "male", [60], bad, **EXACT
+            )
+            assert (caught.reason, caught.cell) == (
+                "population_missing",
+                ("male",),
+            )
+            then = {"population_2000": bad}
+            caught = refusal(
+                check.death_rates,
+                RATES,
+                "male",
+                [60],
+                chances,
+                **(EXACT | then),
+            )
+            assert (caught.reason, caught.cell) == (
+                "population_missing",
+                (2000, "male"),
+            )
+    # In the comparison, and for the rolls.
+    cell = (2008, "male")
+    bad = pd.Series([0.01] * 3, index=pd.Index([0, 1, pd.NA], dtype="Int64"))
+    caught = refusal(compare, population=POPULATION | {cell: bad})
+    assert (caught.reason, caught.cell) == ("population_missing", cell)
+    labels = pd.Index([*range(7), pd.NA], dtype="Int64")
+    people = invented_rolls().people | {
+        (2022, "male"): pd.Series(np.ones(8), index=labels)
+    }
+    caught = refusal(
+        compare, invented_rolls(people=people), population=FLAT, years=[2023]
+    )
+    assert (caught.reason, caught.cell) == ("value_unusable", (2022, "male"))
+
+
 @pytest.mark.parametrize(
     "alone",
-    [EXACT, {"footing_2000": "exact_age"}, {"population_2000": [0.01] * 120}],
+    [
+        EXACT,
+        {"footing_2000": "exact_age"},
+        {"population_footing": np.str_("exact_age")},
+        # It isn't one of the two, but the population is what's missing.
+        {"population_footing": "exact"},
+        {"population_2000": [0.01] * 120},
+        {"population_2000": np.array([None])},
+        {"population_2000": pd.NA},
+    ],
 )
 def test_a_footing_or_a_table_of_2000_without_a_population(alone):
     """A forgotten population would pass off the study's rate as moved."""
     caught = refusal(check.death_rates, RATES, "male", [60], **alone)
-    assert caught.reason == "population_missing"
+    assert (caught.reason, caught.cell) == ("population_missing", ("male",))
+
+
+#: What isn't text: a comparison with ``None`` can come out as yes for it.
+NO_FOOTING = {
+    "array_of_None": np.array([None]),
+    "array_of_two_None": np.array([None, None]),
+    "array_without_a_dimension": np.array(None),
+    "array_of_a_name": np.array(["exact_age"]),
+    "list_of_None": [None],
+    "empty_list": [],
+    "NA": pd.NA,
+    "NaN": float("nan"),
+    "number": 3,
+    "zero": 0,
+    "bytes": b"exact_age",
+}
+
+
+@pytest.mark.parametrize("value", NO_FOOTING)
+@pytest.mark.parametrize("name", list(EXACT))
+def test_a_footing_that_isnt_text_is_refused_without_a_population(name, value):
+    for other in ({}, EXACT):
+        caught = refusal(
+            check.death_rates,
+            invented_rates(),
+            "male",
+            [60],
+            **(other | {name: NO_FOOTING[value]}),
+        )
+        assert (caught.reason, caught.cell) == ("footing_not_named", name)
+
+
+def test_without_a_population_the_studys_own_rate_comes_out():
+    nothing = dict.fromkeys([*EXACT, "population_2000"])
+    rates = check.death_rates(invented_rates(), "male", [59, 60], **nothing)
+    assert rates.tolist() == [0.04, 0.05]
+
+
+#: What none of the public functions takes for an argument that it needs.
+NOTHING_USABLE = {
+    "None": None,
+    "NA": pd.NA,
+    "array_of_None": np.array([None]),
+    "array_of_a_number": np.array([2010.5]),
+    "array_without_a_dimension": np.array(None),
+    "list_of_None": [None],
+    "list_of_a_number": [2010.5],
+    "number": 2010.5,
+}
+
+
+@pytest.mark.parametrize("value", NOTHING_USABLE)
+@pytest.mark.parametrize(
+    ("call", "name", "reason", "where"),
+    [
+        ("death_rates", "rates", "value_unusable", "rates"),
+        ("death_rates", "sex", "value_unusable", "sex"),
+        ("death_rates", "ages", "value_unusable", "ages"),
+        ("death_rates", "population", "population_missing", "male"),
+        *(
+            (call, name, "footing_not_named", name)
+            for call in ("death_rates", "compare")
+            for name in EXACT
+        ),
+        ("death_rates", "population_2000", "population_missing", 2000),
+        ("compare", "rolls", "value_unusable", "rolls"),
+        ("compare", "rates", "value_unusable", "rates"),
+        ("compare", "population", "population_missing", 2023),
+        ("compare", "population_name", "source_not_named", "population_name"),
+        ("compare", "population_2000", "population_missing", 2000),
+        ("compare", "years", "value_unusable", "years"),
+        ("read_rolls", "path_2008", "value_unusable", "path_2008"),
+        ("read_rolls", "path_2023", "value_unusable", "path_2023"),
+    ],
+)
+def test_each_public_argument_refuses_by_name(
+    call, name, reason, where, value
+):
+    """``where`` is what the refusal's ``cell`` is or begins with."""
+    given = NOTHING_USABLE[value]
+    if name == "population_2000" and given is None:
+        # The table inside the rates counts then.
+        given = pd.NA
+    if call == "read_rolls":
+        function, arguments = check.read_rolls, {}
+    elif call == "compare":
+        function = check.compare_disabled_worker_deaths
+        arguments = {
+            "rolls": invented_rolls(),
+            "rates": RATES,
+            "population": FLAT,
+            "population_name": "invented",
+            "years": (2023,),
+            **EXACT,
+        }
+    else:
+        function = check.death_rates
+        arguments = {"rates": RATES, "sex": "male", "ages": [60]}
+        arguments |= {"population": [0.01] * 120, **EXACT}
+    function(**arguments)
+    caught = refusal(function, **(arguments | {name: given}))
+    cell = caught.cell[0] if isinstance(caught.cell, tuple) else caught.cell
+    assert (caught.reason, cell) == (reason, where)
+
+
+@pytest.mark.parametrize("name", ["people", "deaths"])
+def test_rolls_whose_tables_are_no_mappings_are_refused(name):
+    for value in (None, np.array([None]), [None], 3, pd.NA):
+        rolls = invented_rolls(**{name: value})
+        caught = refusal(compare, rolls, population=FLAT, years=(2023,))
+        assert (caught.reason, caught.cell) == ("value_unusable", name)
 
 
 def test_each_table_is_looked_up_once_and_nothing_of_the_callers_changes():
@@ -894,6 +1087,12 @@ def without_a_line_below(tables):
 def test_a_table_that_changed_is_refused(tmp_path, which, change):
     caught = refusal(check.read_rolls, **changed(tmp_path, which, change))
     assert caught.reason == "table_changed"
+
+
+def test_a_path_may_be_text():
+    given = {f"path_{which}": str(path) for which, path in PATHS.items()}
+    rolls = check.read_rolls(**given)
+    assert (rolls.deaths, rolls.sources) == (ROLLS.deaths, ROLLS.sources)
 
 
 def test_every_row_that_is_read_needs_all_its_cells(tmp_path):

@@ -256,6 +256,14 @@ def _name(value: Any, allowed: Sequence[str]) -> str | None:
     return None
 
 
+def _has_items(value: Any) -> bool:
+    """Whether one can go through ``value``.
+
+    NumPy's array of no dimension says so of itself and then can't.
+    """
+    return isinstance(value, Iterable) and getattr(value, "ndim", 1) != 0
+
+
 def _numbers(table: pd.DataFrame, column: str) -> np.ndarray:
     """A column as floats; what isn't a number becomes missing."""
     values = table[column]
@@ -400,7 +408,7 @@ def from_mortality_slices(slices: Iterable[pd.DataFrame]) -> pd.DataFrame:
     are "drawn".  Each slice is checked by itself before they're put together,
     and the first one with a fault is refused.
     """
-    if isinstance(slices, pd.DataFrame) or not isinstance(slices, Iterable):
+    if isinstance(slices, pd.DataFrame) or not _has_items(slices):
         raise DeathCheckRefused("value_unusable", "slices", "not a sequence")
     parts = []
     for frame in slices:
@@ -438,11 +446,25 @@ def _nchs_exact_age(year: int, sex: str) -> np.ndarray:
     path = NCHS_PATHS[year]
     try:
         table = json.loads(path.read_text(encoding="utf-8"))
-        rows = {table["vintage_year"]: table["tables"][sex]}[year]
+        vintage = table["vintage_year"]
+        if type(vintage) is not int or vintage != year:
+            raise ValueError("a table of another year")
+        rows = table["tables"][sex]
+        for place, row in enumerate(rows):
+            # JSON's 64.9999999999999999 is read as 65.0, and that and its
+            # "true" would be found under the ages 65 and 1.
+            if type(row["age"]) is not int:
+                raise DeathCheckRefused(
+                    "table_changed",
+                    (path.name, sex, place),
+                    "the age in this row, counted from 0, isn't whole",
+                )
         by_age = {row["age"]: _number(row["qx"]) for row in rows}
         q = np.array([by_age[age] for age in range(1, NCHS_LAST_AGE + 2)])
         if len(by_age) < len(rows):
             raise ValueError("an age stands twice")
+    except DeathCheckRefused:
+        raise
     except (KeyError, TypeError, ValueError) as error:
         raise DeathCheckRefused(
             "table_changed",
@@ -585,6 +607,8 @@ def as_record(check: ProjectedDeathsCheck) -> dict[str, Any]:
     whose own text always says that the deaths rest on NCHS.
     ``chances_from`` here says what's true.
     """
+    if not isinstance(check, ProjectedDeathsCheck):
+        raise DeathCheckRefused("value_unusable", "check", "not a check")
     return {
         "label": LABEL,
         "deaths_are": check.deaths_are,

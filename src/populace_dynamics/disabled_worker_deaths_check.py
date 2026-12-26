@@ -50,8 +50,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import product
 from pathlib import Path
@@ -68,6 +69,7 @@ from populace_dynamics.engine.di_entitlement_rates import (
 from populace_dynamics.projected_deaths_check import (
     _WHOLE,
     DeathCheckRefused,
+    _has_items,
     _name,
     _number,
     _whole_number,
@@ -227,7 +229,9 @@ def _by_group(
     return people
 
 
-def _read(path: Path, name: str) -> tuple[Any, dict[str, str]]:
+def _read(path: Path, name: str, argument: str) -> tuple[Any, dict[str, str]]:
+    if not isinstance(path, (str, os.PathLike)):
+        raise DeathCheckRefused("value_unusable", argument, "not a path")
     raw = Path(path).read_bytes()
     try:
         file = Path(path).resolve().relative_to(_ROOT).as_posix()
@@ -340,9 +344,13 @@ def read_rolls(
     row taken from it with more or fewer cells than the heading has columns.
     """
     tables_2008, source_2008 = _read(
-        path_2008, "Table 19 for 2008; Table 50 for 2007 and 2008"
+        path_2008,
+        "Table 19 for 2008; Table 50 for 2007 and 2008",
+        "path_2008",
     )
-    tables_2023, source_2023 = _read(path_2023, "Tables 19 and 50 for 2023")
+    tables_2023, source_2023 = _read(
+        path_2023, "Tables 19 and 50 for 2023", "path_2023"
+    )
     people, deaths = _rolls_2008(tables_2008)
     people_2023, deaths_2023 = _rolls_2023(tables_2023)
     return Rolls(
@@ -370,6 +378,27 @@ def _refuse_other_rates(rates: DIEntitlementRates) -> None:
             "level_fitted_to_deaths",
             "death_level",
             "rates fitted to Table 50 would be compared with themselves",
+        )
+
+
+def _refuse_what_stands_alone(
+    footings: Mapping[str, Any], population_2000: Any, sex: str
+) -> None:
+    """Without the year's chances, nothing may be said about chances.
+
+    A footing is looked at one by one, because an array compares its items
+    and a missing value's comparison is neither true nor false.
+    """
+    for name, footing in footings.items():
+        if footing is not None and not isinstance(footing, str):
+            raise DeathCheckRefused(
+                "footing_not_named", name, f"must be in {FOOTINGS}"
+            )
+    if population_2000 is not None or any(
+        footing is not None for footing in footings.values()
+    ):
+        raise DeathCheckRefused(
+            "population_missing", (sex,), "a footing or a table of 2000 alone"
         )
 
 
@@ -415,15 +444,19 @@ def _by_position(
     What stands behind a mask is missing.  Text, a yes or a length of time
     is no number.  A series whose labels aren't 0, 1, 2 and so on is
     refused, because its places and its labels tell two different stories.
+    So is one with a missing label.
     """
     if isinstance(values, (str, bytes, Mapping, set, frozenset)) or not (
-        isinstance(values, Iterable)
+        _has_items(values)
     ):
         raise DeathCheckRefused(reason, cell, "a row of numbers is needed")
-    if isinstance(values, pd.Series) and list(values.index) != list(
-        range(len(values))
-    ):
-        raise DeathCheckRefused(reason, cell, "labels other than 0, 1, 2 ...")
+    if isinstance(values, pd.Series):
+        # A missing label becomes NaN here, which equals no place.
+        labels = [_whole_number(label) for label in values.index]
+        if labels != list(range(len(values))):
+            raise DeathCheckRefused(
+                reason, cell, "labels other than 0, 1, 2 ..."
+            )
     if getattr(values, "ndim", 1) != 1:
         raise DeathCheckRefused(reason, cell, "one row of numbers is needed")
     return np.array([number(value) for value in values], dtype=np.float64)
@@ -534,11 +567,14 @@ def death_rates(
         population = _chances(population, (sex,))
         if population_2000 is not None:
             population_2000 = _chances(population_2000, (2000, sex))
-    elif (population_footing, footing_2000) != (None, None) or (
-        population_2000 is not None
-    ):
-        raise DeathCheckRefused(
-            "population_missing", (sex,), "a footing or a table of 2000 alone"
+    else:
+        _refuse_what_stands_alone(
+            {
+                "population_footing": population_footing,
+                "footing_2000": footing_2000,
+            },
+            population_2000,
+            sex,
         )
     return _rates_at(
         rates,
@@ -610,11 +646,13 @@ def _sums(
 
 def _checked_years(years: Sequence[int]) -> list[int]:
     out: list[int] = []
-    if not isinstance(years, Iterable):
+    if not _has_items(years):
         raise DeathCheckRefused("value_unusable", "years", "not a sequence")
-    for year in years:
+    for place, year in enumerate(years):
         if type(year) not in _WHOLE:
-            raise DeathCheckRefused("value_unusable", year, "not a year")
+            raise DeathCheckRefused(
+                "value_unusable", ("years", place), "not a year"
+            )
         if int(year) in out:
             raise DeathCheckRefused("row_repeated", int(year), "given twice")
         out.append(int(year))
@@ -670,6 +708,9 @@ def compare_disabled_worker_deaths(
     _refuse_other_rates(rates)
     if not isinstance(rolls, Rolls):
         raise DeathCheckRefused("value_unusable", "rolls", "not the rolls")
+    for name in ("people", "deaths"):
+        if not isinstance(getattr(rolls, name), Mapping):
+            raise DeathCheckRefused("value_unusable", name, "not a mapping")
     if not isinstance(population_name, str) or not population_name.strip():
         raise DeathCheckRefused(
             "source_not_named", "population_name", "whose chances are they?"
