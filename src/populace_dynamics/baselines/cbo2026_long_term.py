@@ -43,11 +43,14 @@ import numpy as np
 
 from populace_dynamics.baselines.base import (
     AWI_FIRST_REPLACED_YEAR,
+    LAST_BIRTHDAY_CONVENTION,
     SEXES,
+    TAXABLE_MAXIMUM_SPLICE,
     BaselineYearAwareMortality,
+    last_birthday_chance,
     pad_to_max_age,
-    replace_awi,
     splice_cola_percent,
+    with_projected_bases,
 )
 from populace_dynamics.baselines.common2026 import (
     DI_GAP,
@@ -97,7 +100,9 @@ class CBO2026LongTerm(Vintage2026Inputs):
 
         ``first`` is validated but does not move the splice (realized
         increases are kept through 2025; :func:`~populace_dynamics.
-        baselines.realized.check_cola_request`).
+        baselines.realized.check_cola_request`).  Whoever wants percents
+        takes ``december_percent`` (:meth:`Baseline.cola_rates
+        <populace_dynamics.baselines.base.Baseline.cola_rates>`).
         """
         first, last = check_cola_request(first, last)
         if last > LAST_ECONOMIC_YEAR:
@@ -159,9 +164,10 @@ class CBO2026LongTerm(Vintage2026Inputs):
         return out
 
     def ssa_parameters(self, params: SSAParameters) -> SSAParameters:
-        return replace_awi(
+        return with_projected_bases(
             params,
             self.awi(AWI_FIRST_REPLACED_YEAR, LAST_ECONOMIC_YEAR),
+            self.cola_rates(FIRST_SPLICED_COLA_YEAR, LAST_ECONOMIC_YEAR),
             revision_suffix=(
                 f"cbo2026_awi_analog_{AWI_FIRST_REPLACED_YEAR}_"
                 f"{LAST_ECONOMIC_YEAR}"
@@ -190,7 +196,14 @@ class CBO2026LongTerm(Vintage2026Inputs):
     def population_mortality(self, years: range) -> BaselineYearAwareMortality:
         return BaselineYearAwareMortality(
             baseline=self.name,
-            qx_by_year={int(year): self.qx(year) for year in years},
+            qx_by_year={
+                int(year): {
+                    sex: last_birthday_chance(q)
+                    for sex, q in self.qx(year).items()
+                }
+                for year in years
+            },
+            age_footing="last_birthday",
             provenance={
                 "basis": (
                     "CBO 2026 deaths per 1,000 / 1,000 read as q (B1 "
@@ -201,7 +214,7 @@ class CBO2026LongTerm(Vintage2026Inputs):
                 ),
                 "accessor": "populace_dynamics.data.cbo2026.mortality",
                 "ages_above_table": "age 120 repeats age 119 (q = 1)",
-                "age_convention": "start-of-year age (year - 1 - birth_year)",
+                "age_convention": LAST_BIRTHDAY_CONVENTION,
                 "years": [int(years.start), int(years.stop) - 1],
                 "files_verified_by": (
                     "data.cbo2026.FILE_SHA256 and data.tr2026.FILE_SHA256"
@@ -290,6 +303,7 @@ class CBO2026LongTerm(Vintage2026Inputs):
                     f"analog {LAST_ACTUAL_AWI_YEAR + 1}-{LAST_ECONOMIC_YEAR} "
                     f"from the same {LAST_ACTUAL_AWI_YEAR} actual"
                 ),
+                "taxable_maximum": TAXABLE_MAXIMUM_SPLICE,
                 "mortality": (
                     "OACT TR2026 historical q before "
                     f"{FIRST_DEMOGRAPHIC_YEAR}; CBO q "
