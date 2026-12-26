@@ -336,6 +336,7 @@ def _run(frame, exits, **overrides):
         replace(_modules(frame, exits), **overrides),
         GateRunRequest(START + 3),
         emigration_hazard=_hazard(exits),
+        reserved_real_ids=(),
     )
 
 
@@ -481,6 +482,8 @@ def test_entrants_leave_departure_records_exact_and_gain_their_own():
         GateRunRequest(START + 3),
         scheduled_entries={START + 2: entrants.assign(year=START + 1)},
         emigration_hazard=_hazard(exits),
+        reserved_real_ids=(),
+        marital_step_handles_arrivals=True,
     )
     expected = {2: (1, START + 1), BIG + 2: (BIG + 3, START + 3)}
     for stock in result.projection.slices[2:]:
@@ -581,7 +584,8 @@ def test_sparse_links_stay_exact_when_rows_need_sorting(entrance, dtype):
     plain = people.iloc[::-1].reset_index(drop=True).assign(year=START + 1)
     stored = plain.assign(spouse_person_id=_sparse(plain[LINK], dtype))
     original = stored.copy()
-    exits = {low: (START + 2, DEATH), BIG: (START + 2, MOVE)}
+    # Frames without a record let nobody leave in the year of arrival.
+    exits = {low: (START + 2, DEATH), BIG: (START + 3, MOVE)}
     single = _roster({low - 1: None})
 
     def project(frame):
@@ -605,6 +609,8 @@ def test_sparse_links_stay_exact_when_rows_need_sorting(entrance, dtype):
                 if entrance == "frames"
                 else {"schedule_builder": build}
             ),
+            marital_step_handles_arrivals=True,
+            reserved_real_ids=(),
         )
 
     expected, actual = project(plain), project(stored)
@@ -632,6 +638,8 @@ def test_malformed_schedules_keep_their_own_refusals(entries):
                 _modules(frame, {}),
                 GateRunRequest(START + 1),
                 **given_as,
+                reserved_real_ids=(),
+                marital_step_handles_arrivals=True,
             )
     with pytest.raises(TypeError, match="scheduled entries must be"):
         run_gate(
@@ -639,6 +647,8 @@ def test_malformed_schedules_keep_their_own_refusals(entries):
             _modules(frame, {}),
             GateRunRequest(START + 1),
             scheduled_entries=EntrantSchedule({}, {}, {}),
+            reserved_real_ids=(),
+            marital_step_handles_arrivals=True,
         )
 
 
@@ -662,6 +672,8 @@ def test_cohort_frames_get_the_link_check_first():
                     replace(modules, marital_core=core),
                     GateRunRequest(START + 1),
                     **given_as,
+                    reserved_real_ids=(),
+                    marital_step_handles_arrivals=True,
                 )
 
 
@@ -696,6 +708,8 @@ def test_unsigned_couple_after_a_move_cannot_widow_a_second_partner(block):
         GateRunRequest(START + 3),
         scheduled_entries={START + 2: pair.assign(year=START + 1)},
         emigration_hazard=_hazard(exits),
+        reserved_real_ids=(),
+        marital_step_handles_arrivals=True,
     )
     for trace, stock in zip(
         result.projection.traces[1:], result.projection.slices[2:], strict=True
@@ -723,6 +737,8 @@ def test_entrant_placeholders_preserve_both_histories(dtype):
         GateRunRequest(START + 3),
         scheduled_entries={START + 2: entrant},
         emigration_hazard=_hazard(exits),
+        reserved_real_ids=(),
+        marital_step_handles_arrivals=True,
     )
     for stock in result.projection.slices[1:]:
         held = stock.set_index("person_id")
@@ -740,6 +756,8 @@ def test_plain_integer_links_survive_entrants_without_links():
         _modules(frame, {BIG - 1: (START + 1, DEATH)}),
         GateRunRequest(START + 1),
         scheduled_entries={START + 1: entrant},
+        reserved_real_ids=(),
+        marital_step_handles_arrivals=True,
     )
     _one_widow(result.projection.slices[-1], START + 1)
 
@@ -755,6 +773,8 @@ def test_missing_float_entrant_link_preserves_the_live_spouse(cause):
         GateRunRequest(START + 1),
         scheduled_entries={START + 1: entrant},
         emigration_hazard=_hazard(exits),
+        reserved_real_ids=(),
+        marital_step_handles_arrivals=True,
     )
     stock = result.projection.slices[-1]
     held = stock.set_index("person_id")
@@ -813,6 +833,8 @@ def test_join_dtypes_match_nullable_integer_history(opening, arriving):
             GateRunRequest(START + 2),
             scheduled_entries=entries,
             emigration_hazard=_hazard(exits),
+            reserved_real_ids=(),
+            marital_step_handles_arrivals=True,
         )
 
     types = dict.fromkeys(LINK_FIELDS, "Int64")
@@ -844,6 +866,7 @@ def test_materialized_birth_keeps_every_live_link_exact():
         frame,
         replace(_modules(frame, exits), fertility=_birth),
         GateRunRequest(START + 2),
+        reserved_real_ids=(),
     )
     after_birth = result.projection.slices[1].set_index("person_id")
     assert pd.isna(after_birth.at[BIG + 1, LINK])
@@ -868,7 +891,12 @@ def test_rounded_newborn_join_stops_in_the_birth_year(dtype, periods):
 
     modules = replace(_modules(frame, {}), fertility=join)
     with pytest.raises(InvalidRelationalInput, match=LINK):
-        run_gate(frame, modules, GateRunRequest(START + periods))
+        run_gate(
+            frame,
+            modules,
+            GateRunRequest(START + periods),
+            reserved_real_ids=(),
+        )
     assert seen == [START + 1]
 
 
@@ -929,6 +957,8 @@ def test_off_and_zero_match_closed_with_both_sealed_builders(dtype, draw):
         replace(modules, marital_core=_bare(frame)),
         request,
         schedule_builder=schedule,
+        reserved_real_ids=(),
+        marital_step_handles_arrivals=True,
     )
     assert [event.kind for event in closed.events] == [
         PopulationEventKind.BIRTH,
@@ -942,6 +972,8 @@ def test_off_and_zero_match_closed_with_both_sealed_builders(dtype, draw):
             request,
             schedule_builder=schedule,
             emigration_hazard=hazard,
+            reserved_real_ids=(),
+            marital_step_handles_arrivals=True,
         )
         _assert_same(closed, wrapped)
         _one_widow(wrapped.projection.slices[-1], START + 2)
@@ -965,7 +997,9 @@ def test_other_marital_steps_keep_the_sealed_loops_dtypes(step):
         frame,
         end_year=START + 1,
         draw_index=0,
-        metadata=prepare_scheduled_entries(frame, frames=entries),
+        metadata=prepare_scheduled_entries(
+            frame, frames=entries, reserved_real_ids=()
+        ),
     )
     result = run_gate(
         frame,
@@ -973,6 +1007,8 @@ def test_other_marital_steps_keep_the_sealed_loops_dtypes(step):
         GateRunRequest(START + 1),
         scheduled_entries=entries,
         emigration_hazard=_hazard({}) if noop else None,
+        reserved_real_ids=(),
+        marital_step_handles_arrivals=True,
     )
     for actual, expected in zip(
         result.projection.slices, sealed.slices, strict=True
@@ -989,10 +1025,19 @@ def test_off_and_zero_match_bare_closed_run(deaths, draw):
     modules = _modules(frame, plan)
     request = GateRunRequest(START + 2, draw_index=draw)
     closed = run_gate(
-        frame, replace(modules, marital_core=_bare(frame)), request
+        frame,
+        replace(modules, marital_core=_bare(frame)),
+        request,
+        reserved_real_ids=(),
     )
     for hazard in (None, _hazard({})):
-        opened = run_gate(frame, modules, request, emigration_hazard=hazard)
+        opened = run_gate(
+            frame,
+            modules,
+            request,
+            emigration_hazard=hazard,
+            reserved_real_ids=(),
+        )
         _assert_same(closed, opened)
         for stock in opened.projection.slices:
             assert ABROAD not in stock and SINCE not in stock
@@ -1016,6 +1061,7 @@ def test_same_draw_replays_after_permutation(order, draw, sparse):
             modules,
             GateRunRequest(START + 2, draw_index=draw),
             emigration_hazard=lambda f, c: np.full(len(f), 0.4),
+            reserved_real_ids=(),
         )
 
     first = project(frame)
@@ -1085,6 +1131,7 @@ def test_marital_slot_preserves_stock_and_module_stream(draw):
         modules,
         GateRunRequest(START + 1, draw_index=draw),
         emigration_hazard=_hazard({3: (START + 1, MOVE)}),
+        reserved_real_ids=(),
     )
     assert len(seen) == 1
     assert seen[0].bit_generator.state == expected.bit_generator.state
@@ -1168,7 +1215,9 @@ def test_harness_rebinds_both_slots_even_with_hazard_off():
         _modules(frame, {}),
         marital_core=ExitAwareMaritalStep(_bare(frame), stale),
     )
-    result = run_gate(frame, modules, GateRunRequest(START + 1))
+    result = run_gate(
+        frame, modules, GateRunRequest(START + 1), reserved_real_ids=()
+    )
     assert modules.marital_core.ledger is stale
     assert not result.events
     assert_frame_equal(
@@ -1200,6 +1249,7 @@ def test_non_null_hazard_requires_explicit_adapter(probability):
             replace(modules, marital_core=core, fertility=_unchanged),
             GateRunRequest(START + 1),
             emigration_hazard=lambda f, c: np.full(len(f), probability),
+            reserved_real_ids=(),
         )
 
     for core in (
@@ -1229,6 +1279,8 @@ def _refused_before_projection(
                 GateRunRequest(START + 2),
                 scheduled_entries=entries,
                 emigration_hazard=hazard,
+                reserved_real_ids=(),
+                marital_step_handles_arrivals=True,
             )
         draw.assert_not_called()
     first.assert_not_called()
@@ -1279,7 +1331,9 @@ def test_check_the_initialized_roster_even_without_a_hazard(field, value):
     modules = replace(_modules(frame, {}), initialize=initialize)
     with patch.object(ProjectionRNGRegistry, "generator") as draw:
         with pytest.raises(InvalidRelationalInput, match=field):
-            run_gate(frame, modules, GateRunRequest(START + 1))
+            run_gate(
+                frame, modules, GateRunRequest(START + 1), reserved_real_ids=()
+            )
         draw.assert_not_called()
 
 
@@ -1308,13 +1362,24 @@ def test_subclasses_refused_before_any_slot_or_draw(probability):
         )
 
 
-def test_harness_leaves_subclasses_unbound_without_a_hazard():
+def test_harness_binds_every_step_that_has_bind():
     frame = _roster({1: 2, 2: 1})
     modules = replace(
         _modules(frame, {}), marital_core=_Inherited(_bare(frame))
     )
+    run_gate(frame, modules, GateRunRequest(START + 1), reserved_real_ids=())
+
+    class Empty(ExitAwareMaritalStep):
+        def bind(self, ledger):
+            return None
+
     with pytest.raises(UnboundMaritalStep):
-        run_gate(frame, modules, GateRunRequest(START + 1))
+        run_gate(
+            frame,
+            replace(modules, marital_core=Empty(_bare(frame))),
+            GateRunRequest(START + 1),
+            reserved_real_ids=(),
+        )
 
 
 def test_unbound_step_refuses_in_either_slot():
