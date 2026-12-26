@@ -32,6 +32,16 @@ A forecast is shares of one whole.  ``BAD_FORECAST`` stops the score if a
 share in a row to be scored isn't a number from 0 to 1, as with shares in
 percent, or if the row doesn't add up to 1 within a billionth.  A share below
 0 can hide in a right sum, and would misplace more awards than there are.
+Shares are added up exactly or in double precision, since shorter floats can
+round a wrong sum to 1.
+
+A forecast has shares for a row or a reason why there are none, never both.
+The reasons are ``TREND_OUTSIDE_RANGE`` and ``NO_FORECAST``; any other, in any
+row, is a ``BAD_FORECAST``.  ``YEAR_NOT_PUBLISHED`` is the score's to say,
+since only the outcome shows it.
+
+``BAD_YEARS`` stops a forecast whose last year isn't a whole number, since
+nobody can tell what it saw, and a schedule with such a row.
 """
 
 from __future__ import annotations
@@ -43,7 +53,7 @@ from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from fractions import Fraction
-from numbers import Real
+from numbers import Rational, Real
 from pathlib import Path
 
 import pandas as pd
@@ -103,6 +113,8 @@ SCORED = "SCORED"
 YEAR_NOT_PUBLISHED = "YEAR_NOT_PUBLISHED"
 TREND_OUTSIDE_RANGE = "TREND_OUTSIDE_RANGE"
 NO_FORECAST = "NO_FORECAST"
+#: What a forecast itself may give as the state of a row without shares.
+_REFUSALS = (TREND_OUTSIDE_RANGE, NO_FORECAST)
 
 #: The reason of an :class:`AwardShareScoreError`.
 FORECAST_SAW_THE_YEAR = "FORECAST_SAW_THE_YEAR"
@@ -159,6 +171,7 @@ class ClaimForecast:
     """Shares by (sex, year) and group, or a reason why there are none.
 
     ``last_year_used`` is the last table year that the forecast read.
+    ``refused`` gives a row's reason, one of the module's own.
     """
 
     rule: str
@@ -201,11 +214,22 @@ class ShareScore:
     labels: tuple[str, ...] = field(default=LABELS, init=False)
 
 
-def _checked_years(years: Iterable[int], at_least: int = 1) -> tuple[int, ...]:
+def _whole_year(year: object) -> int:
+    """A year that is a whole number; Python would take True for 1."""
     try:
-        checked = tuple(operator.index(year) for year in years)
+        if isinstance(year, bool):
+            raise TypeError("true or false")
+        return operator.index(year)
     except TypeError as error:
-        raise AwardShareScoreError(BAD_YEARS, str(error)) from error
+        raise AwardShareScoreError(
+            BAD_YEARS, f"{year!r} is no whole year"
+        ) from error
+
+
+def _checked_years(years: Iterable[int], at_least: int = 1) -> tuple[int, ...]:
+    if not isinstance(years, Iterable):
+        raise AwardShareScoreError(BAD_YEARS, f"{years!r} aren't years")
+    checked = tuple(map(_whole_year, years))
     if len(checked) < at_least or len(set(checked)) != len(checked):
         raise AwardShareScoreError(
             BAD_YEARS, f"need {at_least} or more different years: {checked}"
@@ -305,7 +329,8 @@ def schedule_forecast(
     """
     years = _checked_years(years)
     last: dict[str, int] = {}
-    for sex, year in schedule.pmf:
+    for sex, key in schedule.pmf:
+        year = _whole_year(key)
         last[sex] = max(year, last.get(sex, year))
     if not set(_SEXES) <= set(last) or len(set(last.values())) != 1:
         raise AwardShareScoreError(
@@ -370,6 +395,26 @@ def _is_missing(share: object) -> bool:
     return share is None or share is pd.NA or share != share
 
 
+def _plain(share: Real) -> Share:
+    """An exact share as a fraction, any other as Python's own float."""
+    if isinstance(share, Rational):
+        return Fraction(int(share.numerator), int(share.denominator))
+    return float(share)
+
+
+def _check_refusals(forecast: ClaimForecast) -> None:
+    """Every reason is a known one and stands where there are no shares."""
+    for key, state in forecast.refused.items():
+        if not isinstance(state, str) or state not in _REFUSALS:
+            raise AwardShareScoreError(
+                BAD_FORECAST, f"{state!r} is no reason to refuse {key}"
+            )
+        if key in forecast.shares:
+            raise AwardShareScoreError(
+                BAD_FORECAST, f"{key} has shares and is refused as {state}"
+            )
+
+
 def _score_row(
     forecast: ClaimForecast, outcome: ClaimAgeReference, sex: str, year: int
 ) -> ScoreRow:
@@ -401,7 +446,10 @@ def _score_row(
                 f"the forecast for {sex} {year} has {share} for {group}, "
                 "not a share from 0 to 1",
             )
-    total = sum(given[group] for group in CLAIM_GROUPS)
+    # Shorter floats would round what they add up to.
+    given = {group: _plain(given[group]) for group in CLAIM_GROUPS}
+    exact = all(isinstance(share, Fraction) for share in given.values())
+    total = (sum if exact else math.fsum)(given.values())
     if abs(total - 1) > _FLOAT_ROUNDING:
         raise AwardShareScoreError(
             BAD_FORECAST,
@@ -415,7 +463,7 @@ def _score_row(
         sex=sex,
         year=year,
         state=SCORED,
-        forecast={group: given[group] for group in CLAIM_GROUPS},
+        forecast=given,
         published=published,
         difference=difference,
         misplaced=sum(abs(gap) for gap in difference.values()) / 2,
@@ -437,12 +485,14 @@ def score_forecast(
     state, and stays out of ``mean_misplaced``.
     """
     years = _checked_years(years)
-    if forecast.last_year_used >= min(years):
+    last_year_used = _whole_year(forecast.last_year_used)
+    if last_year_used >= min(years):
         raise AwardShareScoreError(
             FORECAST_SAW_THE_YEAR,
-            f"it used rows to {forecast.last_year_used}, and the first year "
-            f"to score is {min(years)}",
+            f"it used rows to {last_year_used}, and the first year to score "
+            f"is {min(years)}",
         )
+    _check_refusals(forecast)
     rows = tuple(
         _score_row(forecast, outcome, sex, year)
         for sex in _SEXES
@@ -457,7 +507,7 @@ def score_forecast(
         ),
         supplement_year=outcome.supplement_year,
         rule=forecast.rule,
-        last_year_used=forecast.last_year_used,
+        last_year_used=last_year_used,
     )
 
 

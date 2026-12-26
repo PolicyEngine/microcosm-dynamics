@@ -351,6 +351,55 @@ def test_forecast_that_saw_the_year_is_refused(tmp_path):
     assert later.counts == {score.SCORED: 2}
 
 
+#: None of these is a whole number of a year. Python takes True for 1.
+NO_YEARS = [
+    None,
+    float("nan"),
+    float("-inf"),
+    pd.NA,
+    "2022",
+    2022.0,
+    2022.5,
+    np.float64(2022),
+    True,
+    np.True_,
+]
+
+
+def _that_used(last_year):
+    shares = {(sex, 2023): _shares(*RIGHT) for sex in SEXES}
+    return score.ClaimForecast(score.LAST_ROW, last_year, shares)
+
+
+@pytest.mark.parametrize("last", NO_YEARS, ids=repr)
+def test_a_forecast_without_a_known_last_year_is_refused(tmp_path, last):
+    """Nobody can say that it didn't see the year to be scored."""
+    call = (score.score_forecast, _that_used(last), _new(tmp_path))
+    assert _reason(*call, years=(2023,)) == score.BAD_YEARS
+
+
+@pytest.mark.parametrize("last", [2022, np.int64(2022)], ids=repr)
+def test_a_known_last_year_is_scored_and_kept_as_an_int(tmp_path, last):
+    outcome = _new(tmp_path)
+    result = score.score_forecast(_that_used(last), outcome, years=(2023,))
+    assert result.counts == {score.SCORED: 2}
+    assert result.last_year_used == 2022
+    assert type(result.last_year_used) is int
+
+
+@pytest.mark.parametrize("year", NO_YEARS, ids=repr)
+@pytest.mark.parametrize("beside", [None, 2021], ids=["alone", "beside 2021"])
+@pytest.mark.parametrize("sexes", [SEXES, SEXES[:1], SEXES[1:]], ids="/".join)
+def test_a_schedule_row_without_a_year_is_refused(year, beside, sexes):
+    pmf = {(sex, year): _pmf() for sex in sexes}
+    if beside:
+        pmf |= {(sex, beside): _pmf() for sex in SEXES}
+    assert (
+        _reason(score.schedule_forecast, ClaimingSchedule(pmf), years=(2023,))
+        == score.BAD_YEARS
+    )
+
+
 @pytest.mark.parametrize(
     "changes",
     [
@@ -488,13 +537,16 @@ def test_bad_years_are_refused(tmp_path):
         (score.trend_forecast, table, (2019, 2021, 2022), (2023,)),
         (score.trend_forecast, table, three, ()),
         (score.trend_forecast, table, three, (2023, 2023)),
+        (score.trend_forecast, table, (*three[1:], 2020.0), (2023,)),
+        (score.trend_forecast, table, 2022, (2023,)),
     ]
     for call, reference, fit_years, years in calls:
         assert (
             _reason(call, reference, fit_years=fit_years, years=years)
             == score.BAD_YEARS
         )
-    for years in ((), (2023, 2023), (2023.5,)):
+    no_years = [(2023, year) for year in NO_YEARS]
+    for years in ((), (2023, 2023), (2023.5,), 2023, *no_years):
         for call, args in (
             (score.schedule_forecast, (schedule,)),
             (score.score_forecast, (forecast, table)),
@@ -663,6 +715,100 @@ def test_forecast_that_adds_up_to_one_is_scored(tmp_path):
     assert result.counts == {score.SCORED: 4}
     assert result.rows[0].misplaced == Fraction(79, 720)
     assert result.rows[2].misplaced == 0
+
+
+def _one_group(share, rest):
+    """Shares with ``share`` at 62, ``rest`` at 63 and 0 elsewhere."""
+    zeros = dict.fromkeys(score.CLAIM_GROUPS, type(share)(0))
+    return zeros | {"age62": share, "age63": rest}
+
+
+@pytest.mark.parametrize(
+    ("shares", "total"),
+    [
+        (dict.fromkeys(score.CLAIM_GROUPS, np.float32(1 / 7)), "1.00000004"),
+        (_one_group(np.float32(1), np.float32(5e-8)), "1.00000005"),
+        (_one_group(np.float32(1), 5e-8), "1.00000005"),
+        (_one_group(np.float16(1), np.float16(1e-4)), "1.0001"),
+        (_one_group(np.float16(1), Fraction(1, 10**4)), "1.0001"),
+    ],
+    ids=["sevenths", "one and a bit", "beside a float", "half", "mixed"],
+)
+def test_short_floats_cannot_hide_a_wrong_sum(tmp_path, shares, total):
+    """Added up in their own precision, these shares give exactly 1."""
+    assert sum(shares.values()) == 1
+    with pytest.raises(score.AwardShareScoreError) as caught:
+        _score_hand_made(tmp_path, shares)
+    assert caught.value.reason == score.BAD_FORECAST
+    assert f"male 2023 adds up to {total}" in str(caught.value)
+
+
+@pytest.mark.parametrize("kind", [np.float16, np.float32, np.float64, float])
+def test_short_floats_score_like_the_same_long_ones(tmp_path, kind):
+    eighths = ("3/8", "1/8", "0", "1/8", "1/4", "1/16", "1/16")
+    exact = _score_hand_made(tmp_path, _shares(*eighths)).rows[0]
+    shares = {group: kind(v) for group, v in _shares(*eighths).items()}
+    row = _score_hand_made(tmp_path, shares).rows[0]
+    assert {type(share) for share in row.forecast.values()} == {float}
+    _close(row.difference, exact.difference, 1e-15)
+    assert abs(row.misplaced - exact.misplaced) < 1e-15
+    assert abs(row.mean_age_gap - exact.mean_age_gap) < 1e-13
+
+
+def test_exact_shares_stay_exact(tmp_path):
+    sevenths = dict.fromkeys(score.CLAIM_GROUPS, Fraction(1, 7))
+    whole = _one_group(np.int64(1), 0)
+    for shares in (sevenths, whole):
+        row = _score_hand_made(tmp_path, shares).rows[0]
+        assert row.state == score.SCORED
+        assert row.forecast == shares
+        for share in row.forecast.values():
+            assert type(share) is Fraction
+            assert type(share.numerator) is int
+        assert type(row.misplaced) is type(row.mean_age_gap) is Fraction
+        assert sum(row.difference.values()) == 0
+
+
+@pytest.mark.parametrize("key", [("male", 2023), ("male", 2031)])
+@pytest.mark.parametrize(
+    "state",
+    [
+        score.SCORED,
+        score.BAD_FORECAST,
+        score.YEAR_NOT_PUBLISHED,
+        "a reason of my own",
+        "",
+        None,
+        pd.NA,
+        [score.NO_FORECAST],
+    ],
+    ids=repr,
+)
+def test_a_state_that_is_no_refusal_is_refused(tmp_path, key, state):
+    """A row without shares would count as scored, or name a false reason."""
+    outcome = _new(tmp_path)
+    for reason in (score.TREND_OUTSIDE_RANGE, score.NO_FORECAST):
+        right = score.ClaimForecast(score.LAST_ROW, 2022, {}, {key: reason})
+        result = score.score_forecast(right, outcome, years=(2023,))
+        assert score.SCORED not in result.counts
+        assert result.mean_misplaced is None
+    wrong = score.ClaimForecast(score.LAST_ROW, 2022, {}, {key: state})
+    assert (
+        _reason(score.score_forecast, wrong, outcome, years=(2023,))
+        == score.BAD_FORECAST
+    )
+
+
+@pytest.mark.parametrize("sex", SEXES)
+def test_a_row_with_shares_and_a_refusal_is_refused(tmp_path, sex):
+    """One of the two is wrong, and the score can't tell which."""
+    shares = {(sex, 2023): _shares(*RIGHT)}
+    refused = {(sex, 2023): score.TREND_OUTSIDE_RANGE}
+    both = score.ClaimForecast(score.LAST_ROW, 2022, shares, refused)
+    assert (
+        _reason(score.score_forecast, both, _new(tmp_path), years=(2023,))
+        == score.BAD_FORECAST
+    )
 
 
 # Drawn tables ---------------------------------------------------------------
