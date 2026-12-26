@@ -572,6 +572,7 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     Path("src/populace_dynamics/open_population/entrant_histories.py"),
     Path("src/populace_dynamics/baselines/labelled_run.py"),
     Path("src/populace_dynamics/harness/career_change_score.py"),
+    Path("src/populace_dynamics/open_population/gate_scoring.py"),
 )
 POST_REVIEW_SHARED_SOURCE_BLOBS = {
     Path(
