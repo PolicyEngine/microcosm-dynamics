@@ -701,6 +701,8 @@
     "tests/test_validate_amendment13_execution_law.py": {"artifact": 201},
     "tests/test_w2_seam_caregiver.py": {"artifact": 20},
     "tests/test_w2_seam_caregiver_build.py": {"oracle_policyengine": 1},
+    "tests/test_yearly_program_table.py": {"unit": 235},
+    "tests/test_yearly_program_table_rates.py": {"artifact": 19},
     "tests/track_a_v2/test_benefits.py": {"unit": 54},
     "tests/track_a_v2/test_cross_cutting.py": {"unit": 7},
     "tests/track_a_v2/test_dry_run_protocol.py": {"unit": 12},
