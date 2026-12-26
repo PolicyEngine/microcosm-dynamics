@@ -661,6 +661,7 @@
     "tests/test_track_b_insured_status_sources.py": {"unit": 159},
     "tests/test_track_b_insured_status_status_oracle.py": {"unit": 38},
     "tests/test_track_b_insured_status_status_stress.py": {"unit": 52},
+    "tests/test_track_b_quarter_amounts.py": {"unit": 115},
     "tests/test_track_b_r3_fix_round_13.py": {"unit": 178},
     "tests/test_track_b_r3_provenance.py": {"unit": 23},
     "tests/test_track_b_r3_sources.py": {"unit": 161},
