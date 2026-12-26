@@ -2738,6 +2738,19 @@ KNOWN_SEALED_TYPE_CHECKS = frozenset(
         )
     }
 )
+#: Not a type check: the one call from outside into this package.  The ASFR
+#: step writes the year's marriages into its frame with
+#: ``marital_merge.settle_marital_state``, which reads ``context.year`` and
+#: never the registry.  The runs below give the step both stream classes.
+KNOWN_CALLS_INTO_THE_PACKAGE = frozenset(
+    {
+        ScanHit(
+            "src/populace_dynamics/baselines/fertility.py",
+            213,
+            "module-reference",
+        )
+    }
+)
 
 
 def test_closed_module_exclusions_are_pinned_exactly():
@@ -2793,7 +2806,8 @@ def test_sealed_code_holds_only_the_known_registry_type_check():
     assert "src/populace_dynamics/engine/rng.py" in paths
     assert "src/populace_dynamics/baselines/asfr.py" in paths
     hits = scan_sources(sources)
-    assert sorted(hits) == sorted(KNOWN_SEALED_TYPE_CHECKS), describe(hits)
+    known = KNOWN_SEALED_TYPE_CHECKS | KNOWN_CALLS_INTO_THE_PACKAGE
+    assert sorted(hits) == sorted(known), describe(hits)
 
 
 _REGISTRY_IMPORT = (
@@ -5292,6 +5306,7 @@ _FRESH_PROCESS_RUN = textwrap.dedent("""
         aging=advance_age,
         marital_core=no_marital_transitions,
         fertility=AsfrFertilityStep(
+            rates_by="age_reached",
             asfr=lambda year: {age: 0.2 for age in range(18, 45)}
         ),
         disability=unchanged,
@@ -5391,7 +5406,8 @@ def _modules(death=0.1, birth=0.2, probe=None):
         aging=advance_age,
         marital_core=no_marital_transitions,
         fertility=AsfrFertilityStep(
-            asfr=lambda year: {age: birth for age in range(18, 45)}
+            rates_by="age_reached",
+            asfr=lambda year: {age: birth for age in range(18, 45)},
         ),
         disability=_unchanged,
         earnings=probe or _unchanged,
