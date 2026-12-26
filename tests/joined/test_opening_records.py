@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import random
+from dataclasses import replace
 from datetime import date
 from fractions import Fraction
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -138,6 +140,8 @@ def tables(people):
         is_disabled = who["monthly_disability"] > 0
         no_plan = is_disabled or who.get("di_conversion_year") is not None
         come = plan == "file" or (plan == "drawn" and when <= 2024)
+        award = who.get("award")
+        awarded = None if award is None else award // 12
         roster.append(
             {
                 **{"person_id": number, "year": 2024, "sex": "female"},
@@ -146,14 +150,15 @@ def tables(people):
                 **{"age": 2024 - born.year, "household_id": number},
                 **{"weight": who.get("weight", 100.1)},
                 **{"entry_kind": "incumbent", "di_entitled": is_disabled},
+                **{"di_award_year": who.get("award_year", awarded)},
                 **{"di_conversion_year": who.get("di_conversion_year")},
                 **{"di_converted": False, "di_event": "opening"},
                 **{"claim_plan": plan, "claim_age_months": months},
                 **{"claimed": come and not no_plan, "claim_year": when},
             }
         )
-        if who.get("award") is not None:
-            awards.append({"person_id": number, "award_month": who["award"]})
+        if award is not None:
+            awards.append({"person_id": number, "award_month": award})
     groups = ROSTER["core"] | ROSTER["disability"] | ROSTER["claims"]
     table = typed(first, FIRST)
     if any("cut" in who for who in people):
@@ -163,8 +168,8 @@ def tables(people):
     return table, typed(roster, groups), typed(awards, TABLES["awards"])
 
 
-def opened(*people, increases=TWO):
-    return opening_records(*tables(people), law=LAW, increases=increases)
+def opened(*people, increases=TWO, law=LAW):
+    return opening_records(*tables(people), law=law, increases=increases)
 
 
 def only(found):
@@ -262,19 +267,26 @@ def test_only_what_the_computer_lost_is_rounded(full, before):
         ("996.1", 1301),
         ("2500", 6000),
         ("2500.1", 6001),
+        # 1,000 dollars above the second bend point give 150.
+        ("2650", 7000),
+        # 1,301 gives 996.32, and so 996.30. 1,302 gives 996.60.
+        ("996.31", 1302),
         ("0.1", 1),
     ],
 )
 def test_average_pay_behind_an_amount(amount, pay):
     amount, bends = Fraction(amount), (1000, 6000)
     assert average_pay_behind(amount, bends) == pay
-    assert exact_pia(pay - 1, bends) < amount <= exact_pia(pay, bends)
+    # A full benefit is cut to the dime.
+    less, enough = (10 * exact_pia(p, bends) // 1 for p in (pay - 1, pay))
+    assert less < 10 * amount <= enough
 
 
 # Records, by hand
 
 EARLY = retired((1949, 7, 2), 756, 2000.0, 0.8)
 LATE = retired((1950, 3, 2), 840, 1000.0, 1.32)
+THIS_YEAR = retired((1954, 3, 2), 840, 1000.0, 1.32)
 MOVED = retired((1962, 12, 2), 744, 1500.0, 0.7)
 MAY_1980 = (1980, 5, 2)
 
@@ -284,6 +296,8 @@ MAY_1980 = (1980, 5, 2)
     [
         (EARLY, 2011, 15466, 36, 0, (2012, 7), 1600, "0.08"),
         (LATE, 2012, 7890, 0, 48, (2020, 3), 1320, "0.132"),
+        # All credits count at once, also those of 2024 itself.
+        (THIS_YEAR, 2016, 8538, 0, 48, (2024, 3), 1320, "0.132"),
         (MOVED, 2024, 15000, 60, 0, (2024, 11), 1050, "0.07"),
     ],
 )
@@ -316,7 +330,7 @@ def test_retired_workers(who, year, dimes, early, late, first, amount, below):
             *(2022, 16024, 3246),
         ),
         (
-            disabled(MAY_1980, (2022, 3), 1667.0),
+            disabled(MAY_1980, (2022, 5), 1667.0),
             "disability",
             *(2021, 15710, 3215),
         ),
@@ -331,11 +345,11 @@ def test_retired_workers(who, year, dimes, early, late, first, amount, below):
             *(2014, 12308, 2560),
         ),
     ],
-    ids=["September", "March: began the year before", "62 first", "converted"],
+    ids=["September", "May: began in December", "62 first", "converted"],
 )
 def test_records_after_a_disability(who, kind, year, dimes, pay):
     record = only(opened(who).records)
-    assert record["kind"] == kind
+    assert (record["kind"], record["insured"]) == (kind, "fully")
     assert record["eligibility_year"] == year
     assert record["eligibility_dimes"] == dimes
     assert record["aime"] == pay
@@ -456,9 +470,32 @@ BEFORE_1983 = (1920, 12, 31)
             800.0,
         ),
         (
+            disabled((1960, 3, 2), (1980, 7), 800.0),
+            "eligible_before_1983",
+            800.0,
+        ),
+        (
             converted((1955, 3, 2), (1980, 6), 800.0, year=2021),
             "eligible_before_1983",
             800.0,
+        ),
+        (
+            # 62 before 1983, whenever the claim or the award was.
+            retired(BEFORE_1983, None, 800.0, 1.0),
+            "eligible_before_1983",
+            800.0,
+        ),
+        (
+            converted(BEFORE_1983, None, 800.0, year=1985),
+            "eligible_before_1983",
+            800.0,
+        ),
+        (
+            # Two reasons: the kind of worker is asked first.
+            person("two_worker_amounts", (1950, 3, 2), own=900.0, cut=True)
+            | {"monthly_disability": 350.5},
+            "two_worker_amounts",
+            1250.5,
         ),
     ],
 )
@@ -529,6 +566,9 @@ def test_the_counts_of_each_rule():
         ("CLAIM_MONTH_MISSING", EARLY | {"plan": "drawn"}),
         ("AWARD_MISSING", disabled(MAY_1980, None, 1667.0)),
         ("AWARD_MISSING", converted((1957, 8, 2), None, 1500.0)),
+        # 62 in 1983, and the disability could have begun before.
+        ("AWARD_MISSING", converted((1921, 1, 2), None, 800.0, year=1986)),
+        ("AWARD_MISSING", disabled(BEFORE_1983, None, 800.0)),
         ("FULL_BENEFIT_MISSING", EARLY | {"full_benefit": None}),
         ("NOT_62_THROUGHOUT", MOVED | {"born": date(1962, 11, 3)}),
         # The rule by which 62 is reached in the month before the birthday
@@ -548,6 +588,7 @@ def test_the_counts_of_each_rule():
         ("WORKER_TYPE_DISAGREES", EARLY | {"worker_type": "none"}),
         ("WORKER_TYPE_DISAGREES", EARLY | {"worker_type": "widow"}),
         ("WORKER_TYPE_DISAGREES", EARLY | {"monthly_retirement": 0.0}),
+        ("WORKER_TYPE_DISAGREES", EARLY | {"monthly_disability": 1.0}),
         (
             "WORKER_TYPE_DISAGREES",
             disabled(MAY_1980, (2022, 9), 1.0) | {"di_conversion_year": 2024},
@@ -560,6 +601,15 @@ def test_the_counts_of_each_rule():
 )
 def test_refusals_count_people_and_name_nobody(code, who):
     assert refused(code, *[LATE] * 6, who) == f"{code}: 1 people"
+
+
+def test_two_refusals_come_in_one_order():
+    late = EARLY | {"months": None}
+    other = EARLY | {"claim_factor": 0.9}
+    for people in ((late, other, other), (other, late, other)):
+        assert refused("CLAIM_MONTH_MISSING", *people) == (
+            "CLAIM_MONTH_MISSING: 1 people; FACTOR_DISAGREES: 2 people"
+        )
 
 
 def test_a_factor_within_the_tolerance_passes():
@@ -709,6 +759,159 @@ def test_an_award_before_the_birth():
     )
 
 
+def test_an_award_month_in_another_year_than_the_rosters():
+    # September 2022, but the roster says 2021, 2023, or nothing.
+    who = disabled(MAY_1980, (2022, 9), 1667.0)
+    for year in (2021, 2023):
+        found = refused(
+            "AWARD_YEAR_DISAGREES", LATE, who, who | {"award_year": year}
+        )
+        assert found == "AWARD_YEAR_DISAGREES: 1 people"
+    unknown = only(opened(who | {"award_year": None}).records)
+    pd.testing.assert_series_equal(unknown, only(opened(who).records))
+    # A year ends with its December. August 2022 is five months before
+    # January 2023.
+    for month, year in (((2022, 12), 2022), ((2023, 1), 2023)):
+        who = disabled(MAY_1980, month, 1667.0, award_year=year)
+        record = only(opened(who).records)
+        assert record["first_month"] == month_index(*month)
+        assert record["eligibility_dimes"] == 16024
+        for other in (year - 1, year + 1):
+            refused("AWARD_YEAR_DISAGREES", who | {"award_year": other})
+
+
+def test_the_award_year_of_a_converted_worker_and_of_an_unused_award():
+    was = converted((1957, 8, 2), (2015, 3), 1500.0, award_year=2014)
+    unused = EARLY | {"award": month_index(2009, 5), "award_year": 2010}
+    found = refused("AWARD_YEAR_DISAGREES", was, unused, LATE)
+    assert found == "AWARD_YEAR_DISAGREES: 2 people"
+    record = only(opened(unused | {"award_year": 2009}).records)
+    pd.testing.assert_series_equal(record, only(opened(EARLY).records))
+
+
+def test_an_award_after_120_years_or_after_the_conversion():
+    # Somebody born in May 1980 is 120 in May 2100.
+    who = disabled(MAY_1980, (2100, 5), 1500.0)
+    assert only(opened(who).records)["first_month"] == month_index(2024, 11)
+    found = refused("AWARD_AFTER_120", disabled(MAY_1980, (2100, 6), 1500.0))
+    assert found == "AWARD_AFTER_120: 1 people"
+    # A benefit can begin and convert in one year, but not the other way
+    # round.
+    born = (1957, 8, 2)
+    assert len(opened(converted(born, (2024, 1), 1500.0)).records) == 1
+    late = converted(born, (2024, 1), 1500.0, year=2023)
+    found = refused("AWARD_AFTER_CONVERSION", late, LATE)
+    assert found == "AWARD_AFTER_CONVERSION: 1 people"
+
+
+def test_who_is_first_eligible_after_2024_is_counted():
+    who = retired((1963, 3, 2), 744, 1500.0, 0.7)
+    found = refused("ELIGIBLE_AFTER_THE_FILE", who, LATE, who)
+    assert found == "ELIGIBLE_AFTER_THE_FILE: 2 people"
+    # Born on 1 January 1963, somebody is 62 on 31 December 2024.
+    who = retired((1963, 1, 1), 745, 1500.0, float(Fraction(169, 240)))
+    assert only(opened(who).records)["eligibility_year"] == 2024
+
+
+@pytest.mark.parametrize("kind", ["object", "str", "string"])
+def test_a_missing_kind_of_worker_in_every_text_type(kind):
+    first, roster, awards = tables([EARLY, LATE])
+    ask = {"law": LAW, "increases": TWO}
+    good = first.astype({"worker_type": kind})
+    assert len(opening_records(good, roster, awards, **ask).records) == 2
+    words = pd.array(["retired_worker", None], dtype=kind)
+    wrong = first.assign(worker_type=words)
+    found = stopped(
+        "WORKER_TYPE_DISAGREES", opening_records, wrong, roster, awards, **ask
+    )
+    assert found == "WORKER_TYPE_DISAGREES: 1 people"
+
+
+def test_a_law_that_isnt_one_or_doesnt_know_the_births():
+    record = only(opened(EARLY).records)
+    for law in (None, {}, LAW.nawi):
+        stopped("NOT_A_LAW", opened, law=law)
+        ask = {"law": law, "increases": TWO}
+        stopped("NOT_A_LAW", most_below, record, 0.8, 2024, **ask)
+    later = replace(LAW, fra_months_by_birth_year=[(1950, 792)])
+    no_credit = replace(LAW, delayed_credit_by_birth_year=[])
+    no_wages = replace(LAW, nawi={2000: 1000.0})
+    for who, law, year in (
+        (EARLY, later, "1949"),
+        (LATE, no_credit, "1950"),
+    ):
+        assert year in stopped("LAW_LACKS_A_YEAR", opened, who, law=law)
+        record = only(opened(who).records)
+        factor = who["claim_factor"]
+        for lacking in (law, no_wages):
+            ask = {"law": lacking, "increases": TWO}
+            stopped(
+                "LAW_LACKS_A_YEAR", most_below, record, factor, 2024, **ask
+            )
+    who = disabled(MAY_1980, (2022, 9), 1667.0)
+    stopped("REFUSED_BY_THE_RULES", opened, who, law=no_wages)
+    wrong = replace(LAW, early_monthly_rates=(0.01, 0.01))
+    stopped("REFUSED_BY_THE_RULES", opened, EARLY, law=wrong)
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    [
+        {"fra_months_by_birth_year": [1900]},
+        {"delayed_credit_by_birth_year": [(1900,)]},
+        {"nawi": None},
+    ],
+    ids=["ages", "credits", "wages"],
+)
+def test_a_law_whose_figures_cant_be_read(wrong):
+    # It's refused even if nobody is there to need the figures.
+    law = replace(LAW, **wrong)
+    for people in ([], [LATE], [disabled(MAY_1980, (2022, 9), 1667.0)]):
+        stopped("REFUSED_BY_THE_RULES", opened, *people, law=law)
+    record = only(opened(LATE).records)
+    ask = {"law": law, "increases": TWO}
+    stopped("REFUSED_BY_THE_RULES", most_below, record, 1.32, 2024, **ask)
+
+
+def test_a_full_retirement_age_of_68():
+    # 72 months early: 1 - 36 x 5/900 - 36 x 5/1200 = 0.65, and 0.65 x 1,500
+    # = 975. A dime more gives 975.065.
+    law = replace(LAW, fra_months_by_birth_year=[(1900, 792), (1960, 816)])
+    who = retired((1962, 12, 2), 744, 1500.0, 0.65)
+    record = only(opened(who, law=law).records)
+    assert (record["reduction_months"], record["credit_months"]) == (72, 0)
+    limit = most_below(record, 0.65, 2024, law=law, increases=TWO)
+    assert limit == Fraction("0.065")
+
+
+class ChangesItsMind(dict):
+    """Increases that are 2 percent when first asked for, and then 1."""
+
+    def __init__(self, given):
+        super().__init__(given)
+        self.asked = set()
+
+    def __getitem__(self, year):
+        found = 1 if year in self.asked else 2
+        self.asked.add(year)
+        return found
+
+
+def test_each_increase_is_asked_for_once():
+    found = opened(EARLY, EARLY, increases=ChangesItsMind(TWO))
+    assert found.records["eligibility_dimes"].tolist() == [15466, 15466]
+    record = found.records.iloc[0]
+    limit = most_below(
+        record, 0.8, 2024, law=LAW, increases=ChangesItsMind(TWO)
+    )
+    assert limit == Fraction("0.08")
+    # Without them there's no answer, not even for nobody.
+    for wrong in (None, [2, 2]):
+        stopped("NOT_A_MAPPING", opened, increases=wrong)
+        ask = {"law": LAW, "increases": wrong}
+        stopped("NOT_A_MAPPING", most_below, record, 0.8, 2024, **ask)
+
+
 def test_a_conversion_after_2024_hasnt_happened():
     who = converted((1958, 8, 2), (2015, 3), 1500.0, year=2025)
     found = refused("WORKER_TYPE_DISAGREES", who)
@@ -716,11 +919,28 @@ def test_a_conversion_after_2024_hasnt_happened():
 
 
 def test_increases_come_in_an_order():
-    for good in ((3, 2), [3, 2], iter([3, 2]), {2023: 3, 2024: 2}.values()):
+    for good in (
+        (3, 2),
+        [3, 2],
+        iter([3, 2]),
+        {2023: 3, 2024: 2}.values(),
+        np.array([3, 2]),
+    ):
         # 13.20 x 1.03 = 13.596 and 13.50 x 1.02 = 13.77; the other way
         # round it's 13.80.
         assert raised(Fraction("13.2"), good) == Fraction("13.7")
-    for wrong in (None, 2, "22", {3, 2}, {3: 2020, 2: 2021}):
+    table = pd.DataFrame({3: [2020], 2: [2021]})
+    for wrong in (
+        None,
+        2,
+        "22",
+        b"\x03\x02",
+        {3, 2},
+        {3: 2020, 2: 2021},
+        table,
+        np.array(2),
+        np.array([[3, 2]]),
+    ):
         stopped("NOT_IN_ORDER", raised, 1000, wrong)
 
 
@@ -747,10 +967,62 @@ def test_a_record_that_most_below_cant_take():
     stopped("WRONG_COLUMNS", most_below, None, 0.8, 2024, **ask)
 
 
+def test_cells_of_a_record_that_most_below_cant_read():
+    record = only(opened(EARLY).records)
+    ask = {"law": LAW, "increases": TWO | dict.fromkeys(range(1975, 1983), 2)}
+    cells = record.to_dict()
+    for missing in (None, pd.NA, float("nan")):
+        more = {"aime": missing, "first_disability_month": missing}
+        assert most_below(cells | more, 0.8, 2024, **ask) == Fraction("0.08")
+    for name in ("aime", "first_disability_month"):
+        for cell in ([1, 2], pd.NaT, "1", True, 1.0):
+            wrong = cells | {name: cell}
+            stopped("NOT_A_WHOLE_NUMBER", most_below, wrong, 0.8, 2024, **ask)
+        twice = pd.concat([record, record[[name]]])
+        stopped("NOT_A_WHOLE_NUMBER", most_below, twice, 0.8, 2024, **ask)
+
+
+def test_a_record_that_the_payment_rules_refuse():
+    cells = only(opened(EARLY).records).to_dict()
+    ask = {"law": LAW, "increases": TWO | dict.fromkeys(range(1975, 1983), 2)}
+    whole = cells | {"reduction_months": 0}
+    disability = whole | {"kind": "disability", "aime": 3000}
+    june_1980 = month_index(1980, 6)
+    # The rules credit the months late to the amount after the cut, so 36
+    # months early and 5 late give 0.8 x (1 + 1/30) and not 0.8 + 1/30.
+    both = cells | {"credit_months": 5}
+    stopped("EARLY_AND_LATE", most_below, both, Fraction(5, 6), 2024, **ask)
+    # The wrong sign; 60 months late; first eligible in 1982; a disability
+    # without pay, without a month, with months early, and one before July
+    # 1980.
+    for wrong, factor in (
+        (cells | {"reduction_months": -1}, 1),
+        (whole | {"credit_months": -3}, 0.98),
+        (whole | {"credit_months": 60}, 1.4),
+        (whole | {"eligibility_year": 1982}, 1),
+        (disability | {"first_disability_month": 24_000, "aime": None}, 1),
+        (disability, 1),
+        (
+            disability
+            | {"first_disability_month": 24_000}
+            | {"reduction_months": 36},
+            0.8,
+        ),
+        (disability | {"first_disability_month": june_1980}, 1),
+    ):
+        stopped("REFUSED_BY_THE_RULES", most_below, wrong, factor, 2024, **ask)
+    good = disability | {"first_disability_month": june_1980 + 1}
+    assert most_below(good, 1, 2024, **ask) == Fraction("0.1")
+
+
 def test_amounts_and_years_that_cant_be():
     for code, function, arguments in (
         ("AMOUNT_BELOW_ZERO", eligibility_amount, (-0.1, 2020, TWO)),
         ("AMOUNT_BELOW_ZERO", average_pay_behind, (-1, (1000, 6000))),
+        ("AMOUNT_BELOW_ZERO", raised, (-0.1, [2])),
+        ("NOT_IN_DIMES", raised, (0.05, [2])),
+        ("REFUSED_BY_THE_RULES", average_pay_behind, (900, (6000, 1000))),
+        ("REFUSED_BY_THE_RULES", average_pay_behind, (900, None)),
         ("NOT_A_NUMBER", eligibility_amount, (float("nan"), 2020, TWO)),
         ("ELIGIBLE_AFTER_THE_FILE", eligibility_amount, (10, 2025, TWO)),
     ):
@@ -760,6 +1032,9 @@ def test_amounts_and_years_that_cant_be():
     record = only(opened(EARLY).records)
     with pytest.raises(JoinedRunError, match="WRONG_YEAR"):
         most_below(record, 0.8, 2023, law=LAW, increases=TWO)
+    # Nothing is an amount too.
+    assert eligibility_amount(0, 2020, TWO) == raised(0, [2]) == 0
+    assert average_pay_behind(0, (1000, 6000)) == 0
 
 
 # Drawn workers
