@@ -152,6 +152,10 @@ def age_in_months(birth_date: date, month: date) -> int:
     return _index(month) - _attainment_index(birth_date, 0)
 
 
+def _first_age(birth_date: date) -> int:
+    return age_in_months(birth_date, first_claim_month(birth_date))
+
+
 @dataclass(frozen=True)
 class ClaimChances:
     """The chance of claiming at each month of age, for people still waiting.
@@ -160,8 +164,14 @@ class ClaimChances:
     ``entry_age`` the one in which they enter the run, which is the same
     unless it's given. ``chances`` runs from ``entry_age`` without a gap to
     the last month with a share, where the chance is 1. It's empty for
-    somebody who enters after that. ``last_row`` is the last year of the
-    table that was read, if the chances come from several.
+    somebody who enters after that. The class puts the months in order.
+
+    A schedule built from calendar years names two more things: ``last_row``,
+    the last year of the table that can be read, and ``birth_date``, the date
+    it was built for. ``claim_month`` refuses it for anybody born on another
+    day, because their years of age can begin in other calendar years. A
+    schedule from one row has neither, and people with the same
+    ``first_age`` can share it.
 
     A schedule that goes past month 840 is refused, because everybody is
     taken to claim by 70. So is one that goes on after a chance of 1, when
@@ -175,6 +185,7 @@ class ClaimChances:
     labels: tuple[str, ...] = _LABELS
     entry_age: int | None = None
     last_row: int | None = None
+    birth_date: date | None = None
 
     def __post_init__(self) -> None:
         _check_first_age(self.first_age)
@@ -185,15 +196,20 @@ class ClaimChances:
             and (len(self.chances) > 0 or entry_age > self.first_age),
             "chances must map months of age to Fractions",
         )
-        ages = range(entry_age, entry_age + len(self.chances))
         _require(
-            list(self.chances) == list(ages),
+            all(type(month) is int for month in self.chances),
+            "every month of age in chances must be an int",
+        )
+        chances = dict(sorted(self.chances.items()))
+        ages = range(entry_age, entry_age + len(chances))
+        _require(
+            list(chances) == list(ages),
             "chances must run from entry_age without a gap",
         )
-        for chance in self.chances.values():
+        for chance in chances.values():
             _check_chance(chance)
         _require(
-            not ages or self.chances[ages[-1]] == 1,
+            not ages or chances[ages[-1]] == 1,
             "the last month's chance must be 1",
         )
         _require(
@@ -201,7 +217,7 @@ class ClaimChances:
             f"chances can't go past month {_AGE_70}",
         )
         _require(
-            all(self.chances[age] < 1 for age in ages[:-1]),
+            all(chances[age] < 1 for age in ages[:-1]),
             "chances can't go on after a chance of 1",
         )
         for source in (self.shares_source, self.weights_source):
@@ -210,9 +226,8 @@ class ClaimChances:
                 "both sources must be named",
             )
         _require(self.labels == _LABELS, "the two labels can't be changed")
-        object.__setattr__(
-            self, "chances", MappingProxyType(dict(self.chances))
-        )
+        _check_calendar(self.last_row, self.birth_date, self.first_age)
+        object.__setattr__(self, "chances", MappingProxyType(chances))
 
 
 def _check_first_age(first_age: int) -> None:
@@ -220,6 +235,24 @@ def _check_first_age(first_age: int) -> None:
         type(first_age) is int and first_age in (_AGE_62, _AGE_62 + 1),
         f"first_age must be 744 or 745, not {first_age!r}",
     )
+
+
+def _check_calendar(
+    last_row: int | None, birth_date: date | None, first_age: int
+) -> None:
+    _require(
+        last_row is None or type(last_row) is int,
+        f"last_row must be a year as an int, not {last_row!r}",
+    )
+    _require(
+        (last_row is None) == (birth_date is None),
+        "last_row and birth_date go together",
+    )
+    if birth_date is not None:
+        _require(
+            _first_age(birth_date) == first_age,
+            f"nobody with this birth_date starts at {first_age}",
+        )
 
 
 def _entry_age(entry_age: int | None, first_age: int) -> int:
@@ -347,15 +380,20 @@ def chances_from_rows(
     A month's chance comes from the row of the calendar year in which that
     year of age begins, or of ``last_row`` if that's earlier. Somebody who
     is past the first possible month at ``run_start`` enters at their month
-    of age then.
+    of age then. The result keeps ``birth_date``, and ``claim_month`` takes
+    it for nobody born on another day.
 
     Whoever enters after the last share gets an empty schedule, as from
     ``claim_chances``. Rows that contradict each other are refused: one has
     no share left, and by another people are still waiting.
     """
     _require(isinstance(rows, Mapping), "rows must be a mapping by year")
-    _require(type(last_row) is int, "last_row must be a year")
-    first_age = age_in_months(birth_date, first_claim_month(birth_date))
+    _require(
+        all(type(year) is int for year in rows),
+        "every year in rows must be an int",
+    )
+    _require(type(last_row) is int, "last_row must be a year as an int")
+    first_age = _first_age(birth_date)
     entry_age = max(first_age, age_in_months(birth_date, run_start))
     tables: dict[int, ClaimChances] = {}
     chances: dict[int, Fraction] = {}
@@ -392,6 +430,7 @@ def chances_from_rows(
         weights_source=weights_source,
         entry_age=entry_age,
         last_row=last_row,
+        birth_date=birth_date,
     )
 
 
@@ -480,13 +519,16 @@ def _check_person(person: PersonMonth, month: date) -> None:
         _require(
             type(chances) is ClaimChances, f"{who}: chances has a wrong type"
         )
-        first_age = age_in_months(
-            person.birth_date, first_claim_month(person.birth_date)
-        )
+        first_age = _first_age(person.birth_date)
         _require(
             chances.first_age == first_age,
             f"{who}: chances start at {chances.first_age}, "
             f"the person at {first_age}",
+        )
+        _require(
+            chances.birth_date in (None, person.birth_date),
+            f"{who}: chances were built from calendar years for another "
+            "birth date",
         )
         age = age_in_months(person.birth_date, month)
         _require(

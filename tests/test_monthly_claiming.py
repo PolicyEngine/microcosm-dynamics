@@ -350,6 +350,142 @@ def test_the_last_month_of_a_schedule_can_be_840():
     assert not m.ClaimChances(745, {}, "a", "b", entry_age=841).chances
 
 
+@pytest.mark.parametrize(
+    "table",
+    [
+        {745.0: Fraction(1)},
+        {"745": Fraction(1)},
+        {True: Fraction(1)},
+        {None: Fraction(1)},
+        {745: Fraction(0), 746.0: Fraction(1)},
+        {745: Fraction(0), "746": Fraction(1)},
+    ],
+)
+def test_months_of_a_schedule_are_ints(table):
+    with pytest.raises(m.ClaimingInputError, match="must be an int"):
+        m.ClaimChances(745, table, "a", "b")
+
+
+@pytest.mark.parametrize("last_row", ["2020", 2020.0, True])
+def test_the_last_row_is_an_int(last_row):
+    given = {"last_row": last_row, "birth_date": BORN}
+    with pytest.raises(m.ClaimingInputError, match="last_row.*int"):
+        m.ClaimChances(745, {745: Fraction(1)}, "a", "b", **given)
+    with pytest.raises(m.ClaimingInputError, match="last_row.*int"):
+        from_rows(last_row=last_row)
+
+
+@pytest.mark.parametrize("year", [2026.0, "2026", True, None])
+def test_the_years_of_the_rows_are_ints(year):
+    with pytest.raises(m.ClaimingInputError, match="must be an int"):
+        from_rows({year: ROWS[2026], 2027: ROWS[2027]})
+    # Also a year that nobody reads.
+    with pytest.raises(m.ClaimingInputError, match="must be an int"):
+        from_rows(ROWS | {"2030": ROWS[2027]})
+
+
+def test_ages_are_ints_too():
+    for values in (
+        {"shares": {float(age): share for age, share in SHARES.items()}},
+        {"weights": {float(age): even for age, even in EVEN.items()}},
+    ):
+        with pytest.raises(m.ClaimingInputError, match="ages"):
+            chances(**values)
+
+
+def test_the_order_of_a_schedule_does_not_matter():
+    table = {745: Fraction(0), 746: Fraction(1)}
+    turned = dict(reversed(table.items()))
+    assert list(turned) == [746, 745]
+    sorted_out = m.ClaimChances(745, turned, "a", "b")
+    assert list(sorted_out.chances) == [745, 746]
+    assert sorted_out == m.ClaimChances(745, table, "a", "b")
+    # The month after the certain claim, or before a gap, is still refused.
+    for wrong in (
+        {746: Fraction(0), 745: Fraction(1)},
+        {747: Fraction(1), 745: Fraction(0)},
+    ):
+        with pytest.raises(m.ClaimingInputError):
+            m.ClaimChances(745, wrong, "a", "b")
+
+
+FEBRUARY = date(2022, 2, 1)
+NONE = dict.fromkeys(range(62, 71), 0)
+TWO_ROWS = {
+    2021: (NONE | {62: 12, 63: 6, 70: 6}, EVEN),
+    2022: (NONE | {63: 3, 70: 1}, FIRST),
+}
+
+
+def two_days_apart():
+    """The schedules for births on 1 and 3 January 1960, both from 745."""
+    given = {"run_start": date(2021, 1, 1), "last_row": 2022}
+    return [
+        from_rows(TWO_ROWS, birth_date=date(1960, 1, day), **given)
+        for day in (1, 3)
+    ]
+
+
+def in_february(table, **values):
+    """Person 203, who was born on 3 January 1960 and is 745 months old."""
+    row = {"birth_date": date(1960, 1, 3)} | values
+    insured = outcome(203, lambda: status(month=FEBRUARY))
+    row = person(203, chances=table, insured=insured, **row)
+    return one(row, month=FEBRUARY, seed=2)
+
+
+def test_a_schedule_from_calendar_years_is_for_one_birth_date():
+    first, own = two_days_apart()
+    assert first.first_age == own.first_age == 745
+    assert first.birth_date == date(1960, 1, 1)
+    # 62 begins in 2021 for the first person and in 2022 for the second.
+    assert first.chances[745] == Fraction(1, 12)
+    assert first.chances[755] == Fraction(1, 13)
+    assert first.chances[756] == Fraction(3, 4)
+    assert own.chances[745] == 0
+    found = in_february(own)
+    assert (found.chance, found.claims) == (0, False)
+    draw = {"person_id": 203, "month": FEBRUARY, "seed": 2}
+    assert m.draws_claim(first.chances[745], **draw)
+    with pytest.raises(m.ClaimingInputError, match="person 203") as caught:
+        in_february(first)
+    assert "another birth date" in str(caught.value)
+    assert "1960" not in str(caught.value)
+    # So is the day after, and the first of another month or year.
+    for born in (date(1960, 1, 4), date(1959, 12, 1), date(1961, 1, 1)):
+        with pytest.raises(m.ClaimingInputError, match="another birth date"):
+            in_february(first, birth_date=born)
+    # The person need not be at risk to get the wrong schedule refused.
+    with pytest.raises(m.ClaimingInputError, match="another birth date"):
+        in_february(first, already_claimed=True)
+
+
+def test_a_schedule_from_one_row_serves_everybody_with_its_first_month():
+    shared = chances(TWO_ROWS[2021][0])
+    assert shared.birth_date is None and shared.last_row is None
+    assert in_february(shared).chance == Fraction(1, 12)
+    born = date(1960, 1, 1)
+    # Born two days earlier, somebody is a month older: 22 are still waiting.
+    assert in_february(shared, birth_date=born).chance == Fraction(1, 22)
+
+
+def test_the_birth_date_of_a_schedule():
+    first, _ = two_days_apart()
+    for change in (
+        {"birth_date": None},
+        {"last_row": None},
+        {"birth_date": "1960-01-01"},
+        {"birth_date": datetime(1960, 1, 1)},
+        # Somebody born on the 2nd starts at 744.
+        {"birth_date": date(1960, 1, 2)},
+    ):
+        with pytest.raises(m.ClaimingInputError):
+            replace(first, **change)
+    with pytest.raises(m.ClaimingInputError, match="together"):
+        replace(CHANCES, last_row=2026)
+    assert replace(CHANCES, last_row=2026, birth_date=BORN).last_row == 2026
+
+
 def test_refused_rows():
     error = m.ClaimingInputError
     with pytest.raises(error, match="2027"):
@@ -524,6 +660,22 @@ def test_states_in_their_order():
     assert one(replace(row, chances=CHANCES)).state is State.AT_RISK
 
 
+@pytest.mark.parametrize(
+    ("unknown", "reason"),
+    [
+        ("already_claimed", Reason.CLAIM_HISTORY_UNKNOWN),
+        ("disability_beneficiary", Reason.DISABILITY_UNKNOWN),
+        ("insured", Reason.INSURED_STATUS_MISSING),
+        ("chances", Reason.CHANCES_MISSING),
+    ],
+)
+def test_one_unknown_refuses_somebody_otherwise_at_risk(unknown, reason):
+    known = person(1)
+    assert one(known).state is State.AT_RISK
+    row = one(replace(known, **{unknown: None}))
+    assert row == m.ClaimRow(1, State.REFUSED, None, None, reason, None)
+
+
 def test_past_the_last_chance():
     may, june = date(2034, 5, 1), date(2034, 6, 1)
     # Born on 3 June 1964: month 840 is June 2034.
@@ -562,6 +714,22 @@ def test_nobody_else_changes_with_the_company():
     part = m.claim_month(some, month=JULY, seed=9)
     assert [row.person_id for row in part.rows] == [p.person_id for p in some]
     assert all(row == rows[row.person_id] for row in part.rows)
+
+
+def test_each_state_gets_its_own_weight():
+    dead = person(1, weight=Fraction(2), alive_through_month=False)
+    refused = person(2, weight=Fraction(5), chances=None)
+    for people in ([dead, refused], [refused, dead]):
+        found = m.claim_month(people, month=JULY, seed=1)
+        expected = dict.fromkeys(State, 0)
+        assert found.weight_by_state == expected | {
+            State.DIED: 2,
+            State.REFUSED: 5,
+        }
+        assert found.people_by_state == expected | {
+            State.DIED: 1,
+            State.REFUSED: 1,
+        }
 
 
 def test_nobody_at_all():
