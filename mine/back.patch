@@ -1,0 +1,32 @@
+--- a/src/populace_dynamics/joined/lives_book.py
++++ b/src/populace_dynamics/joined/lives_book.py
+@@ -1310,16 +1310,8 @@
+     if kind == "recovery":
+         return not lives.disabled(person) and "award" in mine
+     if kind == "divorce":
+-        # It can end last year's marriage or the one of this year's wedding.
+-        # One that names nobody ends last year's.
+-        return any(
++        return lives.spouse(person) != event.other and any(
+             o.kind == "wedding" and set(o.people) == people for o in others
+-        ) and (
+-            lives.spouse(person) != event.other
+-            or any(
+-                o.kind == "divorce" and o.other is None and o.person in people
+-                for o in others
+-            )
+         )
+     if kind == "wedding":
+         return any(lives.spouse(one) is not None for one in people) or any(
+@@ -1581,11 +1573,6 @@
+         returned = (_BACK, person) in lives.refused
+         if not lives.came(person) or returned or not last:
+             continue
+-        if last[0].start is not None and any(
+-            person in couple for couple in lives.undated_by
+-        ):
+-            # The last marriage had no month and has ended already.
+-            continue
+         spouse, ended = last[0].spouse, last[0].ended
+         fits = {
+             "": status == "married",
