@@ -9,10 +9,12 @@ from __future__ import annotations
 import ast
 import json
 import math
+from collections import defaultdict
 from dataclasses import FrozenInstanceError, dataclass, field, replace
 from decimal import ROUND_HALF_UP, Decimal
 from fractions import Fraction
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -701,7 +703,7 @@ def test_a_missing_wage_index_inside_ssa_is_refused_by_name(six):
     message = _refused(
         "wage_series_differs", _path, Missing(six[0].wages, six[0].percent)
     )
-    assert "2050: (nan" in message
+    assert "of 2050 isn't a number: nan" in message
 
 
 @pytest.mark.parametrize("year", [1975, 1977, 2050, 2099, 2100])
@@ -725,6 +727,227 @@ def test_a_baseline_with_a_missing_number_is_refused_by_name(six, series):
         "baseline_too_short", _path, replace(six[0], **{series: broken})
     )
     assert "of 2050 isn't a number" in message
+
+
+# Reading the given series: the path gets the caller's own objects.
+
+_SERIES = ("wages", "increases", "wage_base", "nawi")
+#: The reason for an amount that is missing or isn't a number.
+_REASONS = {
+    "wages": "baseline_too_short",
+    "increases": "baseline_too_short",
+    "wage_base": "published_base_differs",
+    "nawi": "wage_series_differs",
+}
+
+
+def _series(baseline, name):
+    """One of the four series that the path reads, as a new dict."""
+    if name == "wage_base":
+        return dict(_params().wage_base)
+    if name == "nawi":
+        return dict(baseline.ssa_parameters(_params()).nawi)
+    if name == "wages":
+        return baseline.awi(1975, 2100)
+    return dict(baseline.cola_rates(2023, 2100))
+
+
+def _reading(baseline, **given):
+    """Build a path that reads the given objects themselves."""
+    series = {name: _series(baseline, name) for name in _SERIES} | given
+    ssa = replace(baseline.ssa_parameters(_params()), nawi=series["nawi"])
+    handing = SimpleNamespace(
+        name="handing",
+        vintage="invented",
+        awi=lambda first, last: series["wages"],
+        cola_rates=lambda first, last: COLASeries(series["increases"], {}),
+        ssa_parameters=lambda params: ssa,
+    )
+    return _path(handing, replace(_params(), wage_base=series["wage_base"]))
+
+
+def _numbers(path):
+    return [
+        (path.for_year(year), path.december_percent(year)) for year in _YEARS
+    ]
+
+
+@pytest.mark.parametrize(
+    ("name", "years"),
+    [
+        ("wages", (1975, 2032, 2100)),
+        ("increases", (1979, 2032, 2100)),
+        ("nawi", (1975, 2032, 2100)),
+    ],
+)
+def test_a_missing_year_is_never_read_as_zero(six, name, years):
+    whole = defaultdict(float, _series(six[0], name))
+    assert _numbers(_reading(six[0], **{name: whole})) == _numbers(
+        _path(six[0])
+    )
+    for year in years:
+        given = defaultdict(float, _series(six[0], name))
+        del given[year]
+        length = len(given)
+        message = _refused(_REASONS[name], _reading, six[0], **{name: given})
+        assert str(year) in message
+        assert year not in given
+        assert len(given) == length
+
+
+@pytest.mark.parametrize("first", [True, False])
+@pytest.mark.parametrize(
+    ("name", "year", "amount"),
+    [
+        ("wages", 2040.5, 80_000.0),
+        ("increases", 2030.5, 0.02),
+        ("wage_base", 2026.25, 150_000.0),
+        # This wage leaves both bend points of the primary insurance amount.
+        ("nawi", 2005.25, 36_952.69),
+    ],
+)
+def test_a_year_that_is_not_whole_is_refused(six, name, year, amount, first):
+    series, odd = _series(six[0], name), {year: amount}
+    given = {**odd, **series} if first else {**series, **odd}
+    message = _refused("year_not_whole", _reading, six[0], **{name: given})
+    assert repr(year) in message
+
+
+@pytest.mark.parametrize("name", _SERIES)
+@pytest.mark.parametrize("kind", [float, str, np.float64])
+def test_a_year_of_another_type_is_refused(six, name, kind):
+    series = _series(six[0], name)
+    amount = series.pop(2026)
+    given = {**series, kind(2026): amount}
+    message = _refused("year_not_whole", _reading, six[0], **{name: given})
+    assert "2026" in message
+    # True counts as 1 elsewhere in Python.
+    given = {**series, 2026: amount, True: amount}
+    message = _refused("year_not_whole", _reading, six[0], **{name: given})
+    assert "True" in message
+
+
+@pytest.mark.parametrize("name", _SERIES)
+def test_a_year_given_twice_is_refused(six, name):
+    class Twice(dict):
+        def items(self):
+            return [*super().items(), (np.int64(2026), self[2026])]
+
+    given = Twice(_series(six[0], name))
+    if name == "increases":
+        # COLASeries looks each of its years up by itself.
+        class Doubled(COLASeries):
+            def items(self):
+                return self.by_determination_year.items()
+
+        baseline = replace(six[0])
+        object.__setattr__(
+            baseline, "cola_rates", lambda first, last: Doubled(given, {})
+        )
+        message = _refused("year_given_twice", _path, baseline)
+    else:
+        message = _refused(
+            "year_given_twice", _reading, six[0], **{name: given}
+        )
+    assert "2026" in message
+
+
+@pytest.mark.parametrize("name", _SERIES)
+@pytest.mark.parametrize(
+    "amount",
+    [
+        *(None, "0.02", True, np.True_, 1j),
+        *(math.nan, math.inf, -math.inf, np.float64("nan")),
+        *(Decimal("NaN"), Decimal("sNaN")),
+    ],
+    ids=repr,
+)
+def test_an_amount_that_is_no_number_is_refused(six, name, amount):
+    # No base after 2026 is compared, and no wage after 2098 is used.
+    year = 2100
+    given = {**_series(six[0], name), year: amount}
+    message = _refused(_REASONS[name], _reading, six[0], **{name: given})
+    assert f"of {year} isn't a number: {amount!r}" in message
+
+
+def test_exact_numbers_are_read_as_well(six):
+    wages = _series(six[0], "wages")
+    given = {
+        "wages": {y: Fraction(repr(w)) for y, w in wages.items()},
+        "increases": {
+            y: Decimal(repr(rate))
+            for y, rate in _series(six[0], "increases").items()
+        },
+        "wage_base": {
+            np.int64(y): int(base)
+            for y, base in _series(six[0], "wage_base").items()
+        },
+    }
+    path = _reading(six[0], **given)
+    assert _numbers(path) == _numbers(_path(six[0]))
+    for series in (path.ssa.nawi, path.ssa.wage_base, path.increases):
+        assert {(type(y), type(v)) for y, v in series.items()} == {
+            (int, float)
+        }
+
+
+@pytest.mark.parametrize(
+    ("year", "wage"), [(2099, 0.0), (2100, -1.0), (2100, 0), (2099, -0.01)]
+)
+def test_a_wage_index_that_is_not_positive_is_refused(six, year, wage):
+    # No amount of the path uses the last two wage indexes.
+    given = {
+        name: {**_series(six[0], name), year: wage}
+        for name in ("wages", "nawi")
+    }
+    message = _refused("wage_not_positive", _reading, six[0], **given)
+    assert f"of {year} is" in message
+    for series in given.values():
+        series[year] = 0.01
+    assert _numbers(_reading(six[0], **given)) == _numbers(_path(six[0]))
+
+
+@pytest.mark.parametrize("year", [2025, 2050, 2098])
+@pytest.mark.parametrize("wage", [0.0, -1.0])
+def test_a_wage_index_that_a_base_uses_is_refused_by_name(six, year, wage):
+    given = {
+        name: {**_series(six[0], name), year: wage}
+        for name in ("wages", "nawi")
+    }
+    message = _refused("wage_not_positive", _reading, six[0], **given)
+    assert f"handing's wage index of {year} is {wage}" in message
+
+
+def test_an_early_wage_index_inside_ssa_is_positive_too(six):
+    given = {**_series(six[0], "nawi"), 1960: 0.0}
+    message = _refused("wage_not_positive", _reading, six[0], nawi=given)
+    assert "of 1960 is" in message
+
+
+def test_a_base_before_1994_only_has_to_be_a_number(six):
+    # No published base before 1994 is compared.
+    given = {**_series(six[0], "wage_base"), 1960: 0.0}
+    path = _reading(six[0], wage_base=given)
+    assert path.ssa.wage_base[1960] == 0
+    message = _refused(
+        "published_base_differs",
+        _reading,
+        six[0],
+        wage_base={**given, 1960: None},
+    )
+    assert "of 1960 isn't a number" in message
+
+
+def test_a_baseline_cannot_change_the_checked_bases(six):
+    class Changing(_Invented):
+        def ssa_parameters(self, params):
+            params.wage_base[2026] = 150_000.0
+            return super().ssa_parameters(params)
+
+    params = _params()
+    path = _path(Changing(six[0].wages, six[0].percent), params)
+    assert path.ssa.wage_base[2026] == 184_500
+    assert params.wage_base == _params().wage_base
 
 
 @pytest.mark.parametrize("name", ["tr2026_intermediate", "cbo2026_long_term"])
