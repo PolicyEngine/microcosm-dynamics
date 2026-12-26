@@ -1,0 +1,59 @@
+--- a/src/populace_dynamics/joined/lives_book.py
++++ b/src/populace_dynamics/joined/lives_book.py
+@@ -903,7 +903,7 @@
+                 "YEAR_ORDER", "a roster of another year than the next one"
+             )
+         check_year(roster, year, groups=self._groups)
+-        check_step(self._roster, roster, self._for_the_step(lives))
++        check_step(self._roster, roster, self._for_the_step(lives.events))
+         newcomers = self._newcomers(newcomers, roster, year)
+         _check_couples(roster, lives, year)
+         for table in (roster, newcomers):
+@@ -926,28 +926,26 @@
+             *(_absent(roster, lives.marriages), lives.refused),
+         )
+ 
+-    def _for_the_step(self, lives: _Lives) -> pd.DataFrame:
++    def _for_the_step(self, events: list[tuple]) -> pd.DataFrame:
+         """The year's events for :func:`check_step`, which sees two rosters.
+ 
+         It doesn't know the marriages of whoever left in an earlier year, so
+-        a divorce from such a spouse names only the one who was here, or who
+-        came back this year.
++        a divorce from such a spouse names only the one who was here.
+         """
+         found = _by_person(self._roster, "spouse_person_id")
+         links = {person: link for person, (link,) in found.items()}
+         weddings = {
+-            frozenset(row[3:5]) for row in lives.events if row[2] == "wedding"
++            frozenset(row[3:5]) for row in events if row[2] == "wedding"
+         }
+         rows = []
+-        for year, month, kind, person, other, source in lives.events:
++        for year, month, kind, person, other, source in events:
+             if (
+                 kind == "divorce"
+                 and other is not None
+                 and links.get(person) != other
+                 and frozenset((person, other)) not in weddings
+             ):
+-                known = person in links or lives.came(person)
+-                person, other = person if known else other, None
++                person, other = person if person in links else other, None
+             rows.append((year, month, kind, person, other, source))
+         return _table("events", rows)
+ 
+@@ -1304,11 +1302,8 @@
+                 )
+                 for o in others
+             )
+-        if any(o.kind == "departure" and o.person == spouse for o in others):
+-            return True
+-        # While this spouse is here, it's the partner of a later wedding.
+-        return spouse in lives.here and any(
+-            o.kind == "wedding" and person in o.people for o in others
++        return any(
++            o.kind == "departure" and o.person == spouse for o in others
+         )
+     if kind == "award":
+         return lives.disabled(person) and "recovery" in mine
