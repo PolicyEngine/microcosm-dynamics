@@ -7,6 +7,9 @@ import pickle
 import runpy
 import sys
 from dataclasses import FrozenInstanceError, replace
+from decimal import Decimal
+from fractions import Fraction
+from functools import cache
 from pathlib import Path
 
 import numpy as np
@@ -25,6 +28,7 @@ from populace_dynamics.engine.steps import apply_earnings
 from populace_dynamics.joined.pay_start_2024 import (
     NO_PAY_AFTER_THE_AWARD,
     NO_PAY_AFTER_THE_CLAIM,
+    PAY_AFTER_RECOVERY,
     WORK_GOES_ON,
     LawState,
     check_memory,
@@ -33,6 +37,7 @@ from populace_dynamics.joined.pay_start_2024 import (
     pay_after_award,
     pay_after_claim,
     reference_group,
+    wages_of,
     with_memory,
 )
 from populace_dynamics.joined.run_calendar import JoinedRunError
@@ -42,7 +47,10 @@ from populace_dynamics.joined.yearly_table import (
     TABLES,
     check_year,
 )
-from populace_dynamics.older_earnings import OlderEarningsError
+from populace_dynamics.older_earnings import (
+    OlderEarningsError,
+    OlderEarningsLaw,
+)
 from tests.test_m6_engine_correlated_refresh import _correlated
 from tests.test_m6_engine_forward_earnings import _generator, _pools
 from tests.test_older_earnings import _hand_law
@@ -145,6 +153,23 @@ def step(roster, model, year, last, seed=0):
     return apply_earnings(roster, context, rng, model=model)
 
 
+def disability(year, awards, recoveries):
+    """Somebody's cells at the end of ``year``, as the yearly step has them.
+
+    Each is a year or several. In a year with both, the recovery came first.
+    """
+    awards, recoveries = (
+        [when for when in np.atleast_1d(years).tolist() if when <= year]
+        for years in (awards, recoveries)
+    )
+    ended = any(when > awards[-1] for when in recoveries) if awards else True
+    return {
+        "di_entitled": not ended,
+        "di_award_year": awards[-1] if awards else pd.NA,
+        "di_recovery_year": recoveries[-1] if recoveries else pd.NA,
+    }
+
+
 def run(
     people,
     *,
@@ -155,30 +180,39 @@ def run(
     not_insured=(),
     award_rule=NO_PAY_AFTER_THE_AWARD,
     claim_rule=NO_PAY_AFTER_THE_CLAIM,
+    fitted=FITTED,
+    touched=None,
 ):
-    """Every year's roster, with the events written in as they happen."""
+    """Every year's roster, with the events written in as they happen.
+
+    ``touched`` is a dictionary for each year's table of recoveries.
+    """
     awards, recoveries = awards or {}, recoveries or {}
     claims = claims or {}
     roster, past = people_of_2024(*people)
     ids = roster["person_id"]
-    model = model_for(roster, past)
+    model = model_for(roster, past, fitted)
     roster = with_memory(roster, model)
-    check_year(roster, 2024, groups=tuple(ROSTER))
+    check_year(roster, 2024, groups=(*STAGE_1, "pay_memory"))
     check_memory(roster)
     rosters = {2024: roster}
     for year in range(2025, last + 1):
         roster = step(roster, model, year, last)
-        for column, events in (
-            ("di_award_year", awards),
-            ("di_recovery_year", recoveries),
-        ):
-            for person, when in events.items():
-                if when <= year:
-                    roster.loc[ids == person, column] = when
+        for person in awards | recoveries:
+            cells = disability(
+                year, awards.get(person, []), recoveries.get(person, [])
+            )
+            for name, cell in cells.items():
+                roster.loc[ids == person, name] = cell
         for person, when in claims.items():
-            roster.loc[ids == person, "claimed"] = when <= year
+            # In a roster nobody has claimed who gets a disability benefit.
+            out = not roster.loc[ids == person, "di_entitled"].item()
+            roster.loc[ids == person, "claimed"] = when <= year and out
             roster.loc[ids == person, "claim_year"] = when
-        roster = pay_after_award(roster, award_rule).roster
+        stopped = pay_after_award(roster, award_rule)
+        roster = stopped.roster
+        if touched is not None:
+            touched[year] = stopped.after_recovery
         here = [who for who in not_insured if claims[who] <= year]
         roster = pay_after_claim(roster, claim_rule, not_insured=here).roster
         check_memory(roster)
@@ -213,6 +247,20 @@ ADAS = {
 AFTER_2027 = {
     2026: (20, 20, 50),
     2027: (20, 20, 50),
+    2028: (0, 0, 20),
+    2029: (0, 0, 20),
+    2030: (0, 0, 0),
+}
+SECOND_AWARD = {
+    2026: (20, 20, 50),
+    2027: (0, 20, 50),
+    2028: (80, 80, 20),
+    2029: (0, 80, 20),
+    2030: (0, 0, 80),
+}
+CLAIM_IN_2026 = {
+    2026: (20, 20, 50),
+    2027: (0, 20, 50),
     2028: (0, 0, 20),
     2029: (0, 0, 20),
     2030: (0, 0, 0),
@@ -283,6 +331,38 @@ def test_ada_in_2024():
                 2028: (0, 0, 0),
             },
         ),
+        (
+            {"awards": {ADA: 2020}, "recoveries": {ADA: 2025}},
+            {
+                2025: (0, 50, 40),
+                2026: (20, 20, 50),
+                2027: (20, 20, 50),
+                2028: (80, 80, 20),
+            },
+        ),
+        (
+            {"awards": {ADA: (2026, 2028)}, "recoveries": {ADA: 2027}},
+            SECOND_AWARD,
+        ),
+        # A later award hides the claim, but doesn't undo it.
+        ({"claims": {ADA: 2026}, "awards": {ADA: 2028}}, CLAIM_IN_2026),
+        (
+            {
+                "claims": {ADA: 2026},
+                "awards": {ADA: 2028},
+                "award_rule": WORK_GOES_ON,
+            },
+            CLAIM_IN_2026,
+        ),
+        (
+            {
+                "claims": {ADA: 2026},
+                "awards": {ADA: 2028},
+                "award_rule": WORK_GOES_ON,
+                "not_insured": [ADA],
+            },
+            ADAS,
+        ),
         # A recovery of an earlier period doesn't end the new one.
         (
             {"awards": {ADA: 2026}, "recoveries": {ADA: 2019}},
@@ -300,6 +380,11 @@ def test_ada_in_2024():
         "award, work goes on",
         "claim, work goes on",
         "award in 2020",
+        "recovery in 2025",
+        "a second award",
+        "award after the claim",
+        "award after the claim, work goes on",
+        "award after a claim without coverage",
         "recovery before the award",
     ],
 )
@@ -356,6 +441,95 @@ def test_others_by_hand(born, pay, wanted):
         y: bool(r["earnings_domain"].iloc[0]) for y, r in rosters.items()
     }
     assert inside == {year: year < born + 70 for year in rosters}
+
+
+@pytest.mark.parametrize(
+    ("awards", "recoveries", "wanted"),
+    [
+        (2026, 2027, {2028: 20_000}),
+        (2020, 2025, {2026: 50_000}),
+        ((2026, 2028), 2027, {2028: 20_000}),
+        # The law drew the 0 itself, so no other pay is there to follow.
+        (2026, 2028, {}),
+        (2025, 2027, {}),
+        (2027, (), {}),
+    ],
+)
+def test_whose_pay_follows_the_last_one_after_a_recovery(
+    awards, recoveries, wanted
+):
+    events = {"awards": {ADA: awards}, "recoveries": {ADA: recoveries}}
+    touched = {}
+    people = [(ADA, 1980, KNOWN), (5, 1980, KNOWN)]
+    run(people, last=2030, touched=touched, **events)
+    found = {}
+    for year, table in touched.items():
+        assert list(table) == ["person_id", "rule", "last_pay", "weight"]
+        if len(table):
+            person, rule, last_pay, weight = table.iloc[0]
+            assert (len(table), person, weight) == (1, ADA, 1.5)
+            assert rule == "pay_after_recovery_follows_last_pay"
+            found[year] = last_pay
+    assert PAY_AFTER_RECOVERY == "pay_after_recovery_follows_last_pay"
+    assert found == pytest.approx(wanted, rel=1e-9)
+
+
+def test_a_claim_stops_the_pay_that_followed_the_last_one():
+    events = {"awards": {ADA: 2026}, "recoveries": {ADA: 2027}}
+    events["claims"] = {ADA: 2027}
+    touched = {}
+    rosters = run([(ADA, 1980, KNOWN)], last=2028, touched=touched, **events)
+    assert touched[2028]["last_pay"].tolist() == pytest.approx([20_000])
+    same(lines(rosters, ADA), {2027: (0, 20, 50), 2028: (0, 0, 20)})
+
+
+def test_a_recovery_in_the_year_of_the_award_leaves_no_year_without_pay():
+    cells = {"di_award_year": 2025, "di_recovery_year": 2025}
+    stopped = pay_after_award(inside(2026, **cells), NO_PAY_AFTER_THE_AWARD)
+    assert stopped.people.empty and stopped.after_recovery.empty
+    cells = {"di_award_year": 2024, "di_recovery_year": 2025}
+    stopped = pay_after_award(inside(2026, **cells), NO_PAY_AFTER_THE_AWARD)
+    assert stopped.people.empty and len(stopped.after_recovery) == 1
+    # Under the other rule no year of a benefit is without pay.
+    stopped = pay_after_award(inside(2026, **cells), WORK_GOES_ON)
+    assert stopped.after_recovery.empty
+
+
+def test_the_chance_sees_the_0_and_the_amount_the_last_pay():
+    seen = []
+
+    class SeesPay:
+        def draw_sign(self, last, age, uniforms):
+            seen.append(last.tolist())
+            return np.ones(len(last), dtype=np.int64)
+
+    fitted = replace(FITTED, shared_gate=SeesPay(), zero_anchor_gate=SeesPay())
+    events = {"awards": {ADA: 2026}, "recoveries": {ADA: 2027}}
+    people = [(ADA, 1980, KNOWN)]
+    rosters = run(people, last=2028, fitted=fitted, **events)
+    # The draws of 2026 and 2028.
+    assert seen == [[50_000.0], [0.0]]
+    # From 20,000 the hand-made law goes to 80,000, and from 0 to 50,000.
+    assert lines(rosters, ADA)[2028] == pytest.approx((80, 80, 20))
+
+
+def test_from_65_on_the_chance_follows_the_last_pay_too(monkeypatch):
+    seen = []
+    draw = OlderEarningsLaw.draw
+
+    def seeing(self, age, year, last, earlier, uniforms):
+        seen.append((age, year, last, earlier))
+        return draw(self, age, year, last, earlier, uniforms)
+
+    monkeypatch.setattr(OlderEarningsLaw, "draw", seeing)
+    events = {"awards": {ADA: 2026}, "recoveries": {ADA: 2027}}
+    touched = {}
+    rosters = run([(ADA, 1961, KNOWN)], last=2028, touched=touched, **events)
+    found = lines(rosters, ADA)
+    same(found, {2027: (0, 25, 50), 2028: (12.5, 12.5, 25)})
+    # At 67 nothing in the draw is the 0 of 2027.
+    assert seen[-1] == pytest.approx((67, 2028, 25_000, 50_000))
+    assert touched[2028]["last_pay"].tolist() == pytest.approx([25_000])
 
 
 def test_somebody_born_in_2004_stays_outside_and_is_counted():
@@ -420,7 +594,7 @@ def test_a_start_without_anybody_or_without_the_law():
     assert state.people.empty and state.left_out.empty
     child, pay = people_of_2024((1, 2015, {}))
     after = with_memory(child, model_for(child, pay))
-    check_year(after, 2024, groups=tuple(ROSTER))
+    check_year(after, 2024, groups=(*STAGE_1, "pay_memory"))
     assert after["earnings_domain"].tolist() == [False]
 
 
@@ -452,13 +626,15 @@ def test_the_rank_by_hand(value, weights, rank):
 def test_the_rank_takes_each_years_index_and_ages_25_to_64_alone():
     index = INDEX | {2023: 100.0, 2024: 110.0}
     assert rank_of({2023: 50.0, 2024: 55.0}, index=index) == 0.5
+    # The mean of three years, 0.5, and not the one in the middle.
+    assert rank_of({2022: 0.0, 2023: 300.0, 2024: 1200.0}) == 0.5
     # Pay of 24 and an unknown year don't count, that of 25 does.
-    pay = {2004: 9e9, 2005: 300.0, 2006: UNKNOWN, 2024: 700.0}
+    pay = {2004: 9e8, 2005: 300.0, 2006: UNKNOWN, 2024: 700.0}
     assert rank_of(pay) == 0.5
     # Born in 1957: 64 in 2021, 65 in 2022.
-    assert rank_of({2021: 500.0, 2022: 9e9, 2024: 9e9}, born=1957) == 0.5
+    assert rank_of({2021: 500.0, 2022: 9e8, 2024: 9e8}, born=1957) == 0.5
     # At 67, with no known year up to 64.
-    assert rank_of({2022: 9e9, 2024: 9e9}, born=1957) == 0.5
+    assert rank_of({2022: 9e8, 2024: 9e8}, born=1957) == 0.5
 
 
 def test_the_rank_against_a_sum_over_all_people():
@@ -512,14 +688,94 @@ def test_the_reference_group_has_a_mean_and_the_last_weight():
         ("period", 2022),
         ("period", 2022.5),
         ("period", UNKNOWN),
-        ("person_id", UNKNOWN),
+        ("period", np.inf),
+        ("person_id", pd.NA),
     ):
-        wrong = rows.astype({"person_id": float, "period": float})
+        wrong = rows.astype({"person_id": "Int64", "period": float})
         wrong["age"] = wrong["age"].astype(float)
         wrong.loc[1, column] = cell
         refused("BAD_PANEL", reference_group, wrong, index)
     refused("BAD_PANEL", reference_group, rows.iloc[:0], index)
     refused("WRONG_COLUMNS", reference_group, rows.drop(columns="age"), index)
+
+
+def test_the_reference_group_is_the_same_for_shuffled_rows():
+    wages = todays_law().nawi
+    rows = program.made_up_panel(wages, seed=3, people=300)
+    rows = rows[rows["age"] <= 64]
+    # Weights that differ by year, so that the last one matters.
+    rows = rows.assign(weight=rows["weight"] + rows["period"])
+    wanted = reference_group(rows, wages)
+    rng = np.random.default_rng(SEED + 5)
+    for _ in range(10):
+        found = reference_group(rows.sample(frac=1, random_state=rng), wages)
+        pd.testing.assert_frame_equal(found, wanted, check_exact=True)
+
+
+def test_a_panel_of_other_things_than_numbers_is_refused():
+    rows = panel((1, 2022, 500.0, 40, 2.0), (1, 2024, 1000.0, 42, 3.0))
+    before = rows.copy()
+    found = reference_group(rows, INDEX).values.tolist()
+    assert found == [[0.75, 3.0]]
+    # Nullable columns are fine, but a missing cell isn't skipped.
+    nullable = rows.astype({"person_id": "Int64", "earnings": "Float64"})
+    assert reference_group(nullable, INDEX).values.tolist() == found
+    for name in ("earnings", "weight", "period", "age"):
+        gap = rows.astype({name: "Float64"})
+        gap.loc[0, name] = pd.NA
+        refused("BAD_PANEL", reference_group, gap, INDEX)
+    for name in list(rows):
+        for cells in (
+            [True, True],
+            [True, 1],
+            ["1", "1"],
+            pd.Series([None, 1], dtype="object"),
+            pd.to_timedelta([1, 2], unit="D"),
+        ):
+            wrong = rows.assign(**{name: cells})
+            refused("WRONG_COLUMNS", reference_group, wrong, INDEX)
+    floats = rows.astype({"person_id": float})
+    refused("WRONG_COLUMNS", reference_group, floats, INDEX)
+    twice = pd.concat([rows, rows[["weight"]]], axis=1)
+    refused("WRONG_COLUMNS", reference_group, twice, INDEX)
+    labels = rows.set_axis([7, 7])
+    assert reference_group(labels, INDEX).values.tolist() == found
+    pd.testing.assert_frame_equal(rows, before)
+
+
+def test_a_wage_is_a_number_above_0():
+    rows = panel((1, 2022, 500.0, 40, 2.0), (1, 2024, 1000.0, 42, 3.0))
+    good = (1000, 1000.0, np.int16(1000), Fraction(1000), Decimal(1000))
+    for wage in good:
+        found = reference_group(rows, {2022: wage, 2024: 1000.0})
+        assert found.values.tolist() == [[0.75, 3.0]]
+    for wage in (
+        True,
+        np.True_,
+        "1000",
+        None,
+        pd.NA,
+        np.ma.masked,
+        np.timedelta64(1000, "D"),
+        UNKNOWN,
+        np.inf,
+        Decimal("NaN"),
+        0,
+        -1.0,
+    ):
+        index = {2022: wage, 2024: 1000.0}
+        refused("WAGE_INDEX_MISSING", reference_group, rows, index)
+
+
+def test_a_wage_belongs_to_a_whole_year():
+    index = {2022: 1000.0, 2024: 1100.0}
+    for kind in ("int64", "int16", "float64", "Int64", "object"):
+        years = pd.Series([2024, 2022, 2024], dtype=kind)
+        assert wages_of(years, index).tolist() == [1100.0, 1000.0, 1100.0]
+    day = pd.Timestamp(2022, 1, 1)
+    for year in (2022.5, "2022", UNKNOWN, None, pd.NA, day):
+        years = pd.Series([2024, year], dtype="object")
+        refused("WAGE_INDEX_MISSING", wages_of, years, index)
 
 
 # --- The law -----------------------------------------------------------------
@@ -615,6 +871,31 @@ def test_a_wrong_start_is_refused():
     )
 
 
+def test_pay_of_others_stays_out_and_the_tables_stay_as_they_are():
+    roster, past = people_of_2024((ADA, 1980, KNOWN), (12, 1970, KNOWN))
+    given = [roster.copy(), past.copy()]
+    state = law_state(roster, past, REFERENCE, INDEX)
+    # 12's pay under another number: 12 is left out by name, 99 is nobody.
+    moved = past.assign(person_id=past["person_id"].replace(12, 99))
+    other = law_state(roster, moved, REFERENCE, INDEX)
+    assert other.people["person_id"].tolist() == [ADA]
+    assert other.left_out.values.tolist() == [[12, 2.5, "pay_unknown"]]
+    # Labels of rows say nothing, not even the same one twice.
+    labels = law_state(
+        roster.set_axis([3, 3]), past.set_axis([5] * 4), REFERENCE, INDEX
+    )
+    pd.testing.assert_frame_equal(labels.people, state.people)
+    model = generator_for(state, FITTED, OLDER, index=INDEX)
+    after = with_memory(roster, model)
+    twice = with_memory(roster.set_axis([3, 3]), model)
+    pd.testing.assert_frame_equal(twice.reset_index(drop=True), after)
+    # What the caller does to the state later doesn't reach the law.
+    state.people["pay_2024"] = 1.0
+    pd.testing.assert_frame_equal(with_memory(roster, model), after)
+    for table, before in zip((roster, past), given, strict=True):
+        pd.testing.assert_frame_equal(table, before)
+
+
 def test_a_wrong_state_of_the_law_is_refused():
     roster, past = people_of_2024((ADA, 1980, KNOWN), (12, 1970, {2024: 0.0}))
     state = law_state(roster, past, REFERENCE, INDEX)
@@ -646,10 +927,14 @@ def test_a_law_for_other_people_is_refused():
         assert "12" not in text
 
 
+@cache
+def ada_and_ben():
+    return run([(ADA, 1980, KNOWN), (5, 2004, {2024: 8.0})], last=2028)
+
+
 def inside(year, **cells):
     """Ada inside the law, beside Ben outside it, in a roster of ``year``."""
-    rosters = run([(ADA, 1980, KNOWN), (5, 2004, {2024: 8.0})], last=2026)
-    roster = rosters[year]
+    roster = ada_and_ben()[year].copy()
     for name, cell in cells.items():
         roster.loc[roster["person_id"] == ADA, name] = cell
     return roster
@@ -674,8 +959,26 @@ def test_a_memory_that_cannot_be_right_is_refused():
     for year in (2024, 2025):
         cells = {"gen_earn_w4": UNKNOWN, "realized_earn_2012": UNKNOWN}
         check_memory(inside(year, **cells))
+    for year in (2026, 2027, 2028):
+        roster = inside(year, gen_earn_w4=UNKNOWN)
+        refused("MEMORY_DISAGREES", check_memory, roster)
+    # From 2028 on the pay before the last is any amount that the law drew.
+    check_memory(inside(2028, gen_earn_w4=7.0))
+    # Each of these is a number that could stand there, but not beside the
+    # others: pay of 2024 is one number, and an odd year repeats or is 0.
+    for year, name in (
+        (2024, "realized_earn_2014"),
+        (2024, "gen_earn_w4"),
+        (2025, "gen_earn_w2"),
+        (2025, "gen_earn_w4"),
+        (2025, "earnings"),
+        (2026, "gen_earn_w4"),
+        (2027, "gen_earn_w4"),
+        (2027, "earnings"),
+    ):
+        refused("MEMORY_DISAGREES", check_memory, inside(year, **{name: 7.0}))
     refused(
-        "MEMORY_DISAGREES", check_memory, inside(2026, gen_earn_w4=UNKNOWN)
+        "MEMORY_DISAGREES", check_memory, inside(2025, gen_earn_w4=UNKNOWN)
     )
     # The 0 has to stand in both columns of an even year.
     refused("MEMORY_DISAGREES", check_memory, inside(2026, earnings=0.0))
@@ -688,10 +991,37 @@ def test_a_memory_that_cannot_be_right_is_refused():
 
 def test_wrong_words_and_people_are_refused():
     roster = inside(2026)
-    for rule in ("", NO_PAY_AFTER_THE_CLAIM, None):
+    others = ("", " ", None, pd.NA, np.array([WORK_GOES_ON] * 2))
+    for rule in (*others, NO_PAY_AFTER_THE_CLAIM):
         refused("UNKNOWN_RULE", pay_after_award, roster, rule)
-    for rule in ("", NO_PAY_AFTER_THE_AWARD, None):
+    for rule in (*others, NO_PAY_AFTER_THE_AWARD):
         refused("UNKNOWN_RULE", pay_after_claim, roster, rule, not_insured=[])
+    claims = roster.assign(claimed=roster["person_id"] == ADA)
+    for people, code in (
+        ([True], "NOT_A_WHOLE_NUMBER"),
+        ([11.0], "NOT_A_WHOLE_NUMBER"),
+        (["11"], "NOT_A_WHOLE_NUMBER"),
+        ("11", "NOT_A_WHOLE_NUMBER"),
+        ([pd.NA], "NOT_A_WHOLE_NUMBER"),
+        (np.ma.array([11], mask=[True]), "NOT_A_WHOLE_NUMBER"),
+        (np.array([11], dtype="m8[D]"), "NOT_A_WHOLE_NUMBER"),
+        (None, "NOT_INSURED_IS_NO_LIST"),
+        (11, "NOT_INSURED_IS_NO_LIST"),
+        (np.array(11), "NOT_INSURED_IS_NO_LIST"),
+    ):
+        text = refused(
+            code,
+            pay_after_claim,
+            claims,
+            NO_PAY_AFTER_THE_CLAIM,
+            not_insured=people,
+        )
+        assert "11" not in text
+    for people in ([11, 11], np.array([11], np.int8), iter([11])):
+        exempt = pay_after_claim(
+            claims, NO_PAY_AFTER_THE_CLAIM, not_insured=people
+        )
+        assert exempt.people.empty
     for rule in (WORK_GOES_ON, NO_PAY_AFTER_THE_CLAIM):
         for who in (ADA, 999):
             text = refused(
@@ -716,7 +1046,7 @@ def test_unknown_pay_never_becomes_a_known_0():
         return pay_after_claim(roster, NO_PAY_AFTER_THE_CLAIM, not_insured=())
 
     for year in (2025, 2026):
-        cells = {"di_award_year": 2020, "claimed": True}
+        cells = {"di_entitled": True, "di_award_year": 2020, "claimed": True}
         for function in (award, claim, check_memory):
             for name, cell, code in (
                 ("earnings", UNKNOWN, "EARNINGS_MISSING"),
@@ -750,6 +1080,15 @@ def test_an_award_of_an_unknown_year_is_refused():
         roster["di_award_year"] = roster["di_award_year"].fillna(2020)
         stopped = pay_after_award(roster, NO_PAY_AFTER_THE_AWARD)
         assert stopped.people["person_id"].tolist() == [ADA]
+    # An award year that belongs to an earlier benefit doesn't help.
+    for cells in ({"di_entitled": True}, {"di_conversion_year": 2025}):
+        cells |= {"di_award_year": 2020, "di_recovery_year": 2022}
+        refused(
+            "AWARD_YEAR_UNKNOWN",
+            pay_after_award,
+            inside(2026, **cells),
+            NO_PAY_AFTER_THE_AWARD,
+        )
     # Outside the law there's no pay to stop, so nobody asks.
     roster = inside(2026)
     roster["di_entitled"] = roster["person_id"] != ADA
@@ -759,7 +1098,60 @@ def test_an_award_of_an_unknown_year_is_refused():
     assert pay_after_award(roster, NO_PAY_AFTER_THE_AWARD).people.empty
 
 
+@pytest.mark.parametrize(
+    "name", ["di_award_year", "di_recovery_year", "di_conversion_year"]
+)
+def test_a_disability_year_after_the_rosters_is_refused(name):
+    def claim(roster, rule):
+        return pay_after_claim(roster, rule, not_insured=())
+
+    cells = {"di_entitled": True, "di_award_year": 2020}
+    ahead = inside(2026, **(cells | {name: 2027}))
+    outside = inside(2026)
+    outside.loc[outside["person_id"] != ADA, name] = 2027
+    for function, rule in (
+        (pay_after_award, NO_PAY_AFTER_THE_AWARD),
+        (claim, NO_PAY_AFTER_THE_CLAIM),
+    ):
+        text = refused("DISABILITY_YEAR_AHEAD", function, ahead, rule)
+        assert "in 1 row(s)" in text and "2027" not in text
+        # The rule that stops nobody doesn't ask.
+        assert function(ahead, WORK_GOES_ON).people.empty
+        assert function(outside, rule).people.empty
+
+
 # --- Whom a rule stops -------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("entitled", "award", "recovery", "conversion", "stops"),
+    [
+        (True, 2020, pd.NA, pd.NA, True),
+        (False, 2020, pd.NA, 2025, True),
+        (False, 2020, 2026, pd.NA, True),
+        (False, 2020, 2025, pd.NA, False),
+        # The benefit ended in the year of its award.
+        (False, 2020, 2020, pd.NA, False),
+        # The same years, but the award came after the recovery.
+        (True, 2020, 2020, pd.NA, True),
+        # Without a benefit at the start, and nobody knows since when.
+        (False, 2015, pd.NA, pd.NA, False),
+        (True, 2026, pd.NA, pd.NA, False),
+    ],
+)
+def test_pay_stops_as_long_as_the_benefit_runs(
+    entitled, award, recovery, conversion, stops
+):
+    roster = inside(
+        2026,
+        di_entitled=entitled,
+        di_award_year=award,
+        di_recovery_year=recovery,
+        di_conversion_year=conversion,
+    )
+    stopped = pay_after_award(roster, NO_PAY_AFTER_THE_AWARD)
+    assert stopped.people["person_id"].tolist() == [ADA] * stops
+    assert (stopped.roster["earnings"].iloc[0] == 0) == stops
 
 
 def test_the_people_whom_a_rule_stops():
@@ -796,14 +1188,160 @@ def test_the_year_of_a_claim(claimed, claim_year, stops):
     assert (stopped.roster["earnings"].iloc[0] == 0) == stops
 
 
+@pytest.mark.parametrize(
+    ("plan", "claim_year", "award", "conversion", "stops"),
+    [
+        ("drawn", 2025, 2026, pd.NA, True),
+        ("drawn", 2022, 2023, 2025, True),
+        # Before 2025, and the award came later.
+        ("file", pd.NA, 2025, pd.NA, True),
+        ("file", pd.NA, 2024, pd.NA, False),
+        # In one year, so the roster doesn't say which came first.
+        ("drawn", 2025, 2025, pd.NA, False),
+        # The plan's month came during the benefit, or never.
+        ("drawn", 2025, 2020, pd.NA, False),
+        ("drawn", 2030, 2026, pd.NA, False),
+        ("never", pd.NA, 2026, pd.NA, False),
+        (None, pd.NA, 2026, pd.NA, False),
+    ],
+)
+def test_a_later_award_does_not_undo_a_claim(
+    plan, claim_year, award, conversion, stops
+):
+    roster = inside(
+        2026,
+        claimed=False,
+        claim_plan=plan,
+        claim_year=claim_year,
+        di_entitled=conversion is pd.NA,
+        di_award_year=award,
+        di_conversion_year=conversion,
+    )
+    rule = NO_PAY_AFTER_THE_CLAIM
+    stopped = pay_after_claim(roster, rule, not_insured=())
+    assert stopped.people["person_id"].tolist() == [ADA] * stops
+    assert list(stopped.after_recovery) == [
+        "person_id",
+        "rule",
+        "last_pay",
+        "weight",
+    ]
+    assert stopped.after_recovery.empty
+    if stops:
+        exempt = pay_after_claim(roster, rule, not_insured=[ADA])
+        assert exempt.people.empty
+    else:
+        refused(
+            "NOT_A_CLAIMANT", pay_after_claim, roster, rule, not_insured=[ADA]
+        )
+
+
+@pytest.mark.parametrize(
+    ("plan", "claim_year", "refuses"),
+    [
+        ("file", pd.NA, True),
+        ("drawn", 2022, True),
+        # The benefit began before 2025, so this claim came later.
+        ("drawn", 2025, False),
+        ("never", pd.NA, False),
+        (None, pd.NA, False),
+    ],
+)
+def test_an_old_claim_beside_an_award_of_an_unknown_year_is_refused(
+    plan, claim_year, refuses
+):
+    def claim(roster, rule=NO_PAY_AFTER_THE_CLAIM):
+        return pay_after_claim(roster, rule, not_insured=())
+
+    made = {"claim_plan": plan, "claim_year": claim_year}
+    earlier = {"di_award_year": 2018, "di_recovery_year": 2020}
+    for benefit in (
+        {"di_entitled": True},
+        {"di_conversion_year": 2025},
+        # The award year is that of a benefit before this one.
+        {"di_entitled": True} | earlier,
+        {"di_conversion_year": 2025} | earlier,
+    ):
+        roster = inside(2026, **made, **benefit)
+        if refuses:
+            refused("AWARD_YEAR_UNKNOWN", claim, roster)
+        else:
+            assert claim(roster).people.empty
+        assert claim(roster, WORK_GOES_ON).people.empty
+        # Outside the law there's no pay to stop, so nobody asks.
+        roster["earnings_domain"] = False
+        assert claim(roster).people.empty
+    # The award year of a benefit that ended doesn't matter.
+    roster = inside(2026, claimed=True, di_recovery_year=2021, **made)
+    assert claim(roster).people["person_id"].tolist() == [ADA]
+
+
+@pytest.mark.parametrize("award", [2020, pd.NA])
+@pytest.mark.parametrize(
+    ("recovery", "claim_year", "refuses"),
+    [
+        # The benefit began again after the claim or before it.
+        (2026, 2025, True),
+        (2025, 2026, True),
+        (2026, pd.NA, False),
+        # Pay of the claim's own year stays, whatever came first.
+        (2026, 2027, False),
+        # Before 2025 the benefit began again too, so before this claim.
+        (2024, 2025, False),
+    ],
+)
+def test_a_claim_beside_a_benefit_that_began_again_is_refused(
+    award, recovery, claim_year, refuses
+):
+    cells = {"di_award_year": award, "di_recovery_year": recovery}
+    cells |= {"claim_plan": "drawn", "claim_year": claim_year}
+
+    def claim(roster, rule=NO_PAY_AFTER_THE_CLAIM):
+        return pay_after_claim(roster, rule, not_insured=())
+
+    for runs in ({"di_entitled": True}, {"di_conversion_year": 2027}):
+        roster = inside(2027, **cells, **runs)
+        if refuses:
+            refused("AWARD_YEAR_UNKNOWN", claim, roster)
+        else:
+            assert claim(roster).people.empty
+        assert claim(roster, WORK_GOES_ON).people.empty
+        # With the year of the new award everybody can see what came first.
+        known = inside(2027, **(cells | runs | {"di_award_year": 2027}))
+        stops = claim_year in (2025, 2026) if claim_year is not pd.NA else 0
+        assert len(claim(known).people) == stops
+
+
+def test_a_roster_without_people_stays_one():
+    nobody = inside(2026).iloc[:0]
+    for stopped in (
+        pay_after_award(nobody, NO_PAY_AFTER_THE_AWARD),
+        pay_after_claim(nobody, NO_PAY_AFTER_THE_CLAIM, not_insured=()),
+    ):
+        pd.testing.assert_frame_equal(stopped.roster, nobody)
+        assert stopped.people.empty and stopped.after_recovery.empty
+        check_memory(stopped.roster)
+
+
 def test_pay_of_2024_is_nobodys_to_stop():
-    roster = inside(2024, di_award_year=2020, claimed=True)
+    roster = inside(2024, di_entitled=True, di_award_year=2020, claimed=True)
     for stopped in (
         pay_after_award(roster, NO_PAY_AFTER_THE_AWARD),
         pay_after_claim(roster, NO_PAY_AFTER_THE_CLAIM, not_insured=()),
     ):
         assert stopped.people.empty
         pd.testing.assert_frame_equal(stopped.roster, roster)
+    # So nobody asks for the year of an award either.
+    roster = inside(2024, di_entitled=True, claim_plan="file")
+    for stopped in (
+        pay_after_award(roster, NO_PAY_AFTER_THE_AWARD),
+        pay_after_claim(roster, NO_PAY_AFTER_THE_CLAIM, not_insured=()),
+    ):
+        assert stopped.people.empty
+    # No rule stopped pay in 2023, so no pay follows one from before it.
+    roster = inside(2024, di_award_year=2020, di_recovery_year=2023)
+    stopped = pay_after_award(roster, NO_PAY_AFTER_THE_AWARD)
+    assert stopped.after_recovery.empty
 
 
 # --- Properties --------------------------------------------------------------
@@ -823,52 +1361,119 @@ def drawn_people(rng, size=8, ages=(18, 75)):
     return people
 
 
-def drawn_roster(rng):
-    """A roster of 2025 to 2028 after its draws, with awards and claims."""
+def drawn_events(rng, last):
+    """Somebody's years to ``last``, one event a year at most, and a claim.
+
+    The answer is the periods of disability as pairs of first and last year,
+    the year of a conversion and that of the claim.
+    """
+    periods, conversion = [], None
+    for year in range(2015, last + 1):
+        running = bool(periods) and periods[-1][1] is None
+        if conversion or rng.random() > (0.35 if running else 0.12):
+            continue
+        if not running:
+            periods.append([year, None])
+        elif rng.random() < 0.8:
+            periods[-1][1] = year
+        else:
+            conversion = year
+    claim = int(rng.integers(2015, 2035)) if rng.random() < 0.6 else None
+    return periods, conversion, claim
+
+
+def cells_of(events, last, hides):
+    """The roster's cells of somebody with these events in ``last``.
+
+    With ``hides`` the year of a claim before 2025 is missing, unless a
+    benefit of that time still runs: then nobody could say which came first.
+    """
+    periods, conversion, claim = events
+    entitled = running(events, last) and conversion is None
+    ends = [end for _, end in periods if end is not None]
+    before = claim is not None and claim <= 2024
+    old = running(events, last) and periods[-1][0] <= 2024
+    unknown = claim is None or (before and hides and not old)
+    return {
+        "di_entitled": entitled,
+        "di_award_year": periods[-1][0] if periods else pd.NA,
+        "di_recovery_year": ends[-1] if ends else pd.NA,
+        "di_conversion_year": conversion or pd.NA,
+        "claim_plan": "file" if before else "drawn" if claim else "never",
+        "claimed": claim is not None
+        and claim <= last
+        and not running(events, last),
+        "claim_year": pd.NA if unknown else claim,
+    }
+
+
+def running(events, year):
+    """Whether a benefit runs at the end of the year, converted or not."""
+    return any(
+        first <= year and (end is None or end > year)
+        for first, end in events[0]
+    )
+
+
+def award_stops(events, year):
+    """A benefit that began before the year and ran into it."""
+    return any(
+        first < year and (end is None or end >= year)
+        for first, end in events[0]
+    )
+
+
+def claim_stops(events, year):
+    """A claim of an earlier year that somebody really made by the year's end.
+
+    While a benefit for disability runs, the month of the plan passes without
+    a claim.
+    """
+    claim = events[2]
+    if claim is None or claim >= year:
+        return False
+    if not running(events, year):
+        return True
+    return any(not running(events, y) for y in range(claim, year))
+
+
+def follows_last_pay(events, year):
+    """A year of benefit without pay just before an even year, and its end."""
+    return year % 2 == 0 and any(
+        first < end == year - 1 for first, end in events[0] if end is not None
+    )
+
+
+def drawn_roster(rng, last):
+    """A roster of ``last`` after its draws, and everybody's events.
+
+    The benefit of the person in the first row ended the year before.
+    """
     roster, past = people_of_2024(*drawn_people(rng))
     model = model_for(roster, past)
     roster = with_memory(roster, model)
-    last = int(rng.integers(2025, 2029))
     for year in range(2025, last + 1):
         roster = step(roster, model, year, last)
-    size = len(roster)
-    years = pd.array(rng.integers(2015, last + 1, size), dtype="Int64")
-    award = rng.random(size) < 0.4
-    roster["di_award_year"] = years.copy()
-    roster.loc[~award, "di_award_year"] = pd.NA
-    roster["di_recovery_year"] = years + rng.integers(-2, 4, size)
-    out = rng.random(size) < 0.5
-    late = (roster["di_recovery_year"] > last).to_numpy()
-    roster.loc[~award | out | late, "di_recovery_year"] = pd.NA
-    roster["claimed"] = rng.random(size) < 0.4
-    roster["claim_year"] = pd.array(
-        rng.integers(2015, 2035, size), dtype="Int64"
+    events = [drawn_events(rng, last) for _ in range(len(roster))]
+    events[0] = ([[2020, last - 1]], None, None)
+    cells = pd.DataFrame(
+        [cells_of(one, last, rng.random() < 0.5) for one in events],
+        index=roster.index,
     )
-    roster.loc[rng.random(size) < 0.3, "claim_year"] = pd.NA
-    return roster
+    for name in cells:
+        roster[name] = cells[name].astype(roster[name].dtype)
+    return roster, events
 
 
-def award_stops(row):
-    if pd.isna(row.di_award_year) or row.year <= row.di_award_year:
-        return False
-    recovered = row.di_recovery_year
-    if pd.isna(recovered) or recovered <= row.di_award_year:
-        return True
-    return row.year <= recovered
-
-
-def claim_stops(row, not_insured):
-    if not row.claimed or row.person_id in not_insured:
-        return False
-    return pd.isna(row.claim_year) or row.claim_year < row.year
-
-
-def test_300_drawn_rosters():
-    rng = np.random.default_rng(SEED)
-    touched = 0
-    for _ in range(300):
-        roster = drawn_roster(rng)
-        claimants = roster.loc[roster["claimed"], "person_id"]
+@pytest.mark.parametrize("part", range(10))
+def test_30_drawn_rosters(part):
+    rng = np.random.default_rng([SEED, part])
+    touched = hidden = recovered = 0
+    for n in range(30):
+        year = 2025 + n % 4
+        roster, events = drawn_roster(rng, year)
+        claims = np.array([claim_stops(one, year) for one in events])
+        claimants = roster.loc[claims | roster["claimed"], "person_id"]
         not_insured = claimants[rng.random(len(claimants)) < 0.3].tolist()
 
         def award(table):
@@ -887,9 +1492,20 @@ def test_300_drawn_rosters():
         again = claim(award(after).roster).roster
         pd.testing.assert_frame_equal(after, again)
 
-        by_award = [award_stops(r) for r in roster.itertuples()]
-        by_claim = [claim_stops(r, not_insured) for r in roster.itertuples()]
+        by_award = [award_stops(one, year) for one in events]
+        by_claim = claims & ~roster["person_id"].isin(not_insured)
+        hidden += (by_claim & ~roster["claimed"]).sum()
         law = roster["earnings_domain"].to_numpy()
+        follows = np.array([follows_last_pay(one, year) for one in events])
+        follows &= law & (roster["gen_earn_w4"] > 0).to_numpy()
+        found = award(roster).after_recovery
+        assert found["person_id"].tolist() == (
+            roster.loc[follows, "person_id"].tolist()
+        )
+        assert found["last_pay"].tolist() == (
+            roster.loc[follows, "gen_earn_w4"].tolist()
+        )
+        recovered += len(found)
         for function, holds in ((award, by_award), (claim, by_claim)):
             found = function(roster).people["person_id"].tolist()
             assert found == roster.loc[law & holds, "person_id"].tolist()
@@ -899,7 +1515,7 @@ def test_300_drawn_rosters():
             after[~stops], roster[~stops], check_exact=True
         )
         assert (after.loc[stops, "earnings"] == 0).all()
-        even = int(roster["year"].iloc[0]) % 2 == 0
+        even = year % 2 == 0
         zeroed = ["earnings", "gen_earn_w2"] if even else ["earnings"]
         others = [name for name in roster if name not in zeroed]
         pd.testing.assert_frame_equal(after[others], roster[others])
@@ -910,7 +1526,7 @@ def test_300_drawn_rosters():
         order = rng.permutation(len(roster))
         mixed = claim(award(roster.iloc[order]).roster).roster
         pd.testing.assert_frame_equal(mixed.sort_index(), after)
-    assert touched > 400
+    assert touched > 20 and hidden > 0 and recovered > 0
 
 
 def test_shuffled_rows_give_the_same_people():
@@ -1061,6 +1677,44 @@ def test_the_seed_of_the_fit_is_not_that_of_the_run():
     other = program.made_up_panel(wages, seed=1)
     pay = set(own["earnings"]) & set(other["earnings"])
     assert pay == {0.0}
+    assert (own["age"].min(), own["age"].max()) == (25, 69)
+    assert sorted(set(own["period"])) == list(range(2004, 2025, 2))
+    born = own["period"] - own["age"]
+    assert (born.groupby(own["person_id"]).nunique() == 1).all()
+
+
+def test_a_panel_needs_a_wage_for_each_year_and_a_number_of_people():
+    wages = todays_law().nawi
+    for wage in (None, UNKNOWN, True, "1000", 0):
+        refused(
+            "WAGE_INDEX_MISSING",
+            program.made_up_panel,
+            wages | {2010: wage},
+            seed=3,
+            people=20,
+        )
+    # Each year's pay grows with that year's wage, and with no other.
+    named = {"seed": 3, "people": 20}
+    plain = program.made_up_panel(wages, **named)
+    double = program.made_up_panel(wages | {2010: 2 * wages[2010]}, **named)
+    times = np.where(plain["period"] == 2010, 2, 1)
+    assert (plain["earnings"] > 0).sum() > 50
+    np.testing.assert_allclose(double["earnings"], times * plain["earnings"])
+    short = {year: wages[year] for year in wages if year != 2010}
+    refused("WAGE_INDEX_MISSING", program.made_up_panel, short, seed=3)
+    for people in (True, 2.5, "20", None):
+        refused(
+            "NOT_A_WHOLE_NUMBER",
+            program.made_up_panel,
+            wages,
+            seed=3,
+            people=people,
+        )
+    for people in (0, -1):
+        refused(
+            "NO_PEOPLE", program.made_up_panel, wages, seed=3, people=people
+        )
+    refused("NEGATIVE_SEED", program.made_up_panel, wages, seed=-1, people=20)
 
 
 def pays_the_start(law, wages):

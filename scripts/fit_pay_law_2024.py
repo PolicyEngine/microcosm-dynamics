@@ -14,7 +14,7 @@ The forward law needs populace-fit, which has an environment of its own::
 A program that loads the file needs ``scripts/`` on its path.
 
 The wages are those of the invented families in ``joined_run_invented``,
-which the joined run follows too.
+which the joined run follows too. Nobody fits a law for real people yet.
 """
 
 from __future__ import annotations
@@ -35,7 +35,11 @@ from populace_dynamics.engine.forward_earnings import (
     QRFModelFactory,
     fit_forward_earnings,
 )
-from populace_dynamics.joined.pay_start_2024 import START, reference_group
+from populace_dynamics.joined.pay_start_2024 import (
+    START,
+    reference_group,
+    wages_of,
+)
 from populace_dynamics.joined.run_calendar import JoinedRunError, plain_int
 from populace_dynamics.older_earnings import (
     LAST_AGE,
@@ -78,14 +82,21 @@ def made_up_panel(
     years before mostly works again, and from 60 on fewer do. Ages are those
     of 31 December.
     """
-    rng = np.random.default_rng(plain_int(seed, "seed"))
+    people = plain_int(people, "people")
+    if people < 1:
+        raise JoinedRunError("NO_PEOPLE", "a panel needs somebody")
+    seed = plain_int(seed, "seed")
+    if seed < 0:
+        raise JoinedRunError("NEGATIVE_SEED", "a seed is 0 or more")
+    wages = wages_of(pd.Series(YEARS), index)
+    rng = np.random.default_rng(seed)
     born = rng.integers(YEARS[0] - LAST_AGE, START - AGE_MIN + 1, people)
     weight = rng.uniform(500, 5_000, people)
     lasting = rng.normal(0, 0.6, people)
     fading = rng.normal(0, 0.4, people)
     works = rng.random(people) < 0.8
     parts = []
-    for year in YEARS:
+    for year, wage in zip(YEARS, wages, strict=True):
         age = year - born
         fading = 0.7 * fading + rng.normal(0, 0.3, people)
         stays = np.where(age < 60, 0.93, np.where(age < 65, 0.8, 0.6))
@@ -99,7 +110,7 @@ def made_up_panel(
                 {
                     "person_id": np.arange(1, people + 1),
                     "period": year,
-                    "earnings": np.where(works, level * index[year], 0.0),
+                    "earnings": np.where(works, level * wage, 0.0),
                     "age": age,
                     "weight": weight,
                 }
