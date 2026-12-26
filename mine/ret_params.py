@@ -1,0 +1,16 @@
+"""Five names that the input checks ask for; no test here uses one."""
+
+
+class ParameterValue: ...
+
+
+class ProjectionInputs: ...
+
+
+class RETParameters: ...
+
+
+class RETYear: ...
+
+
+class SourcePin: ...
