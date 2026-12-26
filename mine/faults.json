@@ -1,0 +1,466 @@
+[
+ [
+  "src/populace_dynamics/harness/career_change_score.py",
+  "tests/harness/test_career_change_score.py",
+  "weights cut in the moments",
+  "fractions",
+  "for pay in (\"x\", \"y\"))\n    if measure in",
+  "for pay in (\"x\", \"y\"))\n    weight = weight.astype(int)\n    if measure in"
+ ],
+ [
+  "src/populace_dynamics/harness/career_change_score.py",
+  "tests/harness/test_career_change_score.py",
+  "weights cut in the shares",
+  "fractions",
+  "float(weight[counted].sum() / weight.sum())",
+  "float(weight[counted].astype(int).sum() / weight.astype(int).sum())"
+ ],
+ [
+  "src/populace_dynamics/harness/career_change_score.py",
+  "tests/harness/test_career_change_score.py",
+  "weights cut in the counts",
+  "counts_add or dictionary",
+  "\"weight\": total.get(key, 0.0),",
+  "\"weight\": float(int(total.get(key, 0.0))),"
+ ],
+ [
+  "src/populace_dynamics/harness/career_change_score.py",
+  "tests/harness/test_career_change_score.py",
+  "only Python's own flags",
+  "true_or_false or malformed",
+  "isinstance(value, (bool, np.bool_))",
+  "isinstance(value, bool)"
+ ],
+ [
+  "src/populace_dynamics/harness/career_change_score.py",
+  "tests/harness/test_career_change_score.py",
+  "respondents' flags pass",
+  "true_or_false",
+  "    _refuse_flags(rows, \"source_person_id\")\n",
+  ""
+ ],
+ [
+  "src/populace_dynamics/harness/career_change_score.py",
+  "tests/harness/test_career_change_score.py",
+  "people's flags pass",
+  "true_or_false",
+  "    _refuse_flags(rows, \"person_id\")\n",
+  ""
+ ],
+ [
+  "src/populace_dynamics/harness/career_change_score.py",
+  "tests/harness/test_career_change_score.py",
+  "only columns of dtype bool",
+  "true_or_false",
+  "values.dtype.kind in \"bO\"",
+  "values.dtype.kind in \"b\""
+ ],
+ [
+  "src/populace_dynamics/harness/career_change_score.py",
+  "tests/harness/test_career_change_score.py",
+  "flags pass as settings",
+  "malformed_settings or say_which_years",
+  "    if _is_flag(value):\n        raise ValueError(f\"{what} must be a whole number, not {value!r}\")\n",
+  ""
+ ],
+ [
+  "src/populace_dynamics/harness/career_change_score.py",
+  "tests/harness/test_career_change_score.py",
+  "threshold a hundred times wider",
+  "cent or threshold",
+  "_SAME_LOG_PAY = 1e-10",
+  "_SAME_LOG_PAY = 1e-8"
+ ],
+ [
+  "src/populace_dynamics/harness/career_change_score.py",
+  "tests/harness/test_career_change_score.py",
+  "threshold a hundred times narrower",
+  "however_it or two_hundred or threshold",
+  "_SAME_LOG_PAY = 1e-10",
+  "_SAME_LOG_PAY = 1e-12"
+ ],
+ [
+  "src/populace_dynamics/harness/career_change_score.py",
+  "tests/harness/test_career_change_score.py",
+  "a column that is there twice passes the check",
+  "there_twice",
+  "    if isinstance(values, pd.DataFrame):\n        raise ValueError(f\"the career rows have two columns {column}\")\n",
+  ""
+ ],
+ [
+  "src/populace_dynamics/harness/career_change_score.py",
+  "tests/harness/test_career_change_score.py",
+  "a flag as a wage level",
+  "index_value",
+  "            _is_flag(value)\n            or not isinstance",
+  "            not isinstance"
+ ],
+ [
+  "src/populace_dynamics/award_share_score.py",
+  "tests/test_award_share_score.py",
+  "the last year isn't checked",
+  "known_last_year or saw_the_year",
+  "last_year_used = _whole_year(forecast.last_year_used)",
+  "last_year_used = forecast.last_year_used"
+ ],
+ [
+  "src/populace_dynamics/award_share_score.py",
+  "tests/test_award_share_score.py",
+  "true is a year",
+  "known_last_year or without_a_year or bad_years",
+  "        if isinstance(year, bool):\n            raise TypeError(\"true or false\")\n",
+  ""
+ ],
+ [
+  "src/populace_dynamics/award_share_score.py",
+  "tests/test_award_share_score.py",
+  "a float is a year",
+  "known_last_year or without_a_year or bad_years",
+  "        return operator.index(year)\n",
+  "        return int(year)\n"
+ ],
+ [
+  "src/populace_dynamics/award_share_score.py",
+  "tests/test_award_share_score.py",
+  "the schedule's years aren't checked",
+  "without_a_year",
+  "        year = _whole_year(key)\n",
+  "        year = key\n"
+ ],
+ [
+  "src/populace_dynamics/award_share_score.py",
+  "tests/test_award_share_score.py",
+  "shares are added up in their own precision",
+  "short_floats",
+  "total = (sum if exact else math.fsum)(given.values())",
+  "total = sum(forecast.shares[sex, year].values())"
+ ],
+ [
+  "src/populace_dynamics/award_share_score.py",
+  "tests/test_award_share_score.py",
+  "shares keep their own precision",
+  "short_floats",
+  "    return float(share)\n",
+  "    return share\n"
+ ],
+ [
+  "src/populace_dynamics/award_share_score.py",
+  "tests/test_award_share_score.py",
+  "fractions become floats",
+  "stay_exact or billionth",
+  "    if isinstance(share, Rational):\n",
+  "    if False:\n"
+ ],
+ [
+  "src/populace_dynamics/award_share_score.py",
+  "tests/test_award_share_score.py",
+  "no reason is checked",
+  "no_refusal or shares_and_a_refusal",
+  "    _check_refusals(forecast)\n    rows",
+  "    rows"
+ ],
+ [
+  "src/populace_dynamics/award_share_score.py",
+  "tests/test_award_share_score.py",
+  "the score's own state passes as a reason",
+  "no_refusal",
+  "_REFUSALS = (TREND_OUTSIDE_RANGE, NO_FORECAST)",
+  "_REFUSALS = (TREND_OUTSIDE_RANGE, NO_FORECAST, YEAR_NOT_PUBLISHED)"
+ ],
+ [
+  "src/populace_dynamics/award_share_score.py",
+  "tests/test_award_share_score.py",
+  "a reason needn't be text",
+  "no_refusal",
+  "if not isinstance(state, str) or state not in _REFUSALS:",
+  "if state not in _REFUSALS:"
+ ],
+ [
+  "src/populace_dynamics/award_share_score.py",
+  "tests/test_award_share_score.py",
+  "shares may stand beside a refusal",
+  "shares_and_a_refusal",
+  "        if key in forecast.shares:\n",
+  "        if False:\n"
+ ],
+ [
+  "src/populace_dynamics/award_share_score.py",
+  "tests/test_award_share_score.py",
+  "a tolerance ten times wider",
+  "billionth or short_floats",
+  "_FLOAT_ROUNDING = Fraction(1, 10**9)",
+  "_FLOAT_ROUNDING = Fraction(1, 10**8)"
+ ],
+ [
+  "src/populace_dynamics/award_share_score.py",
+  "tests/test_award_share_score.py",
+  "the last year itself may be scored",
+  "saw_the_year",
+  "    if last_year_used >= min(years):\n",
+  "    if last_year_used > min(years):\n"
+ ],
+ [
+  "src/populace_dynamics/award_share_score.py",
+  "tests/test_award_share_score.py",
+  "the result keeps the last year as given",
+  "kept_as_an_int",
+  "        last_year_used=last_year_used,\n",
+  "        last_year_used=forecast.last_year_used,\n"
+ ],
+ [
+  "src/populace_dynamics/award_share_score.py",
+  "tests/test_award_share_score.py",
+  "one year in place of a list isn't named",
+  "bad_years",
+  "    if not isinstance(years, Iterable):\n",
+  "    if False:\n"
+ ],
+ [
+  "src/populace_dynamics/open_population/gate_scoring.py",
+  "tests/open_population/test_gate_scoring.py",
+  "a value below 0 may hide",
+  "below_zero",
+  "(everything <= 0).any(axis=1)",
+  "(everything == 0).any(axis=1)"
+ ],
+ [
+  "src/populace_dynamics/open_population/gate_scoring.py",
+  "tests/open_population/test_gate_scoring.py",
+  "a reference below 0 has no reason",
+  "below_zero",
+  "log & ((reference <= 0) |",
+  "log & ((reference == 0) |"
+ ],
+ [
+  "src/populace_dynamics/open_population/gate_scoring.py",
+  "tests/open_population/test_gate_scoring.py",
+  "a reference below 0 keeps its noise",
+  "below_zero",
+  "        ~np.isfinite(reference_variance) | (log & (reference <= 0))\n",
+  "        ~np.isfinite(reference_variance)\n"
+ ],
+ [
+  "src/populace_dynamics/open_population/gate_scoring.py",
+  "tests/open_population/test_gate_scoring.py",
+  "differences lose their numbers too",
+  "zero_or_negative or without_numbers",
+  "no_log_ratio = log & ((reference",
+  "no_log_ratio = ((reference"
+ ],
+ [
+  "src/populace_dynamics/open_population/gate_scoring.py",
+  "tests/open_population/test_gate_scoring.py",
+  "sought after rounding",
+  "without_numbers or below_zero or stays_a_zero",
+  "    # Rounding may have put the run in a zero's place.\n",
+  "    no_log_ratio = log & ((reference <= 0) | (everything <= 0).any(axis=1))\n"
+ ],
+ [
+  "src/populace_dynamics/open_population/gate_scoring.py",
+  "tests/open_population/test_gate_scoring.py",
+  "cleared in gated rows only",
+  "without_numbers or below_zero",
+  "    distances[no_log_ratio] = math.nan\n",
+  "    distances[no_log_ratio & gated] = math.nan\n"
+ ],
+ [
+  "src/populace_dynamics/open_population/gate_scoring.py",
+  "tests/open_population/test_gate_scoring.py",
+  "a reported row doesn't name the reason",
+  "without_numbers or below_zero",
+  "        no_log = \"; no_log_ratio\" if no_log_ratio[place] else \"\"\n",
+  "        no_log = \"\"\n"
+ ],
+ [
+  "src/populace_dynamics/open_population/gate_scoring.py",
+  "tests/open_population/test_gate_scoring.py",
+  "every reported ratio names it",
+  "without_numbers or below_zero",
+  "if no_log_ratio[place] else",
+  "if log[place] else"
+ ],
+ [
+  "src/populace_dynamics/open_population/gate_scoring.py",
+  "tests/open_population/test_gate_scoring.py",
+  "design moves never round in power",
+  "where_moves_round",
+  "kept[source] = np.where(still, 0.0, move)",
+  "kept[source] = np.where(still & (source == \"seed\"), 0.0, move)"
+ ],
+ [
+  "src/populace_dynamics/open_population/gate_scoring.py",
+  "tests/open_population/test_gate_scoring.py",
+  "seed moves never round in power",
+  "refuses_for_its_seeds",
+  "kept[source] = np.where(still, 0.0, move)",
+  "kept[source] = np.where(still & (source == \"design\"), 0.0, move)"
+ ],
+ [
+  "src/populace_dynamics/open_population/gate_scoring.py",
+  "tests/open_population/test_gate_scoring.py",
+  "the reference's level isn't used",
+  "power_loses",
+  "values(run), values(run + move), reference_level\n",
+  "values(run), values(run + move), 0 * reference_level\n"
+ ],
+ [
+  "src/populace_dynamics/open_population/gate_scoring.py",
+  "tests/open_population/test_gate_scoring.py",
+  "the run's level isn't used",
+  "power_loses or power_of",
+  "    reference_level, run_level = levels.to_numpy().T\n",
+  "    reference_level, run_level = levels.to_numpy().T\n    run_level = reference_level\n"
+ ],
+ [
+  "src/populace_dynamics/open_population/gate_scoring.py",
+  "tests/open_population/test_gate_scoring.py",
+  "a profile's error leaves the level",
+  "profiles_error",
+  "values(run), values(run + move), reference_level\n",
+  "values(run - truth[:, None]), values(run - truth[:, None] + move), reference_level\n"
+ ],
+ [
+  "src/populace_dynamics/open_population/gate_scoring.py",
+  "tests/open_population/test_gate_scoring.py",
+  "a refused score passes",
+  "power_passes",
+  "            verdicts[(kept[\"seed\"] == 0).all(axis=(1, 2))] = \"too_imprecise\"\n",
+  ""
+ ],
+ [
+  "src/populace_dynamics/open_population/gate_scoring.py",
+  "tests/open_population/test_gate_scoring.py",
+  "log ratios round like differences",
+  "power_of",
+  "            given[:, log] = run_level[log, None] * np.exp(places[:, log])\n",
+  "            pass\n"
+ ],
+ [
+  "src/populace_dynamics/open_population/gate_scoring.py",
+  "tests/open_population/test_gate_scoring.py",
+  "the last block is dropped",
+  "in_blocks",
+  "    for start in range(0, trials, at_once):\n",
+  "    for start in range(0, max(1, trials - at_once + 1), at_once):\n"
+ ],
+ [
+  "src/populace_dynamics/open_population/gate_scoring.py",
+  "tests/open_population/test_gate_scoring.py",
+  "a missing level is 0",
+  "power_needs",
+  "        if len(lacking := names[np.isnan(value)]):\n            raise LevelMissing(f\"{lacking[0]} lacks its planned {level}\")\n",
+  "        levels[level] = np.nan_to_num(value)\n"
+ ],
+ [
+  "src/populace_dynamics/open_population/gate_scoring.py",
+  "tests/open_population/test_gate_scoring.py",
+  "zeros not cleared",
+  "zero_leaves",
+  "    distances[no_log_ratio] = math.nan\n",
+  ""
+ ],
+ [
+  "src/populace_dynamics/open_population/gate_scoring.py",
+  "tests/open_population/test_gate_scoring.py",
+  "design variance known, whatever the degrees",
+  "design_variance_again or power_loses",
+  "        estimate = design * _estimate_ratios(rng, plan.degrees, shape)\n",
+  "        estimate = design * np.ones(shape)\n"
+ ],
+ [
+  "src/populace_dynamics/open_population/gate_scoring.py",
+  "tests/open_population/test_gate_scoring.py",
+  "degrees of the count, not the plan's",
+  "design_variance_again or power_loses",
+  "        estimate = design * _estimate_ratios(rng, plan.degrees, shape)\n",
+  "        estimate = design * _estimate_ratios(rng, repeats, shape)\n"
+ ],
+ [
+  "src/populace_dynamics/open_population/gate_scoring.py",
+  "tests/open_population/test_gate_scoring.py",
+  "the design's factor is left out of the moves",
+  "power_of",
+  "            estimate / plan.design.factor / (turns**2).sum(axis=-1)\n",
+  "            estimate / (turns**2).sum(axis=-1)\n"
+ ],
+ [
+  "src/populace_dynamics/open_population/gate_scoring.py",
+  "tests/open_population/test_gate_scoring.py",
+  "the seeds' error is that of one draw",
+  "seed_variance_again or two_cells",
+  "    error = moves.std(axis=-1, ddof=1) / math.sqrt(moves.shape[-1])\n",
+  "    error = moves.std(axis=-1, ddof=1)\n"
+ ],
+ [
+  "src/populace_dynamics/open_population/gate_scoring.py",
+  "tests/open_population/test_gate_scoring.py",
+  "the seeds' mean isn't used",
+  "power or pass_rates or planned_level or profiles_error or variance_again or two_cells",
+  "return run + moves.mean(axis=-1), error",
+  "return run + 0 * moves.mean(axis=-1), error"
+ ],
+ [
+  "src/populace_dynamics/open_population/gate_scoring.py",
+  "tests/open_population/test_gate_scoring.py",
+  "an infinite level passes",
+  "power or pass_rates or planned_level or profiles_error or variance_again or two_cells",
+  "if len(bad := names[np.isinf(value) | (log & (value <= 0))]):",
+  "if len(bad := names[(log & (value <= 0))]):"
+ ],
+ [
+  "src/populace_dynamics/open_population/gate_scoring.py",
+  "tests/open_population/test_gate_scoring.py",
+  "a level of 0 passes under a log ratio",
+  "power or pass_rates or planned_level or profiles_error or variance_again or two_cells",
+  "names[np.isinf(value) | (log & (value <= 0))]",
+  "names[np.isinf(value) | (log & (value < 0))]"
+ ],
+ [
+  "src/populace_dynamics/open_population/gate_scoring.py",
+  "tests/open_population/test_gate_scoring.py",
+  "one cell with still seeds fails the gate",
+  "power or pass_rates or planned_level or profiles_error or variance_again or two_cells",
+  "(kept[\"seed\"] == 0).all(axis=(1, 2))",
+  "(kept[\"seed\"] == 0).all(axis=2).any(axis=1)"
+ ],
+ [
+  "src/populace_dynamics/open_population/gate_scoring.py",
+  "tests/open_population/test_gate_scoring.py",
+  "a design's length isn't the estimate's",
+  "power or pass_rates or planned_level or profiles_error or variance_again or two_cells",
+  "(turns**2).sum(axis=-1)\n        )",
+  "repeats\n        )"
+ ],
+ [
+  "src/populace_dynamics/open_population/gate_scoring.py",
+  "tests/open_population/test_gate_scoring.py",
+  "seeds planned as if averaged",
+  "power or pass_rates or planned_level or profiles_error or variance_again or two_cells",
+  "np.sqrt(one_draw)[:, None]",
+  "np.sqrt(one_draw / draws)[:, None]"
+ ],
+ [
+  "src/populace_dynamics/open_population/gate_scoring.py",
+  "tests/open_population/test_gate_scoring.py",
+  "seed moves counted from the truth",
+  "power or pass_rates or planned_level or profiles_error or variance_again or two_cells",
+  "\"seed\": chance - chance[..., :1]",
+  "\"seed\": chance"
+ ],
+ [
+  "src/populace_dynamics/open_population/gate_scoring.py",
+  "tests/open_population/test_gate_scoring.py",
+  "the run without its own chance",
+  "power or pass_rates or planned_level or profiles_error or variance_again or two_cells",
+  "run = truth[:, None] + error[..., None] + chance[..., :1]",
+  "run = truth[:, None] + error[..., None] + 0 * chance[..., :1]"
+ ],
+ [
+  "src/populace_dynamics/open_population/gate_scoring.py",
+  "tests/open_population/test_gate_scoring.py",
+  "the reference's noise left out of the error",
+  "power or pass_rates or planned_level or profiles_error or variance_again or two_cells",
+  "np.sqrt(reference + design)\n",
+  "np.sqrt(design)\n"
+ ]
+]
