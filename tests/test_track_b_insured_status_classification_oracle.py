@@ -52,7 +52,7 @@ completion begins each one on a route its flag allows: a flagged prior on the
 under-31 route without 20 of 40 (404.130(d)(1)); an unflagged one on 20 of 40,
 on the subsequent route after a flagged prior, on fully insured status alone
 from January 1973 (past blindness, 404.130(e), RS 00301.150 A), or on RS
-00301.480 B.1 where no completion has 20 of 40 through September 1960. A
+00301.480 A where no completion has 20 of 40 through September 1960. A
 fully-route flag may supply fully insured status before any prior. Where no
 completion supports a listed prior, the record omits facts and keeps a row
 refused by name, whether or not a filling insures the current period. This
@@ -498,7 +498,7 @@ def _prior_begins(person, credits, index, fully_from):
 
 
 def _alternate_prior(placements, start, earlier):
-    """RS 00301.480 B.1 counts on every completion and A's 20 of 40 on none."""
+    """RS 00301.480 A's counts on every completion, its 20 of 40 on none."""
     if not 1952 * 4 + 2 <= start <= 1955 * 4 + 3:
         return False
     treatments = (earlier, ()) if earlier else ((),)

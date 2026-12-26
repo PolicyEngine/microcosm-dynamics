@@ -505,9 +505,11 @@ error (that recipient is not on this NH's ledger). An ordinary deemed
 child's age-18 months must be explicit, and that residual adult-child case
 is refused even with those facts established.
 Deemed entitlement requires a different NH with RIB entitlement in each
-applicable month. `own_work_exempt_months` must stay empty: the Act
-203(f)(1)(C)-(D) exemptions reach only CDB and DWB months (202(s)(3);
-402(e)(1)), which the ledger exempts by type.
+applicable month. `own_work_exempt_months` must stay empty: the caller
+declares the months that Act 203(f)(1)(C)-(D) exempts as CDB or DWB, and the
+ledger exempts them by type. For a widow(er) entitled before 60, that means
+`DWB` until the RIB FRA (see
+["Reading taken: own-work age exemptions follow the declared type"](#reading-taken-own-work-age-exemptions-follow-the-declared-type)).
 
 Input errors raise `InvalidFamilyInput` before a coverage refusal. These
 include floats, invalid months, negative or non-dime rates, nonzero gross
@@ -1240,7 +1242,11 @@ ineligible as an NSM. Correct February payment is $1, annual checks are
 $12, charged excess is $0 and uncharged excess is $1. The regressions
 also cover a same-year DWB entry after a gap and the analogous different
 type entered as CDB, followed by an eligible ordinary-child month, using
-invented G rates for the carried monetary cases. The properties retain
+invented G rates for the carried monetary cases. The widow's case tests the
+type comparison only. Under
+["Reading taken: own-work age exemptions follow the declared type"](#reading-taken-own-work-age-exemptions-follow-the-declared-type),
+a widow entitled in January, before 60, stays `DWB` from February too, and her
+annual checks are $12 as well. The properties retain
 the same-legal-type rule,
 DIB's distinct section 223 treatment, pending eligibility through a
 disability-only year and every disability NSM exclusion.
@@ -1456,7 +1462,7 @@ that money difference;
 pins the default and quotes; and the grace properties execute both
 values over arbitrary months.
 
-### Reading taken: the Act and the CFR coincide on own-work age exemptions
+### Reading taken: own-work age exemptions follow the declared type
 
 Act 203(f)(1)(C) prohibits charging a month “in which such individual,
 if a child entitled to child's insurance benefits, has attained the age
@@ -1469,7 +1475,7 @@ benefit based on disability” and “Are entitled to a widow's or widower's
 insurance benefit based on disability”. The POMS payment-type exemption in
 RS 02501.021B.5.a also lists DIB/DWB/CDB.
 
-No conflict remains once the rest of the Act is read (P1). Section
+For a child, no conflict remains once the rest of the Act is read (P1). Section
 202(s)(3), now captured, says "subsection (f)(1)(C) of section 403 ...
 shall not apply in the case of any child with respect to any month
 referred to therein unless in such month or the third month prior thereto
@@ -1477,11 +1483,40 @@ such child was under a disability", so clause (C) reaches only a disabled
 child. A widow(er) entitled before 60 is a disabled widow(er), and 402(e)(1)
 ends that entitlement with "the termination month" ("the third month
 following the month in which her disability ceases") unless retirement age
-comes first, so clause (D)'s months are months of a benefit based on
-disability. The automatic exemptions therefore follow the explicit
-disability types, which is the Act's own scope. The former
-`own_work_exempt_months` assertion had no lawful use (every month the Act
-exempts is a CDB or DWB month), so any non-empty value is now
+comes first. Up to the survivor FRA, clause (D)'s months are therefore months
+of a benefit based on disability.
+
+One difference remains after the survivor FRA. The entitlement goes on, so
+clause (D) still exempts it. SSA converts the benefit to an aged widow(er)'s
+benefit there (RS 00615.310A), and 404.435(a)(6) can be read to stop at that
+conversion. The Act governs (P1). The difference matters until the RIB FRA,
+when the earnings test ends: at most 4 months today, but 36 at a RIB FRA of 70
+with a survivor FRA of 67. The caller keeps the type `DWB` until the RIB FRA,
+with G's disabled role in any context. RET charges a month declared `WIDOW`,
+because it doesn't know the age at first entitlement. G refuses a disabled
+role with an own benefit, so that person stays a coverage refusal.
+
+From the survivor FRA, the caller takes every credited month out of that role's
+`reduction_months`, not only those at 60 and 61 (402(q)(1)(B)(ii)(II);
+RS 00615.340). Invented example, cohort 1958, whose period is 76 months: PIA
+$1,000, and a child in care raised the benefit in six months at 63. From 66 and
+4 months, 70 months are left. $285 x 70/76 = $262.50, so she is due $737.50, not
+$715. `test_ret_exempts_a_widow_entitled_before_60_until_the_old_age_fra` runs
+these amounts, and a widow with no month left.
+
+**One case can't have a context for these months.** At the survivor FRA,
+RS 00615.340 gives back each month in which the benefit was raised to the
+mother's or father's amount. If that leaves no reduction month, the benefit is
+the full one, and G's disabled role can't hold it: with a period it needs at
+least one month, and without one it takes off 28.5 percent. Invented example,
+cohort 1958: PIA $1,000, maximum $1,750, one child in care since before the
+widow was 60. From 66 and 4 months she is due $1,000. The disabled role would
+give $750, and the aged role gives $1,000 but RET would charge her own work.
+Pass such a person as `DWB` without a G context for these months.
+
+The automatic exemptions follow the explicit disability types. The former
+`own_work_exempt_months` assertion isn't needed (the ledger takes each month
+that the Act exempts as CDB or DWB), so any non-empty value is now
 `InvalidFamilyInput`. In invented $200 monthly ordinary CHILD and WIDOW
 cases, earnings equal R1's lower amount plus $1,200, and own deductions
 total $600; the former assertion would have paid that $600.
@@ -1912,12 +1947,15 @@ the supplied age facts, and validation runs once per public ledger call.
 The earnings test uses RIB FRA for every role. Act 203(f)(9) specifies the
 retirement age "which is applicable in the case of old-age insurance
 benefits, regardless of whether or not the particular benefits" are
-old-age benefits. RS 02501.021B.3 says "Always use the FRA for retirement
-insurance benefits (RIB) when applying the ET for RIB or widow(er)'s
-insurance benefits (WIB)." The captured 20 CFR 404.430(b) and 404.434(c)
-also point to 404.409(a). Thus the distinct widow age-reduction schedule
-under 216(l) does not create a competing RET reading. No new refusal or
-orchestrator ruling is needed.
+old-age benefits. Paragraph (9) covers (3), (5)(D)(i), (8)(D) and (8)(E). It
+doesn't name (1)(B), which bars charging a month in which the person "was at or
+above retirement age (as defined in section 216(l))". Read by itself, (1)(B)
+could end the test at a widow(er)'s own, earlier FRA. SSA's rules settle it. RS
+02501.021B.3 says "Always use the FRA for retirement insurance benefits (RIB)
+when applying the ET for RIB or widow(er)'s insurance benefits (WIB)." The
+captured 20 CFR 404.435(a)(3), 404.430(b) and 404.434(c) also point to
+404.409(a). RET therefore doesn't use the distinct widow age-reduction schedule
+under 216(l). No new refusal or orchestrator ruling is needed.
 
 Under the cohort convention in RS 00615.003/.010, the possible FRA months
 run from `birth_year * 12 + RIB_FRA_months` through eleven months later.

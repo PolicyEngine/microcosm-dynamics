@@ -20,16 +20,21 @@ cleared definitions extract for them. This note supplies no formula for them.
 
 `src/populace_dynamics/trust_fund_accounts.py` exposes these frozen records:
 
-- `AnnualFlow(fund, year, noninterest_income, scheduled_cost)` accepts `OASI`
-  or `DI`, a built-in integer year and non-negative built-in integer cents.
+- `AnnualFlow(fund, year, noninterest_income, scheduled_cost, benefit_tax)`
+  accepts `OASI` or `DI`, a built-in integer year and built-in integer cents.
+  `noninterest_income` and `scheduled_cost` are non-negative. `benefit_tax`
+  is the income tax on the fund's scheduled benefits of the year, in built-in
+  integer cents, and has no default. `noninterest_income` leaves it out. It
+  may be negative, but not by more than `noninterest_income`.
 - `AnnualRate(year, rate)` accepts a built-in integer year and a non-negative
   `fractions.Fraction`. Each year's rate applies to both funds. The engine
   rebuilds each rate from plain integers, because a NumPy integer inside a
   `Fraction` keeps fixed-width arithmetic.
 - `AccountRow(fund, year, path, opening_reserves, noninterest_income,
-  interest, scheduled_cost, cost_paid, shortfall, closing_reserves)` records
-  every money field as a `Fraction` of cents. `path` names `scheduled` or
-  `payable`.
+  interest, scheduled_cost, cost_paid, shortfall, closing_reserves,
+  benefit_tax)` records every money field as a `Fraction` of cents. `path`
+  names `scheduled` or `payable`. `benefit_tax` is the tax that the path
+  really used, and `noninterest_income` includes it.
 - `AccountResult(rows, separate_payable, depletion_years)` holds tuples of
   rows and a read-only mapping of fund names to depletion years or `None`.
 
@@ -42,8 +47,23 @@ account_funds(
     opening_reserves: Mapping[str, int],
     interest_rates: Iterable[AnnualRate],
     interest_convention: Literal["opening_balance", "mid_year_flows"],
+    paid_benefit_tax: PaidBenefitTax | None = None,
 ) -> AccountResult
 ```
+
+The function `(fund, year, cost_paid) -> tax` works in whole cents and is
+asked for `OASI`, `DI` and `OASDI_combined`, only in a year that falls short,
+and there also when the scheduled tax is 0. `summarize_funds` hands it on. It
+returns the tax on benefits if only `cost_paid` of the year's scheduled cost is
+paid, and the scheduled tax if all of it is paid. Whoever writes it knows which
+part of the cost is benefits, and must name a rule for how a shortfall falls on
+people; we know of none in the statute.
+
+A scheduled tax of exactly 0 needs no function: a fund without tax on its
+benefits has none on smaller benefits either. The engine sees only the sum,
+though. A 0 can also come from amounts that cancel out, such as 10 and -10, and
+then a smaller payment can bring tax that nobody asks for. So a caller whose
+taxes can be negative supplies the function.
 
 The caller supplies exactly `OASI` and `DI` opening reserves, non-negative
 integer cents. Both funds must cover the same nonempty contiguous range;
@@ -56,18 +76,19 @@ Constructing a record stores values; `account_funds` validates them.
 then payable OASI, DI, `OASDI_combined`. The scheduled combined row sums
 the separate scheduled rows in every money field. The engine independently
 runs the payable combined account with summed income, cost and opening
-reserves. `separate_payable` contains one `OASDI_separate` payable row per
-year, summing the separate funds in every money field. It allows callers to
-compare pooling with separate accounting without confusing either result.
-Metadata labels identify rows; the sum identities concern the seven money
+reserves, and asks for its tax as `OASDI_combined`. `separate_payable`
+contains one `OASDI_separate` payable row per year, summing the separate
+funds in every money field. It allows callers to compare pooling with
+separate accounting without confusing either result.
+Metadata labels identify rows; the sum identities concern the eight money
 fields. The engine reports depletion for OASI, DI and `OASDI_combined`.
 
 `rows_to_floats(rows)` returns a tuple of dictionaries. It retains `fund`,
-`year` and `path` and converts the seven money fields to float **cents**.
+`year` and `path` and converts the eight money fields to float **cents**.
 This is the sole floating-point boundary. Binary conversion can lose
 precision; an amount outside float's range can raise `OverflowError`.
-The engine applies no cent rounding, decimal rounding or security-yield
-rounding. It needs none for its exact annual arithmetic.
+Account amounts retain exact fractions. The tax function receives the payment
+rounded down to whole cents. The engine rounds no security yields.
 
 ## Named refusals
 
@@ -75,8 +96,11 @@ Every domain refusal derives from `AccountInputError`, a `ValueError`:
 
 | Error | Caller input that the engine refuses |
 | --- | --- |
-| `ExactValueError` | Wrong record type; non-integer year, flow or reserve; non-`Fraction` rate |
-| `NegativeFlowError` | Negative noninterest income or scheduled cost |
+| `ExactValueError` | Wrong record type; non-integer year, flow, benefit tax or reserve; non-`Fraction` rate |
+| `NegativeFlowError` | Negative noninterest income or scheduled cost; income and tax on benefits together below 0, scheduled or paid |
+| `PaidTaxMissingError` | A year whose scheduled tax on benefits isn't 0 falls short and `paid_benefit_tax` is `None`; the message names fund and year. The pooled account needs the function if either fund's tax isn't 0 |
+| `PaidTaxInvalidError` | `paid_benefit_tax` returns something other than a built-in integer, or, asked about the full scheduled cost, something other than the scheduled tax |
+| `PaidTaxUnsettledError` | No stable tax on paid benefits after 100 rounds |
 | `NegativeOpeningReservesError` | Negative opening reserves |
 | `NegativeRateError` | Negative rate |
 | `DuplicateYearError` | Repeated year within one fund or within the rate series |
@@ -96,9 +120,9 @@ reports the first validation defect it reaches.
 
 ## Annual arithmetic and the closed-form solve
 
-Let B denote the path's opening reserves, I noninterest income, C scheduled
-cost, P cost actually paid, r the year's common rate, J interest and E
-closing reserves. The engine always uses E = B + I + J − P and records
+Let B denote the path's opening reserves, I all income without interest, C
+scheduled cost, P cost actually paid, r the year's common rate, J interest
+and E closing reserves. The engine always uses E = B + I + J − P and records
 shortfall C − P. Next year's B equals this year's E.
 
 The scheduled path sets P = C, including after reserves become negative.
@@ -120,7 +144,16 @@ P = min(C, capacity)
 
 The denominator is strictly positive for every allowed rate. Substitution
 into the interest definition gives exact zero closing reserves when the
-fund runs short. The engine carries no shortfall to a later year. Positive
+fund runs short, unless the tax swaps.
+
+I holds the tax on benefits, which depends on P. In a shortfall year the
+engine works out P with the scheduled tax, asks for the tax on P rounded down
+to whole cents, and repeats until the tax repeats. If rounding makes it swap
+between two values, the smaller payment holds and the difference stays in the
+fund. A tax that neither repeats nor swaps within 100 rounds is refused.
+Whenever a round asks about P = C, the answer has to be the scheduled tax.
+
+The engine carries no shortfall to a later year. Positive
 later income can fund full payment even after an earlier shortfall. It
 allows every non-negative exact rate, including rates greater than one.
 
@@ -164,12 +197,16 @@ choices. The combined scenario does not implement a statutory merger.
 
 Scheduled cost and noninterest income are inputs. The engine does not know
 whether they include benefits, administrative expenses, the railroad
-interchange, taxes on benefits or general fund transfers. The caller must
-choose their contents and avoid double counting. A caller who needs
-fund-specific rates must run funds separately, for example by pairing the
-active fund with a zero-flow, zero-reserve second account and supplying the
-active fund's rate series. The `OASDI_combined` run does not apply across
-funds with different rates.
+interchange or general fund transfers. The caller must choose their contents
+and avoid double counting. A caller who needs fund-specific rates must run
+funds separately, for example by pairing the active fund with a zero-flow,
+zero-reserve second account and supplying the active fund's rate series. The
+`OASDI_combined` run does not apply across funds with different rates.
+
+Income tax on benefits follows what each path pays. The note to 42 U.S.C.
+401 credits a fund with the tax due on "payments from such payor fund", so
+benefits that aren't paid bring no tax. The part of the tax that the 1993 law
+gives to Hospital Insurance stays outside.
 
 ## Invariants and tests
 
@@ -192,8 +229,27 @@ checks a forty-year range.
 | Combined equals separate before either shortfall; combined depletion never precedes the earlier separate depletion; combined closing never exceeds separate closing | `test_combined_against_separate` under both conventions |
 | At zero rates, cumulative combined payment never falls below cumulative separate payment | `test_zero_rate_cumulative_combined_payment_bound` under both conventions |
 | Mid-year shortfall solution satisfies its defining equation exactly | `test_closed_form_substitution` |
+| Asked about full payment, the function has to give the scheduled tax, in each fund and in the pooled account | `test_full_payment_has_to_bring_the_scheduled_tax`; `test_every_account_compares_both_ways` |
+| A given function is asked when the scheduled tax is 0; without one, a tax of either fund stops the pooled account | `test_a_function_is_asked_when_the_scheduled_tax_is_zero`; `test_a_tax_of_one_fund_alone_needs_the_function_in_the_pool` |
+| Only paid benefits bring tax, on each account by its own payment | `test_only_paid_benefits_bring_tax`; `test_each_account_asks_for_the_tax_on_its_own_payment`; `test_paid_tax_invariants_and_independent_solution` |
+| If the tax swaps between two values, the smaller payment holds and the difference stays in the fund | `test_a_tax_that_swaps_takes_the_smaller_payment` |
+| A tax that settles in round 100 is accepted, and one that needs more is refused | `test_a_tax_has_100_rounds_to_settle`; `test_a_tax_that_goes_round_three_payments_never_settles` |
+| The function gets the payment rounded down to whole cents | `test_the_function_gets_whole_cents_rounded_down` |
 | Repeat calls and arbitrary input row orders preserve results | `test_determinism_and_row_order` |
 | A separate end-balance recurrence reproduces every exact field for each account and path | `test_path_invariants_and_independent_recomputation` with `independent_path` |
+
+The rows on more income, on lower cost and on pooled against separate
+accounts hold for income that doesn't depend on payments. Their tests set no
+tax on benefits. A tax that follows the payment can break them. Two examples:
+
+- **Pooling can pay less, at zero rates too.** Each fund costs 100. OASI has no
+  income and no tax. DI has income of 90 and tax of 10 percent of what it pays.
+  Separate accounts pay 100: DI alone gets 90 + 10. The pool cuts both funds by
+  the same share, so its tax is 5 percent, and in whole cents it pays
+  90 + 4 = 94. `test_pooling_can_pay_less_when_the_tax_follows_the_payment`
+- **More income can leave less.** A tax of 1 on payments up to 100 and of 0
+  above swaps at income of 100, and 1 cent stays. Income of 101 is paid out in
+  full. `test_more_income_can_leave_less_when_the_tax_swaps`
 
 The independent calculation derives a scheduled end balance from the
 opening and flows, clamps the payable end balance at zero, then recovers

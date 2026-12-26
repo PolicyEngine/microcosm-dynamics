@@ -8,6 +8,7 @@ from tests.barred_imports import barred_attempts, source_faults
 from .conftest import GUARD
 
 MODULES = (
+    "populace_dynamics.data.psid_completed_schooling",
     "populace_dynamics.data.psid_setup_verifier",
     "populace_dynamics.data.psid_work_hours",
     "populace_dynamics.data.psid_work_hours_registry",
