@@ -103,6 +103,7 @@ from populace_dynamics.open_population.harness import (
 )
 from populace_dynamics.open_population.streams import DirectRNGStreams
 from populace_dynamics.person_identity import PersonIdentity, PersonIdentityMap
+from tests.open_population.recorded import recorded
 
 ROOT = Path(__file__).resolve().parents[2]
 START = 2025
@@ -2738,6 +2739,81 @@ KNOWN_SEALED_TYPE_CHECKS = frozenset(
         )
     }
 )
+#: Not a type check: the one call from outside into this package.  The ASFR
+#: step writes the year's marriages into its frame with
+#: ``marital_merge.settle_marital_state``, which reads ``context.year`` and
+#: never the registry.  The runs below give the step both stream classes.
+KNOWN_CALLS_INTO_THE_PACKAGE = frozenset(
+    {
+        ScanHit(
+            "src/populace_dynamics/baselines/fertility.py",
+            213,
+            "module-reference",
+        )
+    }
+)
+#: The aligned run stands outside this package, because nothing in it may
+#: import ``alignment.py``. It runs the harness and wraps two of its steps, so
+#: it names the package's classes throughout. None of these uses asks for a
+#: registry's class; its one stream reader is in ``STREAM_READERS`` below.
+KNOWN_USES_BY_THE_ALIGNED_RUN = frozenset(
+    ScanHit("src/populace_dynamics/aligned_run.py", line, kind)
+    for kind, lines in {
+        "module-compare": (
+            1033,
+            1035,
+        ),
+        "module-reference": (
+            135,
+            150,
+            156,
+            162,
+            168,
+            174,
+            180,
+            186,
+            192,
+            198,
+            299,
+            405,
+            457,
+            480,
+            490,
+            518,
+            524,
+            544,
+            586,
+            632,
+            642,
+            648,
+            651,
+            710,
+            743,
+            750,
+            784,
+            804,
+            814,
+            930,
+            1056,
+            1079,
+            1080,
+            1087,
+        ),
+    }.items()
+    for line in lines
+)
+#: The year store runs this package's harness one year at a time, so it names
+#: the package's classes too. It builds the registry or the direct streams
+#: that the run's card names, and none of these uses asks which one it has.
+KNOWN_USES_BY_THE_YEAR_STORE = frozenset(
+    ScanHit("src/populace_dynamics/joined/year_store.py", line, kind)
+    for kind, lines in {
+        "class-reference": (778,),
+        "module-compare": (646,),
+        "module-reference": (869, 917, 1075, 1078, 1128, 1162, 1350, 1443),
+    }.items()
+    for line in lines
+)
 
 
 def test_closed_module_exclusions_are_pinned_exactly():
@@ -2793,7 +2869,13 @@ def test_sealed_code_holds_only_the_known_registry_type_check():
     assert "src/populace_dynamics/engine/rng.py" in paths
     assert "src/populace_dynamics/baselines/asfr.py" in paths
     hits = scan_sources(sources)
-    assert sorted(hits) == sorted(KNOWN_SEALED_TYPE_CHECKS), describe(hits)
+    known = (
+        KNOWN_SEALED_TYPE_CHECKS
+        | KNOWN_CALLS_INTO_THE_PACKAGE
+        | KNOWN_USES_BY_THE_ALIGNED_RUN
+        | KNOWN_USES_BY_THE_YEAR_STORE
+    )
+    assert sorted(hits) == sorted(known), describe(hits)
 
 
 _REGISTRY_IMPORT = (
@@ -5204,18 +5286,23 @@ def test_pinned_sealed_check_refuses_a_direct_op1_run_loudly():
 
     modules = replace(_modules(), mortality=observed, fertility=_unchanged)
     request = GateRunRequest(START + 2)
-    result = run_gate(frame, modules, request, rng_streams="registry")
+    result = run_gate(
+        frame, modules, request, rng_streams="registry", reserved_real_ids=()
+    )
     assert result.rng_stream_class == REGISTRY_CLASS
     assert len(result.accounting.periods) == 2
     assert draws == [START + 1, START + 2]
     draws.clear()
     with pytest.raises(IdOrStreamCollision) as refused:
-        run_gate(frame, modules, request)
+        run_gate(frame, modules, request, reserved_real_ids=())
     _assert_observer_refusal(refused)
     assert draws == [START + 1]
     with pytest.raises(IdOrStreamCollision) as refused:
         run_production(
-            frame, modules, ProductionRequest("tr2026_intermediate")
+            frame,
+            modules,
+            ProductionRequest("tr2026_intermediate"),
+            reserved_real_ids=(),
         )
     _assert_observer_refusal(refused)
     assert draws == [START + 1, START + 1]
@@ -5292,6 +5379,7 @@ _FRESH_PROCESS_RUN = textwrap.dedent("""
         aging=advance_age,
         marital_core=no_marital_transitions,
         fertility=AsfrFertilityStep(
+            rates_by="age_reached",
             asfr=lambda year: {age: 0.2 for age in range(18, 45)}
         ),
         disability=unchanged,
@@ -5314,6 +5402,8 @@ _FRESH_PROCESS_RUN = textwrap.dedent("""
         modules,
         ProductionRequest("tr2026_intermediate"),
         emigration_hazard=hazard,
+        reserved_real_ids=(),
+        invented_sources=True,
     )
     classes = [production.rng_stream_class]
     for streams in ("registry", "direct"):
@@ -5322,6 +5412,7 @@ _FRESH_PROCESS_RUN = textwrap.dedent("""
             modules,
             GateRunRequest(2027),
             emigration_hazard=hazard,
+            reserved_real_ids=(),
             rng_streams=streams,
         )
         classes.append(gate.rng_stream_class)
@@ -5391,7 +5482,8 @@ def _modules(death=0.1, birth=0.2, probe=None):
         aging=advance_age,
         marital_core=no_marital_transitions,
         fertility=AsfrFertilityStep(
-            asfr=lambda year: {age: birth for age in range(18, 45)}
+            rates_by="age_reached",
+            asfr=lambda year: {age: birth for age in range(18, 45)},
         ),
         disability=_unchanged,
         earnings=probe or _unchanged,
@@ -5478,6 +5570,7 @@ def test_each_period_gives_every_slot_one_context_and_the_loop_generators(
         modules,
         GateRunRequest(end, draw_index=draw),
         rng_streams=mode,
+        reserved_real_ids=(),
     )
     loop_streams = ProjectionRNGRegistry(draw, end - START)
     assert len(calls) == 8 * (end - START)
@@ -5554,7 +5647,11 @@ def test_unknown_stream_modes_are_refused_before_any_adapter(value):
     modules = replace(_modules(), initialize=refuses, mortality=refuses)
     with pytest.raises(ValueError, match="rng_streams must be one of"):
         run_gate(
-            _roster(2), modules, GateRunRequest(START + 1), rng_streams=value
+            _roster(2),
+            modules,
+            GateRunRequest(START + 1),
+            rng_streams=value,
+            reserved_real_ids=(),
         )
     with pytest.raises(ValueError, match="rng_streams must be one of"):
         run_production(
@@ -5562,6 +5659,7 @@ def test_unknown_stream_modes_are_refused_before_any_adapter(value):
             modules,
             ProductionRequest("tr2026_intermediate"),
             rng_streams=value,
+            reserved_real_ids=(),
         )
 
 
@@ -5581,6 +5679,7 @@ def test_emigration_draws_stay_direct_in_both_modes(mode, monkeypatch):
         GateRunRequest(START + 2, draw_index=1),
         emigration_hazard=lambda frame, context: np.full(len(frame), 0.3),
         rng_streams=mode,
+        reserved_real_ids=(),
     )
     assert built == [(1, 2), (1, 2)]
 
@@ -5605,6 +5704,7 @@ def test_a_direct_run_patches_no_sealed_module_attribute():
         _modules(),
         GateRunRequest(START + 2),
         emigration_hazard=lambda frame, context: np.full(len(frame), 0.05),
+        reserved_real_ids=(),
     )
     assert result.rng_stream_class == DIRECT_CLASS
     assert snapshot() == before
@@ -5674,7 +5774,8 @@ def _run(size, draw, horizon, mode, *, death=0.05, birth=0.1, emigrate=0.05):
     midpoint = START + 1 + (horizon - START - 1) // 2
     entrant_years = sorted({START + 1, midpoint, horizon})
     keywords = dict(
-        scheduled_entries=_entrants(entrant_years),
+        schedule_builder=recorded(_entrants(entrant_years), emigrate),
+        reserved_real_ids=[10_000],
         emigration_hazard=lambda frame, context: np.full(len(frame), emigrate),
         rng_streams=mode,
     )
@@ -5686,6 +5787,8 @@ def _run(size, draw, horizon, mode, *, death=0.05, birth=0.1, emigrate=0.05):
                 "tr2026_intermediate", draw_index=draw, start_year=START
             ),
             **keywords,
+            families="none",
+            invented_sources=True,
         )
     else:
         result = run_gate(
@@ -5775,6 +5878,10 @@ _CERTIFIED = (
 # name, with the run that checks it or the reason none does. A new reader, a
 # moved one or a removed one fails the census and comes back for a decision.
 STREAM_READERS = {
+    ("aligned_run.py", "_AlignedHazard.__call__"): (
+        "reads only draw_index and n_periods, as exits.py does; "
+        "tests/test_aligned_run.py runs the pair with both classes"
+    ),
     ("assembled_history_observer.py", "FertilityCapture._call"): _RUN,
     ("baselines/fertility.py", "draw_asfr_births"): _RUN,
     ("cola_track_a/adapters.py", "di_aware_claiming"): _RUN,
@@ -5810,6 +5917,14 @@ STREAM_READERS = {
         "harness/m6_projection.py",
         "project_earnings_on_realized_support",
     ): _OWN,
+    ("joined/year_store.py", "YearRunner._project"): (
+        "hands every slot one context for the whole run; "
+        "tests/joined/test_year_store.py runs it with both classes"
+    ),
+    ("joined/year_store.py", "_past_years"): (
+        "binds the class that the run's card names; "
+        "tests/joined/test_year_store.py asks a run of each"
+    ),
     ("mortality_observer.py", "observe_mortality"): (
         "the pinned check, which refuses the direct class loudly"
     ),
