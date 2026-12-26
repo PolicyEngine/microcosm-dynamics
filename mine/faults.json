@@ -1,0 +1,164 @@
+[
+ [
+  "695a a year twice goes through",
+  "Q",
+  "        if year in entries:\n            raise",
+  "        if False:\n            raise"
+ ],
+ [
+  "695b only differing entries are refused",
+  "Q",
+  "if year in entries:",
+  "if year in entries and entries[year] != value:"
+ ],
+ [
+  "695c basis is read with dict",
+  "Q",
+  "_by_year(self.basis, \"basis year\")",
+  "dict(self.basis)"
+ ],
+ [
+  "695d the later amounts are read with dict",
+  "Q",
+  "_by_year(self.later_amounts, \"later amount year\")",
+  "dict(self.later_amounts)"
+ ],
+ [
+  "696a only the years are compared",
+  "C",
+  "(value.year, value.month) < (birth.year, birth.month)",
+  "value.year < birth.year"
+ ],
+ [
+  "696b the coverage end isn't compared",
+  "C",
+  "        _not_before_birth(coverage_end_month, birth, \"coverage end\")\n",
+  ""
+ ],
+ [
+  "696c the month of birth is refused",
+  "C",
+  "(value.year, value.month) < (birth",
+  "(value.year, value.month) <= (birth"
+ ],
+ [
+  "696d an amount year twice goes through",
+  "C",
+  "        if year in given:",
+  "        if False:"
+ ],
+ [
+  "706a a missing year is filled with zero",
+  "P",
+  "        if missing:\n",
+  "        series.update(dict.fromkeys(missing, 0.0))\n        if False:\n"
+ ],
+ [
+  "706b every year is looked up in the given series",
+  "P",
+  "    copy: dict[int, float] = {}\n",
+  "    copy: dict[int, float] = {}\n    [series[y] for y in range(1979, 2101) if hasattr(series, 'default_factory') or hasattr(series, 'provenance')]\n"
+ ],
+ [
+  "706c years are cut to whole ones",
+  "P",
+  "if isinstance(given, bool) or not isinstance(given, Integral):",
+  "if False:"
+ ],
+ [
+  "706d a year of True goes through",
+  "P",
+  "if isinstance(given, bool) or not",
+  "if not"
+ ],
+ [
+  "706e a year twice goes through",
+  "P",
+  "        if year in copy:",
+  "        if False:"
+ ],
+ [
+  "706f the bases skip the reader",
+  "P",
+  "_yearly(\n        \"the given wage base\", params.wage_base, \"published_base_differs\"\n    )",
+  "{int(y): float(b) for y, b in params.wage_base.items()}"
+ ],
+ [
+  "706g the wages inside ssa skip the reader",
+  "P",
+  "_yearly(inside, ssa.nawi, \"wage_series_differs\")",
+  "{int(y): float(w) for y, w in ssa.nawi.items()}"
+ ],
+ [
+  "706h wages are positive through 2098 only",
+  "P",
+  "        if wage <= 0:",
+  "        if wage <= 0 and year < 2099:"
+ ],
+ [
+  "706i zero is a wage",
+  "P",
+  "        if wage <= 0:",
+  "        if wage < 0:"
+ ],
+ [
+  "706j wages inside ssa may be zero",
+  "P",
+  "    _check_positive(inside, nawi)\n",
+  ""
+ ],
+ [
+  "706k no check for None or text",
+  "P",
+  "if isinstance(amount, (Real, Decimal)) and type(amount) is not bool:",
+  "if True:"
+ ],
+ [
+  "706l True is a number",
+  "P",
+  " and type(amount) is not bool:",
+  ":"
+ ],
+ [
+  "706m a decimal isn't a number",
+  "P",
+  "isinstance(amount, (Real, Decimal))",
+  "isinstance(amount, Real)"
+ ],
+ [
+  "706n the caller's bases reach the baseline",
+  "P",
+  "    params = replace(params, wage_base=given)\n",
+  ""
+ ],
+ [
+  "706o 0.05 percent is refused",
+  "P",
+  "0 < percent < _SMALLEST_INCREASE",
+  "0 < percent <= _SMALLEST_INCREASE"
+ ],
+ [
+  "706p no floor at the base before",
+  "P",
+  "return max(prior, _nearest(product, _BASE_STEP))",
+  "return _nearest(product, _BASE_STEP)"
+ ],
+ [
+  "706q projected increases are rounded beforehand",
+  "P",
+  "    if year <= _ACTUAL_INCREASES[1]:\n        return Fraction(repr(round",
+  "    if True:\n        return Fraction(repr(round"
+ ],
+ [
+  "706r a base moves without an increase",
+  "P",
+  "    if increase_percent == 0:\n        return prior\n",
+  ""
+ ],
+ [
+  "706s an infinite amount goes through",
+  "P",
+  "if not math.isfinite(number):",
+  "if math.isnan(number):"
+ ]
+]
