@@ -17,7 +17,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from inspect import getattr_static
-from numbers import Integral
+from numbers import Integral, Real
 
 import numpy as np
 import pandas as pd
@@ -44,12 +44,52 @@ EmigrationHazard = Callable[
     [pd.DataFrame, PeriodContext], Sequence[float] | np.ndarray
 ]
 EMIGRATION_STREAM_TAG = 0x4F5045
+#: Takes this year's arrivals still here, their applied chances and the year.
+EntryYearExits = Callable[[pd.DataFrame, np.ndarray, int], None]
+
+
+class EmigrationHazardInvalid(OpenPopulationError):
+    """Refuse chances that can't be matched to the survivors one by one."""
+
+    code = "EMIGRATION_HAZARD_INVALID"
 
 
 class ExitLeadInvalid(OpenPopulationError):
     """Refuse a declaration that could split an exit unit."""
 
     code = "EXIT_LEAD_INVALID"
+
+
+def _chances(raw: object, survivors: pd.DataFrame) -> np.ndarray:
+    """Read one chance for each survivor before NumPy can convert it.
+
+    A Series counts by position, so one that has the survivors' own labels
+    in another order would give people each other's chances.
+    """
+    if np.ma.isMaskedArray(raw):
+        raise EmigrationHazardInvalid("supply an unmasked vector of chances")
+    if (
+        isinstance(raw, pd.Series)
+        and not raw.index.equals(survivors.index)
+        and raw.index.sort_values().equals(survivors.index.sort_values())
+    ):
+        raise EmigrationHazardInvalid("keep the survivors' index in order")
+    values = np.asarray(raw)
+    if values.shape != (len(survivors),):
+        raise EmigrationHazardInvalid(
+            "emigration hazard needs one probability per survivor"
+        )
+    if values.dtype.kind not in "biuf" and any(
+        not isinstance(value, Real) or isinstance(value, np.timedelta64)
+        for value in values
+    ):
+        raise EmigrationHazardInvalid("emigration probabilities are numbers")
+    chances = values.astype(np.float64)
+    if not ((chances >= 0) & (chances <= 1)).all():
+        raise EmigrationHazardInvalid(
+            "emigration probabilities must lie in [0, 1]"
+        )
+    return chances
 
 
 def _draw_ids(
@@ -141,11 +181,35 @@ class _ExitAdapter:
     Only ``harness._project`` constructs this harness-only adapter, after
     ``require_emigration_compatible`` checks the marital slot. Direct use
     does not establish relational compatibility (design §§5.4 and 7).
+
+    ``entry_year_exits`` receives the chances applied to people who arrived
+    this year, zeros without a hazard, before anybody is drawn. The harness
+    compares them with those that sized the cohort.
     """
 
     step: FrameStep
     ledger: EventLedger
     hazard: EmigrationHazard | None = None
+    entry_year_exits: EntryYearExits | None = None
+
+    def _hand_over(
+        self, survivors: pd.DataFrame, probabilities: np.ndarray, year: int
+    ) -> None:
+        if self.entry_year_exits is None:
+            return
+        # The harness knows whom it scheduled, so if mortality drops the
+        # column hand over everybody rather than nobody.
+        arrived = np.ones(len(survivors), dtype=bool)
+        if "entry_year" in survivors:
+            arrived = (
+                survivors["entry_year"]
+                .eq(year)
+                .to_numpy(dtype=bool, na_value=False)
+            )
+        if arrived.any():
+            self.entry_year_exits(
+                survivors.loc[arrived], probabilities[arrived], year
+            )
 
     def __call__(
         self,
@@ -189,6 +253,7 @@ class _ExitAdapter:
             deaths, year=context.year, kind=PopulationEventKind.DEATH
         )
         if self.hazard is None:
+            self._hand_over(survivors, np.zeros(len(survivors)), context.year)
             return survivors
         if survivors.empty:
             if (
@@ -198,18 +263,10 @@ class _ExitAdapter:
                 self.hazard.validate_empty_risk_set(context)
             return survivors
 
-        probabilities = np.asarray(
-            self.hazard(survivors.copy(deep=True), context), dtype=np.float64
+        probabilities = _chances(
+            self.hazard(survivors.copy(deep=True), context), survivors
         )
-        if probabilities.shape != (len(survivors),):
-            raise ValueError(
-                "emigration hazard needs one probability per survivor"
-            )
-        if (
-            not np.isfinite(probabilities).all()
-            or ((probabilities < 0) | (probabilities > 1)).any()
-        ):
-            raise ValueError("emigration probabilities must lie in [0, 1]")
+        self._hand_over(survivors, probabilities, context.year)
         if context.rng_registry is None:
             raise IdOrStreamCollision(
                 "emigration needs the projection's person-keyed RNG registry"
