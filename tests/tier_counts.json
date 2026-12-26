@@ -242,6 +242,7 @@
     "tests/open_population/test_alignment.py": {"unit": 97},
     "tests/open_population/test_births.py": {"unit": 7},
     "tests/open_population/test_conventions.py": {"unit": 92},
+    "tests/open_population/test_entrant_histories.py": {"unit": 227},
     "tests/open_population/test_events.py": {"unit": 5},
     "tests/open_population/test_exit_law.py": {"unit": 210},
     "tests/open_population/test_exits.py": {"unit": 20},

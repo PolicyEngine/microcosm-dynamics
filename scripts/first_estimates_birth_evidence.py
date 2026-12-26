@@ -569,6 +569,7 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     Path("src/populace_dynamics/claim_table_tests.py"),
     Path("src/populace_dynamics/monthly_claiming.py"),
     Path("src/populace_dynamics/open_population/own_children.py"),
+    Path("src/populace_dynamics/open_population/entrant_histories.py"),
 )
 POST_REVIEW_SHARED_SOURCE_BLOBS = {
     Path(
