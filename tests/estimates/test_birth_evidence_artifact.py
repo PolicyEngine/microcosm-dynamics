@@ -368,6 +368,10 @@ def test_post_review_sources_are_outside_historical_reducer_identity():
         Path("src/populace_dynamics/income_resources/rank_ageing.py"),
         Path("src/populace_dynamics/yearly_program_table.py"),
         Path("src/populace_dynamics/data/family_accuracy.py"),
+        Path("src/populace_dynamics/data/psid_yearly_labor_income.py"),
+        Path(
+            "src/populace_dynamics/data/psid_yearly_labor_income_registry.py"
+        ),
     )
     assert reducer.POST_REVIEW_SHARED_SOURCE_BLOBS == {
         Path(
