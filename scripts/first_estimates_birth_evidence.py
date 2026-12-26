@@ -562,6 +562,7 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     Path("src/populace_dynamics/data/psid_yearly_labor_income.py"),
     Path("src/populace_dynamics/data/psid_yearly_labor_income_registry.py"),
     Path("src/populace_dynamics/benefit_parameter_path.py"),
+    Path("src/populace_dynamics/track_b/quarter_amounts.py"),
 )
 POST_REVIEW_SHARED_SOURCE_BLOBS = {
     Path(
