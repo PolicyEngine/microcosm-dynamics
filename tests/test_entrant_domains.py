@@ -365,7 +365,8 @@ def test_birth_provenance_boundary_preserves_historical_materialization():
     assert child["age"] == 0
     assert child["parent_person_id"] == 1
     assert context.synthetic_id_allocator.next_id == 106
-    assert edm.excluded_claiming_ids(labeled) == {101, 102, 103, 104}
+    # The child is held out of claiming beside the immigrants.
+    assert edm.excluded_claiming_ids(labeled) == {101, 102, 103, 104, 105}
 
     def step(f, c, r):
         return apply_claiming(f, c, r, schedule=_claiming_schedule())
