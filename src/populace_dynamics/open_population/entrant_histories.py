@@ -21,9 +21,12 @@ give only the pay that's known on that day.
 A roster is refused if a column is there twice, or if anybody's ID isn't a
 whole number: the entrant domains cut IDs to integers, so 1.9 would pass for
 person 1, an entrant's or an incumbent's alike. An entrant's ID has to be
-nobody else's. A birth whose row names another entry year than the birth
-year, or another citizenship than by birth, is refused, because one of the
-two is wrong and nothing says which.
+nobody else's. Whatever else goes by person needs whole IDs too, because
+``True`` finds person 1 in a dict. A birth whose row names another entry year
+than the birth year, or another citizenship than by birth, is refused, because
+one of the two is wrong and nothing says which. So is an immigrant who enters
+before birth. ``domains`` refuses these rows as ``entrants_from_roster`` does,
+but takes a row that leaves such a fact open.
 """
 
 from __future__ import annotations
@@ -32,8 +35,10 @@ from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 from fractions import Fraction
 from functools import partial
+from numbers import Real
 from types import MappingProxyType
 from typing import Any
 
@@ -123,28 +128,39 @@ def _need(held: bool, message: str) -> None:
         raise EntrantHistoryRefused(message)
 
 
+def _number(value: Any) -> bool:
+    """Whether this is a real number, and no true/false value or duration."""
+    if isinstance(value, np.generic):
+        # NumPy registers durations as integers too, so go by the kind.
+        return value.dtype.kind in "iuf"
+    return isinstance(value, (Real, Decimal)) and not isinstance(value, bool)
+
+
 def _whole(value: Any, name: str) -> int:
     """Return a built-in int, because the rule takes no NumPy number."""
     try:
-        whole = int(value)
-        exact = not isinstance(value, (bool, np.bool_)) and whole == value
-    except (TypeError, ValueError, OverflowError):
+        exact = _number(value) and int(value) == value
+    except (ValueError, OverflowError):
         exact = False
     _need(exact, f"{name} must be a whole number, not {value!r}")
-    return whole
+    return int(value)
 
 
 def _weight(value: Any, who: str) -> Fraction:
     """Return an exact weight, reading a float by its shortest decimal."""
-    try:
-        weight = (
-            value if type(value) is Fraction else Fraction(repr(float(value)))
-        )
-        held = not isinstance(value, (bool, np.bool_, str)) and weight >= 0
-    except (TypeError, ValueError, OverflowError):
-        held = False
+    weight = None
+    if _number(value):
+        try:
+            weight = (
+                value
+                if type(value) is Fraction
+                else Fraction(repr(float(value)))
+            )
+        except (ValueError, OverflowError):
+            pass
     _need(
-        held, f"{who}: weight must be finite and not negative, not {value!r}"
+        weight is not None and weight >= 0,
+        f"{who}: weight must be finite and not negative, not {value!r}",
     )
     return weight
 
@@ -171,6 +187,36 @@ def _check_test(test: Any) -> None:
     )
 
 
+def _check_facts(
+    who: str,
+    entry_kind: str,
+    born: int | None,
+    entry_year: int | None,
+    citizenship: Any,
+) -> None:
+    """Refuse facts that can't all be true. ``None`` is unknown.
+
+    The constructor and both functions that read a roster go through here.
+    """
+    _need(
+        citizenship is None
+        or isinstance(citizenship, str)
+        and citizenship in CITIZENSHIPS,
+        f"{who}: citizenship {citizenship!r} is none of {CITIZENSHIPS}",
+    )
+    dated = born is not None and entry_year is not None
+    _need(not dated or entry_year >= born, f"{who}: entry before birth")
+    if entry_kind == ENTRY_KIND_BIRTH:
+        _need(
+            not dated or entry_year == born,
+            f"{who}: a birth enters in its birth year",
+        )
+        _need(
+            citizenship is None or citizenship == CITIZEN_BY_BIRTH,
+            f"{who}: a birth has the citizenship {citizenship!r}",
+        )
+
+
 def _check_zero_id(zero_id: Any) -> None:
     _need(
         zero_id is None or type(zero_id) is str and bool(zero_id.strip()),
@@ -183,7 +229,8 @@ class Entrant:
     """One immigrant or newborn. ``None`` means unknown.
 
     ``entry_year`` is the projection's, not the survey's. ``birth_dates``
-    holds every date that is still possible, all in one year. ``blind`` is
+    holds every date that is still possible, all in one year. A birth enters
+    in that year and has no citizenship but that by birth. ``blind`` is
     blindness as the law defines it. ``pay`` starts in the entry year, and a
     year missing from it is unknown. A year in which some quarters are sure
     and another is only possible is unknown here too. ``insured_career.py``
@@ -220,17 +267,17 @@ class Entrant:
             f"{ENTRANT_KINDS}",
         )
         _need(
-            self.citizenship is None
-            or isinstance(self.citizenship, str)
-            and self.citizenship in CITIZENSHIPS,
-            f"{who}: citizenship {self.citizenship!r} is none of "
-            f"{CITIZENSHIPS}",
-        )
-        _need(
             self.blind is None or type(self.blind) is bool,
             f"{who}: blind must be True, False or None",
         )
         births = self._birth_dates(who)
+        _check_facts(
+            who,
+            self.entry_kind,
+            births[0].year,
+            self.entry_year,
+            self.citizenship,
+        )
         pay = self._pay(who)
         months = self._months(who, births[-1])
         first = min(day for days in months.values() for day in days)
@@ -251,11 +298,6 @@ class Entrant:
         _need(
             births[-1].year == born,
             f"{who}: birth dates in two years, {born} and {births[-1].year}",
-        )
-        _need(self.entry_year >= born, f"{who}: entry before birth")
-        _need(
-            self.entry_kind != ENTRY_KIND_BIRTH or self.entry_year == born,
-            f"{who}: a birth enters in its birth year",
         )
         return births
 
@@ -366,27 +408,23 @@ def entrants_from_roster(
 ) -> tuple[Entrant, ...]:
     """Read the immigrants and births of a roster year or a joined schedule.
 
-    The three dicts go by person. Without dates, every day of the row's
-    ``birth_year`` is possible; without pay, every year from entry on is
-    unknown. A birth enters in its birth year, which an empty ``entry_year``
-    leaves to this module, as a citizen without an earlier disability. An
-    immigrant's ``citizenship`` is that column's, where the roster has it: the
-    donor's survey code isn't read. What no column says stays unknown.
+    The three dicts go by person, with whole IDs like the roster's. Without
+    dates, every day of the row's ``birth_year`` is possible; without pay,
+    every year from entry on is unknown. A birth enters in its birth year,
+    which an empty ``entry_year`` leaves to this module, as a citizen without
+    an earlier disability. An immigrant's ``citizenship`` is that column's,
+    where the roster has it: the donor's survey code isn't read. What no
+    column says stays unknown.
     """
-    mask, ids = _entrants_in(frame)
-    columns = [name for name in _ROSTER_COLUMNS if name in frame]
-    rows = frame.loc[mask, columns].to_dict("records")
-    known = set(ids)
-    for name, given in (
-        ("pay", pay),
-        ("months", months),
-        ("birth_dates", birth_dates),
-    ):
-        strangers = [person for person in given if person not in known]
-        _need(
-            not strangers,
-            f"{name} names {strangers[:5]}, no entrant in the frame",
+    rows = _entrants_in(frame)
+    pay, months, birth_dates = (
+        _by_person(name, given, rows)
+        for name, given in (
+            ("pay", pay),
+            ("months", months),
+            ("birth_dates", birth_dates),
         )
+    )
     entrants = [
         _entrant(
             person,
@@ -395,13 +433,37 @@ def entrants_from_roster(
             months=months.get(person, {}),
             birth_dates=birth_dates.get(person),
         )
-        for person, row in zip(ids, rows, strict=True)
+        for person, row in rows.items()
     ]
     return tuple(sorted(entrants, key=lambda entrant: entrant.person_id))
 
 
-def _entrants_in(frame: pd.DataFrame) -> tuple[np.ndarray, list[int]]:
-    """Mark the entrants' rows and give their IDs, each one person's only."""
+def _by_person(
+    name: str, given: Any, known: Collection[int]
+) -> dict[int, Any]:
+    """Read a dict whose keys pass the check of the roster's own IDs."""
+    _need(
+        isinstance(given, Mapping),
+        f"{name} must map each person's ID to a value",
+    )
+    held = {
+        _whole(person, f"{name}: a person"): value
+        for person, value in given.items()
+    }
+    # Decimal(1) and np.longdouble(1) are two keys and one person.
+    _need(len(held) == len(given), f"{name} names a person twice")
+    strangers = [person for person in held if person not in known]
+    _need(
+        not strangers, f"{name} names {strangers[:5]}, no entrant in the frame"
+    )
+    return held
+
+
+def _entrants_in(frame: pd.DataFrame) -> dict[int, dict[str, Any]]:
+    """Give the entrants' rows by ID, each one person's only.
+
+    The facts of a row are checked, and the ones that it leaves open ``None``.
+    """
     twice = frame.columns[frame.columns.duplicated()].tolist()
     _need(not twice, f"the frame holds the columns {twice[:5]} twice")
     mask = _ask_roster(entrant_mask, frame)
@@ -415,7 +477,35 @@ def _entrants_in(frame: pd.DataFrame) -> tuple[np.ndarray, list[int]]:
     count = Counter(everybody)
     twice = [person for person in ids if count[person] > 1]
     _need(not twice, f"the frame holds a person twice: {twice[:5]}")
-    return mask, ids
+    columns = [name for name in _ROSTER_COLUMNS if name in frame]
+    rows = frame.loc[mask, columns].to_dict("records")
+    return {
+        person: {**row, **_facts(f"person {person}", row)}
+        for person, row in zip(ids, rows, strict=True)
+    }
+
+
+def _facts(who: str, row: Mapping[str, Any]) -> dict[str, Any]:
+    """Read a row's birth year, entry year and citizenship."""
+    facts = {
+        name: None if _absent(row.get(name)) else row[name]
+        for name in ("birth_year", "entry_year", "citizenship")
+    }
+    for name in ("birth_year", "entry_year"):
+        if facts[name] is not None:
+            facts[name] = _whole(facts[name], f"{who}: {name}")
+    _check_facts(
+        who,
+        row[ENTRY_KIND_COLUMN],
+        facts["birth_year"],
+        facts["entry_year"],
+        facts["citizenship"],
+    )
+    return facts
+
+
+def _absent(value: Any) -> bool:
+    return pd.api.types.is_scalar(value) and bool(pd.isna(value))
 
 
 def _ask_roster(question: Callable[..., Any], frame: pd.DataFrame) -> Any:
@@ -434,41 +524,25 @@ def _entrant(
     months: Mapping[InsuredTest, Collection[date]],
     birth_dates: Collection[date] | None,
 ) -> Entrant:
+    """Build one entrant from a row whose facts are checked."""
     who = f"person {person}"
-    born = _whole(row.get("birth_year"), f"{who}: birth_year")
-    citizenship = row.get("citizenship")
-    if birth_dates is None:
-        birth_dates = dates_in(born)
-    entry_year = row.get("entry_year")
+    born, entry_year = row["birth_year"], row["entry_year"]
+    citizenship, periods = row["citizenship"], None
+    _need(born is not None, f"{who}: no birth_year")
     if row[ENTRY_KIND_COLUMN] == ENTRY_KIND_BIRTH:
-        _need(
-            pd.isna(citizenship) or citizenship == CITIZEN_BY_BIRTH,
-            f"{who}: a birth has the citizenship {citizenship!r}",
-        )
-        facts = {
-            "entry_year": (
-                born
-                if pd.isna(entry_year)
-                else _whole(entry_year, f"{who}: entry_year")
-            ),
-            "citizenship": CITIZEN_BY_BIRTH,
-            "disability_periods": (),
-        }
-    else:
-        facts = {
-            "entry_year": _whole(entry_year, f"{who}: entry_year"),
-            "citizenship": None if pd.isna(citizenship) else citizenship,
-            "disability_periods": None,
-        }
+        entry_year, citizenship, periods = born, CITIZEN_BY_BIRTH, ()
+    _need(entry_year is not None, f"{who}: no entry_year")
     entrant = Entrant(
         person_id=person,
         weight=row.get("weight"),
         entry_kind=row[ENTRY_KIND_COLUMN],
-        birth_dates=birth_dates,
+        entry_year=entry_year,
+        birth_dates=dates_in(born) if birth_dates is None else birth_dates,
+        citizenship=citizenship,
+        disability_periods=periods,
         blind=None,
         pay=pay,
         months=months,
-        **facts,
     )
     _need(
         entrant.birth_dates[0].year == born,
@@ -724,24 +798,31 @@ def domains(
         type(month) is date and month.day == 1,
         f"{month} is no first day of a month",
     )
-    # The domains cut IDs to integers, so check them first.
+    # The domains cut IDs to integers, so check the rows first.
     _entrants_in(frame)
     excluded = _ask_roster(excluded_claiming_ids, frame) | _ask_roster(
         excluded_disability_ids, frame
     )
     answers = comparison.answers
-    own = {
-        (person, test): state
-        for person, test, day, way, state in zip(
-            answers["person_id"],
-            answers["test"],
-            answers["month"],
-            answers["convention"],
-            answers["state"],
-            strict=True,
-        )
-        if day == month and way == convention and state != REFUSED
-    }
+    people = [
+        _whole(person, "a person_id of the answers")
+        for person in answers["person_id"]
+    ]
+    own = {}
+    for person, test, day, way, state in zip(
+        people,
+        answers["test"],
+        answers["month"],
+        answers["convention"],
+        answers["state"],
+        strict=True,
+    ):
+        if day == month and way == convention:
+            _need(
+                (person, test) not in own,
+                f"person {person}: two answers to {test!r} in {month}",
+            )
+            own[person, test] = EXCLUDED if state == REFUSED else state
     rows = [
         (
             person,

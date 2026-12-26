@@ -5,10 +5,13 @@ or two by June. The people below carry names so that a failure names its rule.
 """
 
 import calendar
+import warnings
 from collections import Counter
 from dataclasses import FrozenInstanceError, replace
 from datetime import date
+from decimal import Decimal
 from fractions import Fraction
+from functools import cache
 from random import Random
 from types import SimpleNamespace
 
@@ -524,7 +527,7 @@ def test_domains_hold_each_entrant_and_no_incumbent():
     frame = pd.concat(
         [
             roster_row(3),
-            roster_row(6, entry_kind=BIRTH),
+            roster_row(6, entry_kind=BIRTH, birth_year=2000, entry_year=2000),
             roster_row(9),
             roster_row(10, entry_kind="incumbent"),
             roster_row(11, entry_kind=None),
@@ -553,6 +556,46 @@ def test_domains_hold_each_entrant_and_no_incumbent():
     assert nobody.counts.empty and nobody.people.empty
     empty = domains(frame, nobody, JUNE_2027, convention="unknown")
     assert empty["claiming"].tolist() == ["excluded"] * 3
+
+
+def test_an_answer_holds_for_its_own_month_only():
+    comparison = compare((ANA,), (FULLY,), zero_id=ZERO)
+    for month in (date(2020, 5, 1), date(2020, 7, 1), JUNE_2022):
+        table = domains(roster_row(1), comparison, month, convention="zero")
+        assert table["claiming"].tolist() == ["excluded"]
+
+
+def test_two_answers_to_one_question_are_refused():
+    """A caller can join two comparisons, and no order of rows may decide."""
+    paid, unpaid, refused = (
+        compare((ana,), (FULLY,), zero_id=ZERO)
+        for ana in (
+            replace(ANA, disability_periods=()),
+            replace(ANA, disability_periods=(), pay=wages(2015, 2027, 0)),
+            replace(ANA, citizenship=None),
+        )
+    )
+
+    def claiming(*parts):
+        answers = pd.concat([part.answers for part in parts])
+        table = domains(
+            roster_row(1),
+            replace(paid, answers=answers),
+            JUNE_2020,
+            convention="zero",
+        )
+        return table["claiming"].tolist()
+
+    assert claiming(paid) == ["insured"]
+    assert claiming(unpaid) == ["not_insured"]
+    assert claiming(refused) == ["excluded"]
+    for other in (paid, unpaid, refused):
+        for pair in ((paid, other), (other, paid)):
+            with pytest.raises(EntrantHistoryRefused, match="two answers"):
+                claiming(*pair)
+    later = replace(ANA, months={FULLY: (JUNE_2022,)})
+    later = compare((later, BEN), (FULLY,), zero_id=ZERO)
+    assert claiming(paid, later) == claiming(later, paid) == ["insured"]
 
 
 # From a roster
@@ -669,6 +712,20 @@ def from_one_row(**columns):
 
 def test_a_weight_is_read_by_its_shortest_decimal():
     assert from_one_row(weight=0.1).weight == Fraction(1, 10)
+
+
+@pytest.mark.parametrize(
+    "other",
+    (
+        *(True, np.True_, "2", None, pd.NA, np.array(2.0)),
+        *(np.complex128(2), np.timedelta64(2, "ns")),
+    ),
+)
+def test_a_weight_is_a_number(other):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with pytest.raises(EntrantHistoryRefused, match="weight must be"):
+            replace(ANA, weight=other)
 
 
 def test_a_weight_of_zero_is_no_missing_weight():
@@ -858,6 +915,251 @@ def test_a_birth_is_a_citizen_or_refused():
             one_birth(citizenship=label)
 
 
+def one_history(**given):
+    """Three dicts that go by person, for the entrants 0, 1 and 2."""
+    asked = {FULLY: (JUNE_2020,)}
+    history = {
+        "pay": dict.fromkeys((0, 1, 2), wages(2015, 2020)),
+        "months": dict.fromkeys((0, 1, 2), asked),
+        "birth_dates": dict.fromkeys((0, 1, 2), (date(1980, 2, 2),)),
+    }
+    return {**history, **given}
+
+
+def three_entrants():
+    return pd.concat([roster_row(person) for person in (0, 1, 2)])
+
+
+@pytest.mark.parametrize("name", ("pay", "months", "birth_dates"))
+@pytest.mark.parametrize(
+    "same",
+    (
+        *(bool, np.bool_, np.complex128, str),
+        *(lambda person: person + 0.5, lambda person: None),
+        *(lambda person: np.nan, lambda person: pd.NA),
+        lambda person: np.timedelta64(person, "ns"),
+    ),
+)
+def test_a_key_is_checked_like_an_id_of_the_roster(same, name):
+    """``True`` equals 1 and ``False`` 0, so each would find a person."""
+    frame, whole = three_entrants(), one_history()
+    for person in (0, 1):
+        beside = {
+            same(key) if key == person else key: held
+            for key, held in whole[name].items()
+        }
+        for given in (beside, {same(person): whole[name][person]}):
+            with pytest.raises(EntrantHistoryRefused, match=f"{name}.* whole"):
+                entrants_from_roster(frame, **one_history(**{name: given}))
+
+
+@pytest.mark.parametrize("name", ("pay", "months", "birth_dates"))
+def test_an_incumbent_is_no_entrant(name):
+    """A whole key that names somebody else in the frame is refused too."""
+    frame = pd.concat(
+        [three_entrants(), roster_row(3, entry_kind="incumbent")]
+    )
+    whole = one_history()
+    assert len(entrants_from_roster(frame, **whole)) == 3
+    given = {name: {**whole[name], 3: whole[name][1]}}
+    with pytest.raises(EntrantHistoryRefused, match=f"{name} names .3."):
+        entrants_from_roster(frame, **one_history(**given))
+
+
+def test_pay_under_true_is_nobodys():
+    """The same history under 1 makes Ana insured, and without it she isn't."""
+
+    def state(pay):
+        (ana,) = entrants_from_roster(
+            roster_row(1, citizenship="naturalized"),
+            pay=pay,
+            months={1: {FULLY: (JUNE_2020,)}},
+            birth_dates={1: (date(1980, 2, 2),)},
+        )
+        return ask(ana, FULLY, JUNE_2020, zero_id=None).state
+
+    assert state({}) == "refused"
+    for key in (
+        *(1, 1.0, Decimal(1), Fraction(1)),
+        *(np.int64(1), np.uint8(1), np.float32(1)),
+    ):
+        assert state({key: wages(2015, 2020)}) == "insured"
+    with pytest.raises(EntrantHistoryRefused, match="True"):
+        state({True: wages(2015, 2020)})
+
+
+@pytest.mark.parametrize("name", ("pay", "months", "birth_dates"))
+def test_two_keys_for_one_person_are_refused(name):
+    """Two number types that don't equal each other can both mean 1."""
+    held = one_history()[name][1]
+    twice = {Decimal(1): held, np.longdouble(1): held}
+    assert len(twice) == 2
+    for given in (twice, dict(reversed(twice.items()))):
+        with pytest.raises(EntrantHistoryRefused, match=f"{name} .* twice"):
+            entrants_from_roster(
+                three_entrants(), **one_history(**{name: given})
+            )
+
+
+@pytest.mark.parametrize("name", ("pay", "months", "birth_dates"))
+def test_what_goes_by_person_is_a_mapping(name):
+    held = one_history()[name]
+    for given in (None, [], pd.Series(held), pd.Series([0, 1, 2])):
+        with pytest.raises(EntrantHistoryRefused, match=f"{name} must map"):
+            entrants_from_roster(
+                three_entrants(), **one_history(**{name: given})
+            )
+
+
+@pytest.mark.parametrize(
+    "other",
+    (np.array(True), np.array(1), np.complex128(1), np.timedelta64(1, "ns")),
+)
+def test_an_id_is_a_number_of_its_own(other):
+    """NumPy turns each of these into 1 when it is asked for an integer."""
+    frame = roster_row(1)
+    cell = np.empty(1, dtype=object)
+    cell[0] = other
+    frame["person_id"] = cell
+    for question in roster_and_domains(frame):
+        with pytest.raises(EntrantHistoryRefused, match="whole number"):
+            question()
+
+
+ONE_IMMIGRANT = {
+    **{"entry_kind": IMMIGRANT, "birth_year": 1980, "entry_year": 2015},
+    "citizenship": "naturalized",
+}
+ONE_BIRTH = {
+    **{"entry_kind": BIRTH, "birth_year": 1988, "entry_year": 1988},
+    "citizenship": "citizen_by_birth",
+}
+
+
+@cache
+def insured_in_2020(kind):
+    """Answers in which person 1, one of the two above, is insured."""
+    facts = ONE_BIRTH if kind == BIRTH else ONE_IMMIGRANT
+    entrants = entrants_from_roster(
+        roster_row(1, **facts),
+        pay={1: wages(facts["entry_year"], 2020)},
+        months={1: {FULLY: (JUNE_2020,)}},
+        birth_dates={1: (date(facts["birth_year"], 2, 2),)},
+    )
+    comparison = compare(entrants, (FULLY,), zero_id=ZERO)
+    assert set(comparison.answers["state"]) == {"insured"}
+    return comparison
+
+
+def both_readers(frame, facts):
+    """Both readers on a frame that may contradict the valid ``facts``."""
+    months = {1: {FULLY: (JUNE_2020,)}}
+    comparison = insured_in_2020(facts["entry_kind"])
+    return (
+        lambda: entrants_from_roster(
+            frame, pay={}, months=months, birth_dates={}
+        ),
+        lambda: domains(frame, comparison, JUNE_2020, convention="zero"),
+    )
+
+
+@pytest.mark.parametrize(
+    ("facts", "wrong", "message"),
+    (
+        *(
+            (ONE_BIRTH, wrong, message)
+            for wrong, message in (
+                ({"entry_year": 1987}, "before birth"),
+                ({"entry_year": 1989}, "birth year"),
+                ({"birth_year": 1987}, "birth year"),
+                ({"birth_year": 1989}, "before birth"),
+                ({"citizenship": "not_a_citizen"}, "citizenship"),
+                ({"citizenship": "naturalized"}, "citizenship"),
+            )
+        ),
+        (ONE_IMMIGRANT, {"entry_year": 1979}, "before birth"),
+        *(
+            (facts, wrong, message)
+            for facts in (ONE_BIRTH, ONE_IMMIGRANT)
+            for wrong, message in (
+                ({"citizenship": "resident"}, "citizenship"),
+                ({"citizenship": True}, "citizenship"),
+                ({"entry_year": 2015.5}, "entry_year"),
+                ({"entry_year": "2015"}, "entry_year"),
+                ({"entry_year": True}, "entry_year"),
+                ({"birth_year": 1980.5}, "birth_year"),
+                ({"birth_year": "1980"}, "birth_year"),
+            )
+        ),
+    ),
+)
+def test_both_readers_refuse_a_row_that_contradicts_itself(
+    facts, wrong, message
+):
+    frame = roster_row(1, **{**facts, **wrong})
+    for question in both_readers(frame, facts):
+        with pytest.raises(EntrantHistoryRefused, match=message):
+            question()
+    rows = (roster_row(1, **facts), frame.assign(person_id=2), roster_row(3))
+    # As integers, pandas itself would join True to the others as 1.
+    beside = pd.concat([row.astype(object) for row in rows])
+    _, table = both_readers(beside, facts)
+    with pytest.raises(EntrantHistoryRefused, match=f"person 2: .*{message}"):
+        table()
+
+
+@pytest.mark.parametrize("facts", (ONE_BIRTH, ONE_IMMIGRANT))
+@pytest.mark.parametrize("name", ("birth_year", "entry_year", "citizenship"))
+def test_what_a_row_leaves_open_contradicts_nothing(name, facts):
+    """The entrant domains need none of the three."""
+    frame = roster_row(1, **facts)
+    for some in (
+        *(frame.assign(**{name: absent}) for absent in (None, np.nan)),
+        frame.drop(columns=name),
+    ):
+        _, table = both_readers(some, facts)
+        assert table()["claiming"].tolist() == ["insured"]
+
+
+def test_incumbents_may_hold_any_facts():
+    """Only the rows of entrants are read."""
+    odd = {"entry_year": 1970, "citizenship": "resident"}
+    frame = pd.concat(
+        [roster_row(1), roster_row(2, entry_kind="incumbent", **odd)]
+    )
+    entrants, table = roster_and_domains(frame)
+    assert [one.person_id for one in entrants()] == [1]
+    assert table()["person_id"].tolist() == [1]
+
+
+def test_a_birth_is_a_citizen_in_the_constructor_too():
+    for label in ("naturalized", "not_a_citizen"):
+        with pytest.raises(EntrantHistoryRefused, match="citizenship"):
+            replace(FAY, citizenship=label)
+    unknown = replace(FAY, citizenship=None)
+    assert both(unknown, FULLY, JUNE_2027) == (("refused", SSN),) * 2
+
+
+@pytest.mark.parametrize(
+    "other", (True, np.True_, 1.5, "1", None, np.nan, pd.NA)
+)
+def test_answers_need_whole_ids_too(other):
+    """A caller can put a comparison together too."""
+    comparison = compare((ANA, BEN), (FULLY,), zero_id=ZERO)
+    answers = comparison.answers
+    ids = [other if one == 1 else one for one in answers["person_id"]]
+    changed = answers.assign(person_id=pd.Series(ids, dtype=object))
+    # The IDs are read whether or not the month has an answer.
+    for month in (JUNE_2020, JUNE_2022):
+        with pytest.raises(EntrantHistoryRefused, match="whole number"):
+            domains(
+                pd.concat([roster_row(1), roster_row(2)]),
+                replace(comparison, answers=changed),
+                month,
+                convention="zero",
+            )
+
+
 # Refusals
 
 
@@ -879,6 +1181,8 @@ def test_a_birth_is_a_citizen_or_refused():
         ({"entry_kind": BIRTH}, "birth year"),
         ({"pay": wages(2014, 2020)}, "pay before entry"),
         ({"pay": {2015: 10_000}}, "CoverageYear"),
+        ({"pay": {2015.0: wages(2015, 2015)[2015]}}, "each year"),
+        ({"pay": {np.int64(2015): wages(2015, 2015)[2015]}}, "each year"),
         ({"months": {}}, "no month"),
         ({"months": {FULLY: ()}}, "no month"),
         ({"months": {FULLY: (date(2020, 6, 2),)}}, "first day"),
