@@ -375,6 +375,9 @@ def test_post_review_sources_are_outside_historical_reducer_identity():
         Path("src/populace_dynamics/benefit_parameter_path.py"),
         Path("src/populace_dynamics/track_b/quarter_amounts.py"),
         Path("src/populace_dynamics/track_b/insured_career.py"),
+        Path("src/populace_dynamics/claim_months.py"),
+        Path("src/populace_dynamics/claim_response.py"),
+        Path("src/populace_dynamics/claim_table_tests.py"),
     )
     assert reducer.POST_REVIEW_SHARED_SOURCE_BLOBS == {
         Path(
