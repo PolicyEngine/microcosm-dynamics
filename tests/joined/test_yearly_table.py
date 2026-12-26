@@ -112,7 +112,7 @@ def rows(name, *cells):
 
 
 def test_the_groups_and_tables():
-    assert (*STAGE_1, "pay_memory") == tuple(ROSTER)
+    assert (*STAGE_1, "pay_memory", "couple") == tuple(ROSTER)
     assert len(STAGE_1) == 6
     assert sum(len(ROSTER[group]) for group in STAGE_1) == 34
     assert ROWS.keys() == TABLES.keys() == KEYS.keys()

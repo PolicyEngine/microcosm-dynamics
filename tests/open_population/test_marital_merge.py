@@ -627,6 +627,29 @@ def test_the_merge_refuses_what_the_frame_would_forget():
     )
 
 
+def test_the_reason_for_a_missing_link_and_the_wedding_year_are_kept():
+    """Without them a run whose partners have no row stops at the births."""
+    frame = _couple().assign(year=2025)
+    frame["no_link_reason"] = pd.Series([None, None], dtype="object")
+    frame["marriage_year"] = pd.array([2019, 2019], dtype="Int64")
+    state = frame[["person_id", "year"]].assign(
+        spouse_person_id=pd.array([pd.NA, pd.NA], dtype="Int64"),
+        no_link_reason=pd.Series(["abroad", None], dtype="object"),
+        marriage_year=pd.array([2019, pd.NA], dtype="Int64"),
+    )
+    result = MaritalStepResult(sim_years=state, births=pd.DataFrame())
+    settled = settle_marital_state(frame, _context(), result)
+    assert _row(settled, HE)["no_link_reason"] == "abroad"
+    assert _row(settled, HE)["marriage_year"] == 2019
+    assert pd.isna(_row(settled, SHE)["no_link_reason"])
+    assert pd.isna(_row(settled, SHE)["marriage_year"])
+    assert settled.dtypes.equals(frame.dtypes)
+    # A frame that has no column for them would forget them.
+    match = "MARITAL_COLUMN_UNKNOWN.*no_link_reason.*marriage_year"
+    bare = _couple().assign(year=2025)
+    _refused(state, bare, match, MaritalColumnUnknown)
+
+
 def test_an_empty_result_leaves_the_frame_alone():
     frame = _couple()
     result = no_marital_transitions(frame, _context(), None)

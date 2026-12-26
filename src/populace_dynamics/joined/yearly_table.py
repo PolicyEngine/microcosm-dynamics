@@ -164,6 +164,11 @@ ROSTER: dict[str, dict[str, str]] = {
         "realized_earn_2014": "float64",
         "realized_earn_2012": "float64",
     },
+    "couple": {
+        "marriage_year": "Int64",
+        "spouse_abroad_person_id": "Int64",
+        "spouse_abroad_year": "Int64",
+    },
 }
 #: The groups that the first pieces of the run hand on.
 STAGE_1 = ("core", "marriage", "parents", "disability", "claims", "pay")

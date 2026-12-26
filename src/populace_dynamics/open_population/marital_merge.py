@@ -33,7 +33,8 @@ __all__ = [
 
 #: What a marital step may say about a person: Track A's columns
 #: (``cola_track_a/opening.py``), the partner link that the newborn packet
-#: reads, the records of a spouse abroad, and the fitted family model's own
+#: reads, the records of a spouse abroad, the joined run's reason for a
+#: missing link and year of the wedding, and the fitted family model's own
 #: columns (``engine/assembly.py:301–318``).
 MARITAL_STATE_COLUMNS: tuple[str, ...] = (
     "marital_status",
@@ -44,6 +45,8 @@ MARITAL_STATE_COLUMNS: tuple[str, ...] = (
     "partner_person_id",
     SPOUSE_ABROAD_COLUMN,
     SPOUSE_ABROAD_YEAR_COLUMN,
+    "no_link_reason",
+    "marriage_year",
     "marital_state",
     "marriage_order",
     "marriage_duration",
