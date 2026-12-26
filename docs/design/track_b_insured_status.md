@@ -72,11 +72,12 @@ still treats the worker as 62. The earliest old-age benefit stays at 62.
 Ages 21 and 31, credit counts and windows, fixed calendar cutoffs,
 death limits and the treatment of future quarters stay the same.
 
-Two helpers aren't part of this module yet. `career_insured_status` passes
-the person through. `person_for_rule` in `quick_insured.py` can't take a
-schedule. Under other ages, build people with earlier periods directly.
-That helper can truncate a period at today's age or reject a later start,
-and attaching a schedule afterward can't restore the period.
+Two helpers live in modules of their own that aren't on main yet.
+`career_insured_status` passes the person through. `person_for_rule` in
+`quick_insured.py` can't take a schedule. Under other ages, build people
+with earlier periods directly. That helper can truncate a period at today's
+age or reject a later start, and attaching a schedule afterward can't
+restore the period.
 
 ### Dates and coverage
 

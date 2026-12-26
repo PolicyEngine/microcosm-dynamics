@@ -447,7 +447,7 @@ def test_historical_refusal_needs_possible_period():
         # 404.110(b)(2)(iv): a man born before January 2, 1911 counts to
         # the year of 65. 1951 through 1974 is 24, at any retirement age.
         (date(1910, 6, 15), 24),
-        # (iii): born in 1911 or 1912, he counts to 1975, again 24. With
+        # (iii): born from then to January 1, 1913, he counts to 1975. With
         # 70 in place of the fixed years he would need 29 or 31.
         (date(1912, 6, 15), 24),
     ],
@@ -463,7 +463,7 @@ def test_older_mens_fixed_ages_ignore_the_schedule(birth, required):
 
 
 def test_early_refusal_comes_before_the_farm_refusal():
-    # $200 of farm pay in 1964 gives one quarter that can move, and 1960
+    # $200 of farm pay in 1964 gives two quarters that can move, and 1960
     # is unknown. Only the unchanged age gets as far as that refusal.
     month = date(1976, 1, 1)
     person = _person(
