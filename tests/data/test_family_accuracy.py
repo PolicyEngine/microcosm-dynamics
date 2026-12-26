@@ -612,8 +612,8 @@ def test_codes_follow_a_person_who_changes_families(tmp_path):
 def test_a_second_code_changes_nothing_else(tmp_path, wave):
     """A family has a code in two fields, for every pair of nonzero codes.
 
-    Both codes must stay, the answer must follow from them, and everything
-    else must be as in the old panel.
+    Both codes must stay, the answer must follow from them, and from 1969 on
+    everything else must be as in the old panel.
     """
     single = _single_code_cases(wave)[1:]
     cases = [a | b for a, b in combinations(single, 2) if a.keys() != b.keys()]
@@ -796,7 +796,7 @@ def test_a_changed_label_fails_for_every_field(tmp_path):
 
 
 def test_a_changed_label_of_a_number_or_an_amount_fails(tmp_path):
-    """Before a record is read, and also if only the year is another."""
+    """Here the first word is another, which in some labels is the year."""
     for wave in WAVES:
         _write_family(tmp_path, wave, [{}])
         setup = tmp_path / "family" / str(wave) / f"FAM{wave}.sps"
@@ -889,7 +889,7 @@ def test_a_file_without_records_fails(tmp_path, content):
 
 @pytest.mark.parametrize("wave", [1969, 1976, 2023])
 def test_an_amount_without_a_family_number_fails(tmp_path, wave):
-    """An empty line does no harm, but a record can't get lost."""
+    """A record that is blank in every field read is skipped, though."""
     _write_family(tmp_path, wave, [{}])
     _write_people(tmp_path, (wave,), 1)
     data = tmp_path / "family" / str(wave) / f"FAM{wave}.txt"
@@ -923,8 +923,8 @@ def test_an_amount_without_a_family_number_fails(tmp_path, wave):
 def test_a_damaged_individual_file_fails(tmp_path, place, content):
     """In the first person's record and in the last one's.
 
-    Damage in 1976 counts even if only 1994 is asked for. The message is
-    given in full, so it names no person.
+    Such damage in a field of 1976 counts even if only 1994 is asked for. The
+    message is given in full, so it names no person.
     """
     waves = (1976, 1994)
     for wave in waves:

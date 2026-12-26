@@ -43,7 +43,8 @@ The scheme changes, so compare codes only within a period:
   keeping only ``"no"`` leaves it out.
 
 A code that the codebook doesn't list for a field, or a blank, raises an
-error. :func:`code_answers` gives the answer for each listed code.
+error, unless the record is blank in every field read. :func:`code_answers`
+gives the answer for each listed code.
 
 Which fields cover each total
 -----------------------------
@@ -886,9 +887,10 @@ def family_accuracy_panel(
     ``code_<part>`` column for each of :data:`PARTS` follow; the module's
     text explains them. The columns are the same for any choice of waves.
 
-    ``panel[panel.any_assigned == "no"]`` keeps the amounts for which no
-    field marks an assignment. ``!= "yes"`` would also keep the undefined and
-    the not calculated ones.
+    ``panel[panel.any_assigned == "no"]`` keeps the amounts for which every
+    field the table has for that total says that nothing was assigned, or that
+    there was no such income. ``!= "yes"`` would also keep undefined and
+    uncalculated ones.
 
     That panel drops the rows whose amount PSID didn't calculate, so
     ``"not_calculated"`` shows up only where such a code stands beside an
@@ -896,16 +898,32 @@ def family_accuracy_panel(
     matched. With a later wave beside it, the 1968 fields are checked but
     reach no row. Wave 1968 alone raises an error, as it does there.
 
-    Raises :class:`ValueError` if a label in a family file has changed, if
-    nobody is found for a wave asked for, or if a field read here is damaged,
-    also in a family without people. Every wave of the individual file up to
-    the last one asked for is read, so a letter in any of them counts.
-    No message shows a value from a record, except an unlisted code.
+    Raises :class:`ValueError` if a label or a record fails a check, also the
+    record of a family without people, or if the individual file has nobody in
+    a family in a wave asked for from 1969 on. No message shows a value from a
+    record, except an unlisted code.
+
+    In a family file, the labels of the accuracy fields, and through 1993 also
+    those of the family number and the two amounts, are compared whole, apart
+    from the width of the gaps between words. From 1994 the number's label
+    must be one of two texts, and an amount's label must begin as expected;
+    capitals don't matter in either. If an amount's label ends in a year,
+    written 19xx or 20xx, that must be ``wave - 1``. The rest isn't compared.
+
+    The individual file is read for every wave up to the last one asked for,
+    if the labels of that wave are found. Text such as ``7X3`` in a field read
+    there raises an error, also in a wave that isn't asked for. The labels are
+    found by a few words and a year. If the label of a wave's usual weight has
+    changed, another weight of that wave can take its place without an error.
+    The labels of the 1968 number and the person number aren't compared.
 
     Some damage passes. A family record that is blank in every field read is
-    skipped, and a blank amount leaves out its row, as in that panel. In the
-    individual file, a blank or a word such as ``NA`` can pass as a missing
-    number. So can records that are lost, joined or cut off, and wrong numbers.
+    skipped, and a blank amount leaves out its row, as in that panel. A person
+    whose family number is whole but matches no family is left out in that
+    wave without an error. In the individual file, a number written like
+    ``2e0`` can pass, and a blank or a word such as ``NA`` can pass as a
+    missing number. Records that are lost, joined or cut off can pass too, and
+    so can wrong numbers, even ``inf`` as a weight.
     """
     use_waves = tuple(waves) if waves is not None else family.FAMILY_WAVES
     last = max(use_waves, default=0)
@@ -913,14 +931,16 @@ def family_accuracy_panel(
         raise ValueError(
             "Ask for a wave from 1969 on; the people of 1968 can't be matched."
         )
-    # The old readers' errors can show a value and don't name the wave, so
+    # Some errors of the old readers show a value and don't name the wave, so
     # both files are checked before that panel is built.
     accuracy = pd.concat(
         [_family_accuracy(wave, data_dir) for wave in sorted(set(use_waves))],
         ignore_index=True,
     )
     people = None
-    with suppress(UnicodeDecodeError):  # Reads the setup file only.
+    # This opens the individual file's setup file and data file but asks for no
+    # record, so an error in the setup file comes through.
+    with suppress(UnicodeDecodeError):
         panels.demographic_panel(data_dir=data_dir, nrows=0, max_period=last)
     with suppress(TypeError, ValueError):
         people = panels.demographic_panel(data_dir=data_dir, max_period=last)
