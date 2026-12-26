@@ -5,10 +5,12 @@ from __future__ import annotations
 import random
 import time
 from collections import Counter
+from collections.abc import Mapping
 from dataclasses import replace
 from datetime import date
 from types import SimpleNamespace
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -192,6 +194,16 @@ CASES = {
         *(date(2004, 6, 10), [2025, 2026], (), DISABILITY, (2026, 12)),
         *("yes", (8, 6), (8, 6)),
     ),
+    # 21 in June 2025. In March 2028, 11 quarters have passed, and the last 12
+    # hold three of 2025. In December 2027 they begin with January 2025.
+    "2004_with_the_quarter_of_21": (
+        *(date(2004, 6, 10), [], (quarters(2025, 3), quarters(2026, 3))),
+        *(DISABILITY, (2028, 3), "yes", (6, 6), (6, 6)),
+    ),
+    "2004_a_year_before_the_12": (
+        *(date(2004, 6, 10), [2024], (quarters(2025, 3), quarters(2026, 2))),
+        *(DISABILITY, (2027, 12), "no", (5, 6), (9, 6)),
+    ),
     "2_january_1996": (
         *(date(1996, 1, 2), years((2023, 2026)), THREE, DISABILITY),
         *((2026, 12), "yes", (19, 19), (19, 8)),
@@ -215,6 +227,46 @@ CASES = {
     "1964_with_39": (
         *(date(1964, 1, 2), years((2001, 2009)), (quarters(2000, 3),)),
         *(FULLY, (2026, 5), "no", (39, 40), None),
+    ),
+    # Exactly at an edge: the first of the 40 quarters is that of January
+    # 2017, and 24 years lie between 2001 and 2026.
+    "1980_from_the_first_of_the_40": (
+        *(B1980, [2002, *years((2017, 2021))], (), DISABILITY, (2026, 12)),
+        *("yes", (20, 20), (24, 24)),
+    ),
+    "1980_a_year_before_the_40": (
+        *(B1980, [2002, *years((2016, 2020))], (quarters(2021, 3),)),
+        *(DISABILITY, (2026, 12), "no", (19, 20), (27, 24)),
+    ),
+    "1980_fully_with_24": (
+        *(B1980, years((2002, 2007)), (), FULLY, (2026, 12)),
+        *("yes", (24, 24), None),
+    ),
+    "1980_fully_with_23": (
+        *(B1980, years((2002, 2006)), (quarters(2007, 3),), FULLY),
+        *((2026, 12), "no", (23, 24), None),
+    ),
+    # 21 on 31 December 2000, so 2001 counts as well.
+    "1_january_1980_fully_with_24": (
+        *(date(1980, 1, 1), years((2002, 2007)), (), FULLY, (2026, 12)),
+        *("no", (24, 25), None),
+    ),
+    "2000_fully_with_6": (
+        *(B2000, [2025], (quarters(2026, 2),), FULLY, (2026, 12)),
+        *("yes", (6, 6), None),
+    ),
+    "2000_fully_with_5": (
+        *(B2000, [2025], (quarters(2026, 1),), FULLY, (2026, 12)),
+        *("no", (5, 6), None),
+    ),
+    # The 13 quarters begin with October 2023.
+    "currently_with_one_quarter_of_2023": (
+        *(date(1990, 7, 1), [2023, 2024], (quarters(2025, 1),)),
+        *(CURRENTLY, (2026, 12), "yes", (6, 6), None),
+    ),
+    "currently_with_no_more_of_2023": (
+        *(date(1990, 7, 1), [2023, 2024], (), CURRENTLY, (2026, 12)),
+        *("no", (5, 6), None),
     ),
 }
 
@@ -285,6 +337,49 @@ def test_bounds_refuse_what_they_cannot_divide():
     for amount in (0, -1000, 1000.0, True):
         rows = (row(2007, 3500),)
         refused("BAD_AMOUNT", quarter_bounds, rows, {2007: amount})
+
+
+def test_bounds_name_a_career_or_amounts_of_another_kind():
+    for wrong in (None, [{"year": 2007, "wages": 3500}], [2007]):
+        refused("NOT_A_CAREER", quarter_bounds, wrong, AMOUNTS)
+    for wrong in (None, [(2007, 1000)]):
+        refused("BAD_AMOUNT", quarter_bounds, (row(2007, 3500),), wrong)
+
+
+def test_narrow_bounds_do_not_overflow():
+    # 47 years of four quarters are 188, which an int8 can't hold.
+    born, month = date(1960, 2, 2), month_index(2026, 12)
+    bounds = dict.fromkeys(range(1960, 1980), (0, 0))
+    bounds |= dict.fromkeys(range(1980, 2027), (4, 4))
+    narrow = {
+        np.int16(year): (np.int8(low), np.int8(high))
+        for year, (low, high) in bounds.items()
+    }
+    for some in (bounds, narrow):
+        assert quick_answer(some, somebody(born), FULLY, month) == "yes"
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    [
+        (float("nan"), float("nan")),
+        (4.0, 4.0),
+        (4, 0),
+        (0, 5),
+        (-1, 0),
+        (True, True),
+        ("4", "4"),
+        (4, 4, 4),
+        4,
+        None,
+    ],
+)
+def test_bounds_are_two_whole_numbers_from_zero_to_four(wrong):
+    person, month = somebody(B1980), month_index(2026, 12)
+    bounds = dict.fromkeys(range(1980, 2027), (4, 4))
+    assert quick_answer(bounds, person, FULLY, month) == "yes"
+    bounds[1981] = wrong
+    refused("BAD_BOUNDS", quick_answer, bounds, person, FULLY, month)
 
 
 # --- Unknown years -------------------------------------------------------
@@ -393,6 +488,14 @@ def test_births_before_1937_are_asked():
     del bounds[1936]
     assert quick_answer(bounds, before, FULLY, month) == "ask"
     assert quick_answer(bounds, after, FULLY, month) == "yes"
+
+
+def test_a_month_before_1937_has_no_rows_and_is_asked():
+    # Nobody has a row before 1937, so the career is empty.
+    born, month = date(1930, 5, 5), month_index(1936, 5)
+    assert quick_answer({}, somebody(born), FULLY, month) == "ask"
+    answer = question(somebody(born), ()).insured(7, FULLY, month)
+    assert answer == "entitlement_before_1968_unsupported"
 
 
 def test_unknown_years_before_1951_may_count_by_their_dollars():
@@ -528,6 +631,42 @@ def test_the_person_refuses_what_is_not_stated_or_not_a_period():
     assert somebody(born, (24_250, 24_260), (24_263, 24_300))
 
 
+def test_the_row_and_the_periods_name_what_they_lack():
+    born = date(1980, 5, 5)
+    stated = {"everybody_may_work": True, "nobody_is_blind": True}
+    for wrong in (None, []):
+        refused("NOT_A_TABLE", person_for_rule, home(born), wrong, **stated)
+    for name in vars(home(born)):
+        less = vars(home(born)).copy()
+        del less[name]
+        less = SimpleNamespace(**less)
+        refused("WRONG_COLUMNS", person_for_rule, less, periods(), **stated)
+
+
+@pytest.mark.parametrize(
+    ("wrong", "code"),
+    [
+        (7.0, "NOT_A_WHOLE_NUMBER"),
+        (True, "NOT_A_WHOLE_NUMBER"),
+        ("7", "NOT_A_WHOLE_NUMBER"),
+        (None, "NOT_A_WHOLE_NUMBER"),
+        (float("nan"), "NOT_A_WHOLE_NUMBER"),
+        (-7, "NOT_A_PERSON"),
+    ],
+)
+def test_the_id_of_a_row_is_checked_with_and_without_a_period(wrong, code):
+    # 7.0 and True once passed for the 7 and the 1 of the periods.
+    stated = {"everybody_may_work": True, "nobody_is_blind": True}
+    born = SimpleNamespace(**vars(home(B1980)), person_id=wrong)
+    one = periods((24_250, 24_260))
+    for table in (periods(), one, one.assign(person_id=1)):
+        refused(code, person_for_rule, born, table, **stated)
+    below = one.assign(person_id=-7)
+    refused("NOT_A_PERSON", person_for_rule, home(B1980), below, **stated)
+    right = SimpleNamespace(**vars(home(B1980)), person_id=np.int64(7))
+    assert person_for_rule(right, one, **stated).prior_disability_periods
+
+
 # --- Recovered people ----------------------------------------------------
 
 SPAN = (month_index(2021, 10), month_index(2027, 4))
@@ -572,6 +711,12 @@ def test_a_career_that_cannot_have_supported_the_period():
     outcome = the_rule(person, rows, DISABILITY, december)
     assert answer == outcome.unsupported.reason.value
     assert answer == "disability_boundary_assignments_unsupported"
+
+    # Unknown years later on can give the rule another reason.
+    others = [unknown(year) for year in years((2022, 2030))]
+    rows = career(B1980, 2030, others=others)
+    answer = question(person, rows).insured(7, DISABILITY, december)
+    assert answer == "unknown_earnings_years_decide_status"
 
     # A period on record that still runs: here the rule raises.
     disabled = replace(
@@ -657,6 +802,34 @@ def test_the_way_by_which_an_early_period_began(born, span, others, special):
     assert answer is outcome.result.disability.insured
 
 
+def test_the_younger_way_began_no_period_after_31():
+    # In April 2028 only 18 of the last 40 quarters count. 26 of the 48 since
+    # 21 are more than half, but at 32 that's no way any more. In December 2030
+    # it's 8 of 40, or 16 without the quarters of the period.
+    rows = career(YOUNG, 2030, years((2016, 2022)))
+    span = (month_index(2028, 4), month_index(2030, 1))
+    asked = question(somebody(YOUNG, span), rows)
+    assert asked.insured(7, DISABILITY, month_index(2030, 12)) is False
+    assert asked.tally == {("rule", "disability", "no"): 1}
+
+
+def test_an_earlier_period_without_20_of_40_is_taken_as_it_stands():
+    # 18 of 40 in April 2020, so only a blind person could have had it. The
+    # rule allows for that. In December 2028 the 40 quarters outside the period
+    # reach back to April 2012 and hold 25. With the period's own it's 8.
+    rows = career(
+        *(B1985, 2028, [*years((2012, 2015)), 2027, 2028]),
+        others=(quarters(2016, 2),),
+    )
+    start, month = month_index(2020, 4), month_index(2028, 12)
+    plain, person = somebody(B1985), somebody(B1985, (start, 12 * 2027))
+    assert question(plain, rows).insured(7, DISABILITY, start) is False
+    assert question(plain, rows).insured(7, DISABILITY, month) is False
+    assert question(person, rows).insured(7, DISABILITY, month) is True
+    decision = the_rule(person, rows, DISABILITY, month).result.disability
+    assert (decision.qc_count_lower, decision.required) == (25, 20)
+
+
 def test_a_second_early_period_after_one_by_the_younger_way():
     # The first period can leave the 40 quarters, so they may reach further
     # back than the count does. Only sure 20 of 40 tell the second one's way.
@@ -725,13 +898,147 @@ def test_the_question_refuses_by_name():
 
 
 @pytest.mark.parametrize(
-    "wrong", [{2020: 1400}, {2028: 1960}, {2028: 2000.0}, {2028: True}]
+    "wrong",
+    [
+        *({2020: 1400}, {2028: 1960}, {2028: 2000.0}, {2028: True}),
+        *({2020.0: 1410}, {2028: np.timedelta64(2030, "D")}),
+    ],
 )
 def test_the_question_refuses_amounts_that_the_rule_would(wrong):
     book = Book({7: career(B1980, 2030)})
     persons = {7: somebody(B1980)}
-    amounts = AMOUNTS | wrong
-    refused("BAD_AMOUNT", InsuredQuestion, book, persons, amounts)
+    refused("BAD_AMOUNT", InsuredQuestion, book, persons, wrong)
+    for wrong in (None, list(AMOUNTS.items())):
+        refused("BAD_AMOUNT", InsuredQuestion, book, persons, wrong)
+
+
+@pytest.mark.parametrize(
+    ("wrong", "code"),
+    [
+        (True, "NOT_A_WHOLE_NUMBER"),
+        (7.0, "NOT_A_WHOLE_NUMBER"),
+        ("7", "NOT_A_WHOLE_NUMBER"),
+        (None, "NOT_A_WHOLE_NUMBER"),
+        (-7, "NOT_A_PERSON"),
+    ],
+)
+def test_the_ids_of_the_persons_are_checked(wrong, code):
+    # True and 7.0 once passed for 1 and 7, because Python finds them equal.
+    persons = {np.int64(5): somebody(B1980)}
+    assert InsuredQuestion(Book({}), persons, AMOUNTS)
+    persons[wrong] = somebody(B1980)
+    refused(code, InsuredQuestion, Book({}), persons, AMOUNTS)
+
+
+def test_the_question_names_careers_and_persons_of_another_kind():
+    persons = {7: somebody(B1980)}
+    for wrong in (None, {7: career(B1980, 2030)}):
+        refused("NOT_A_CAREER", InsuredQuestion, wrong, persons, AMOUNTS)
+    for wrong in (None, [somebody(B1980)]):
+        refused("NOT_A_PERSON", InsuredQuestion, Book({}), wrong, AMOUNTS)
+    table = roster({7: (B1980, "female", 1.0, False)})
+    for some in (table, table.iloc[:0]):
+        refused("NOT_A_QUESTION", insured_counts, None, some, DISABILITY)
+    for some in ([7], []):
+        refused("NOT_A_QUESTION", missed_in, None, some, 2030)
+
+
+def test_an_id_below_zero_is_refused_even_if_the_count_could_answer():
+    rows, persons = career(B1980, 2030, years((2002, 2030))), {}
+    asked = InsuredQuestion(Book({-1: rows}), persons, AMOUNTS)
+    persons[-1] = somebody(B1980)
+    month = month_index(2030, 12)
+    refused("NOT_A_PERSON", asked.insured, -1, FULLY, month)
+    refused("NOT_A_PERSON", missed_in, asked, [-1], 2030)
+    assert not asked.tally
+
+
+def test_a_person_of_another_kind_is_named():
+    rows = career(B1980, 2030)
+    month = month_index(2030, 12)
+    bounds = quarter_bounds(rows, AMOUNTS)
+    for wrong in (None, home(B1980)):
+        refused("NOT_A_PERSON", quick_answer, bounds, wrong, FULLY, month)
+        refused("NOT_A_PERSON", question(wrong, rows).insured, 7, FULLY, month)
+    refused("BAD_BOUNDS", quick_answer, None, somebody(B1980), FULLY, month)
+
+
+class Changing(Mapping):
+    """Amounts that cost 10 dollars from the fourth reading on."""
+
+    readings = 0
+
+    def __iter__(self):
+        self.readings += 1
+        return iter(AMOUNTS)
+
+    def __len__(self):
+        return len(AMOUNTS)
+
+    def __getitem__(self, year):
+        return AMOUNTS[year] if self.readings < 4 else 10
+
+
+def test_the_amounts_are_those_that_were_checked():
+    # 50 dollars a year are no quarter, but five of 10 dollars each.
+    rows = [row(y, 50 if y > 2000 else 0) for y in range(1980, 2031)]
+    persons = {7: somebody(B1980)}
+    month = month_index(2030, 12)
+    asked = InsuredQuestion(Book({7: tuple(rows)}), persons, Changing())
+    assert asked.insured(7, CURRENTLY, month) is False
+    amounts = dict(AMOUNTS)
+    asked = InsuredQuestion(Book({7: tuple(rows)}), persons, amounts)
+    amounts.update(dict.fromkeys(amounts, 10))
+    assert asked.insured(7, CURRENTLY, month) is False
+
+
+def test_the_rule_is_asked_about_the_career_that_was_counted():
+    # 12 to 24 of the last 40 at first, then 40, which the rule would affirm.
+    past = years((2002, 2007), (2024, 2026))
+    hidden = [unknown(year) for year in (2021, 2022, 2023)]
+    careers = [
+        career(B1980, 2026, past, others=hidden),
+        career(B1980, 2026, years((2002, 2026))),
+    ]
+    turns = SimpleNamespace(career=lambda *_: careers.pop(0))
+    asked = InsuredQuestion(turns, {7: somebody(B1980)}, AMOUNTS)
+    month = month_index(2026, 12)
+    text = refused("CAREER_CHANGED", asked.insured, 7, DISABILITY, month)
+    assert "7" not in text
+
+
+@pytest.mark.parametrize("year", [1979, 1981])
+def test_a_row_more_or_less_is_another_career(year):
+    # A row before the birth, or none for 1981, only at the second look.
+    first = career(B1980, 2026, others=[unknown(2025), unknown(2026)])
+    second = {one.year: one for one in first}
+    if second.pop(year, None) is None:
+        second[year] = row(year)
+    turns = iter([first, tuple(second.values()), first, first[::-1]])
+    book = SimpleNamespace(career=lambda *_: next(turns))
+    asked = InsuredQuestion(book, {7: somebody(B1980)}, AMOUNTS)
+    month = month_index(2026, 12)
+    refused("CAREER_CHANGED", asked.insured, 7, CURRENTLY, month)
+    # Another order of the same rows is the same career.
+    answer = asked.insured(7, CURRENTLY, month)
+    assert answer == "unknown_earnings_years_decide_status"
+
+
+def test_a_career_may_be_a_one_time_iterator():
+    rows = career(B1980, 2026, others=[unknown(2025), unknown(2026)])
+    book = SimpleNamespace(career=lambda *_: iter(rows))
+    asked = InsuredQuestion(book, {7: somebody(B1980)}, AMOUNTS)
+    answer = asked.insured(7, CURRENTLY, month_index(2026, 12))
+    assert answer == "unknown_earnings_years_decide_status"
+
+
+def test_a_career_that_was_refused_for_a_hole_can_be_mended():
+    rows = career(B1980, 2030, years((2002, 2030)))
+    book = Book({7: tuple(one for one in rows if one.year != 2009)})
+    asked = InsuredQuestion(book, {7: somebody(B1980)}, AMOUNTS)
+    refused("YEAR_MISSING", asked.insured, 7, FULLY, month_index(2030, 12))
+    book.careers[7] = rows
+    assert asked.insured(7, FULLY, month_index(2029, 12)) is True
 
 
 def test_closed_years_are_kept_and_the_new_one_is_added():
@@ -816,7 +1123,8 @@ def test_the_counts_hold_everybody_who_is_not_entitled():
             *(B1980, 2026, [*past, 2025, 2026, 2024]),
             others=[unknown(y) for y in (2021, 2022, 2023)],
         ),
-        4: career(B1980, 2026, [*past, *years((2020, 2026))]),
+        # 20 of 40 in December, but 19 in September.
+        4: career(B1980, 2026, [*past, *years((2022, 2026))]),
         6: career(B2000, 2026, years((2024, 2026))),
         7: career(B1980, 2026, [*past, *years((2017, 2026))]),
     }
@@ -838,6 +1146,12 @@ def test_the_counts_hold_everybody_who_is_not_entitled():
     kinds = ["int64", "object", "int64", "object", "int64", "float64"]
     assert list(map(str, counts.dtypes)) == kinds
 
+    # Another order and one label for all rows change nothing.
+    mixed = table.iloc[::-1].set_index(pd.Index([5] * 7))
+    pd.testing.assert_frame_equal(
+        insured_counts(asked, mixed, DISABILITY), counts
+    )
+
     empty = insured_counts(asked, table.iloc[:0], DISABILITY)
     assert len(empty) == 0
     assert list(map(str, empty.dtypes)) == kinds
@@ -846,6 +1160,30 @@ def test_the_counts_hold_everybody_who_is_not_entitled():
     mixed = table.assign(year=[2025, *[2026] * 6])
     refused("WRONG_YEAR", insured_counts, asked, mixed, DISABILITY)
     refused("NOT_A_TEST", insured_counts, asked, table, InsuredTest.ALL)
+
+
+def test_the_counts_refuse_a_roster_of_other_people():
+    # The roster's age and sex, but the listed person's answer: a man of 36
+    # once stood in the row of the women of 46.
+    lives = {
+        1: career(B1980, 2026),
+        2: career(date(1990, 1, 5), 2026, [2025, 2026]),
+    }
+    persons = {1: somebody(B1980), 2: somebody(date(1990, 1, 5), sex="male")}
+    asked = InsuredQuestion(Book(lives), persons, AMOUNTS)
+    for born, sex in ((B1980, "male"), (date(1990, 1, 5), "female")):
+        table = roster(
+            {1: (B1980, "female", 1.0, False), 2: (born, sex, 1.0, False)}
+        )
+        text = refused(
+            "ANOTHER_PERSON", insured_counts, asked, table, CURRENTLY
+        )
+        assert "1 row(s)" in text
+    # A person who says nothing about sex contradicts neither.
+    persons[2] = replace(persons[2], sex=None)
+    counts = insured_counts(asked, table, CURRENTLY)
+    assert counts["answer"].to_list() == ["yes", "no"]
+    refused("NOT_A_TABLE", insured_counts, asked, None, CURRENTLY)
 
 
 def test_who_is_missed_by_december():
@@ -877,6 +1215,19 @@ def test_who_is_missed_by_december():
     nobody = missed_in(asked, [], 2027)
     assert list(map(str, nobody.dtypes)) == ["int64", "int64"]
     refused("REPEATED_PERSON", missed_in, asked, [7, 7], 2027)
+    refused("NOT_A_LIST", missed_in, asked, None, 2027)
+
+
+def test_somebody_born_in_the_year_is_not_missed_by_december():
+    # There's no December before the birth, and no six quarters by October.
+    lives, persons = {}, {}
+    for number, born in ((7, date(2027, 1, 1)), (8, date(2027, 12, 31))):
+        lives[number] = career(born, 2027, [2027])
+        persons[number] = somebody(born)
+    asked = InsuredQuestion(Book(lives), persons, AMOUNTS)
+    assert len(missed_in(asked, [7, 8], 2027)) == 0
+    # Whoever is born later than the year isn't there yet.
+    refused("NOT_A_MONTH", missed_in, asked, [7], 2026)
 
 
 def test_a_refusal_is_neither_missed_by_december_nor_insured_later():

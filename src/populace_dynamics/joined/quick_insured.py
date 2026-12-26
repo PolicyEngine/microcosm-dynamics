@@ -6,15 +6,23 @@ a count, so this module counts first: once with the fewest quarters that each
 year's pay allows, and once with the most. If both counts give the same answer,
 that's the answer. Everybody else goes to the rule, and so does everybody of
 whom more is known than a birth date and a sex, because the rule may refuse
-such people and a count must not hide that.
+such people and a count must not hide that. Only an earlier period of
+disability can keep somebody from the rule: one that still runs, or one of
+which the count can't tell how it began.
+
+An earlier period of disability ends before full retirement age, and here that
+age is always today's: ``_fra_date`` in ``insured_status`` knows no other, and
+:func:`person_for_rule` passes none on. So a run with another full retirement
+age can't use this count for people with an earlier period of disability until
+both functions take the age. The count of everybody else doesn't use it.
 
 How the law counts (42 U.S.C. 413(a), 414(a) and (b), 423(c)(1)):
 
 * A year's quarters can be placed anywhere in that year, but not in a quarter
   that hasn't begun by the month asked about.
-* Fully insured: a quarter for each year after the one in which 21 is reached,
-  or after 1950, and before the year of the month or the one in which 62 is
-  reached. At least 6, at most 40.
+* Fully insured: a quarter for each year after that in which 21 is reached, or
+  after 1950 if that's later, and before that of the month, or that in which 62
+  is reached if that's earlier. At least 6, at most 40.
 * Currently insured: 6 of the 13 quarters that end with that of the month.
 * Insured for disability: fully insured, and 20 of the last 40 quarters.
   Before the quarter in which 31 is reached, half of the quarters since the
@@ -88,6 +96,9 @@ _FIRST_COUNTED_YEAR = 1951
 _FULL_YEAR_SELF_EMPLOYMENT = 400
 _TESTS = (InsuredTest.FULLY, InsuredTest.CURRENTLY, InsuredTest.DISABILITY)
 
+#: What a row says of a person, besides the id.
+_ROW = ("birth_year", "birth_month", "birth_day", "sex")
+
 _NOT_OVER = "earlier_period_not_over"
 _RULE_UNKNOWN = "period_rule_unknown"
 _CONTRADICTS = "career_contradicts_period"
@@ -109,6 +120,11 @@ _UNSAID = tuple(
 )
 
 Bounds = Mapping[int, tuple[int, int]]
+
+
+def _check_kind(value: object, kind: type, code: str, needed: str) -> None:
+    if not isinstance(value, kind):
+        raise JoinedRunError(code, f"{needed}, not {type(value).__name__}")
 
 
 # --- What each year's pay allows -----------------------------------------
@@ -159,8 +175,12 @@ def _new_bounds(
     known: Bounds,
 ) -> dict[int, tuple[int, int]]:
     """The bounds of the rows whose years aren't in ``known``."""
+    _check_kind(amounts, Mapping, "BAD_AMOUNT", "amounts map years to dollars")
+    needed = "a career holds rows of CareerYear"
+    _check_kind(career, Iterable, "NOT_A_CAREER", needed)
     bounds, seen = {}, set()
     for row in career:
+        _check_kind(row, CareerYear, "NOT_A_CAREER", needed)
         if row.year in seen:
             raise JoinedRunError("YEAR_TWICE", f"two rows for {row.year}")
         seen.add(row.year)
@@ -292,6 +312,24 @@ def _check_month(born: date, month: object) -> int:
     return month
 
 
+def _whole_bounds(bounds: Bounds) -> dict[int, tuple[int, int]]:
+    """The bounds in Python's whole numbers: NumPy's narrow ones overflow."""
+    _check_kind(bounds, Mapping, "BAD_BOUNDS", "bounds map years to quarters")
+    whole = {}
+    for year, pair in bounds.items():
+        try:
+            fewest, most = map(plain_int, pair)
+        except (TypeError, ValueError):
+            fewest, most = 1, 0
+        if not 0 <= fewest <= most <= 4:
+            raise JoinedRunError(
+                "BAD_BOUNDS",
+                "a year has a fewest and a most of 0 to 4 whole quarters",
+            )
+        whole[plain_int(year, "year")] = fewest, most
+    return whole
+
+
 def _check_years(bounds: Bounds, born: date, month: int) -> None:
     wanted = range(max(_FIRST_YEAR, born.year), month // 12 + 1)
     missing = [str(year) for year in wanted if year not in bounds]
@@ -299,7 +337,7 @@ def _check_years(bounds: Bounds, born: date, month: int) -> None:
         raise JoinedRunError(
             "YEAR_MISSING", f"a career has no row for {', '.join(missing)}"
         )
-    if min(bounds) < born.year:
+    if min(bounds, default=born.year) < born.year:
         raise JoinedRunError(
             "ROW_BEFORE_BIRTH", "a career has a row before the year of birth"
         )
@@ -314,9 +352,18 @@ def quick_answer(
     or 1937 if later, up to that of ``month``.
     """
     _check_test(test)
+    _check_kind(person, Person, "NOT_A_PERSON", "the rule asks for a Person")
+    month = _check_month(person.birth_date, month)
+    bounds = _whole_bounds(bounds)
+    _check_years(bounds, person.birth_date, month)
+    return _quick(bounds, person, test, month)
+
+
+def _quick(
+    bounds: Bounds, person: Person, test: InsuredTest, month: int
+) -> str:
+    """:func:`quick_answer` for what has been checked."""
     born = person.birth_date
-    month = _check_month(born, month)
-    _check_years(bounds, born, month)
     if not _is_plain(person) or not _countable(born, month):
         return "ask"
     bounds = _without_birth_year(bounds, born)
@@ -347,12 +394,9 @@ def _period(start: int, end: int, born: date, sex: Sex) -> DisabilityPeriod:
     return DisabilityPeriod(as_date(start), after - timedelta(days=1))
 
 
-def _check_periods(row: Any, periods: pd.DataFrame) -> None:
+def _check_periods(people: set[str], periods: pd.DataFrame) -> None:
     check_rows("disability_periods", periods)
-    people = set(periods["person_id"]) | (
-        {row.person_id} if hasattr(row, "person_id") else set()
-    )
-    if len(people) > 1:
+    if len(people | {*map(person_text, periods["person_id"])}) > 1:
         raise JoinedRunError(
             "ANOTHER_PERSON", "the periods aren't all of this person"
         )
@@ -379,7 +423,8 @@ def person_for_rule(
 
     ``row`` has the attributes ``birth_year``, ``birth_month``, ``birth_day``
     and ``sex``. ``periods`` are this person's rows of ``disability_periods``
-    that ended in a recovery.
+    that ended in a recovery. If ``row`` has a ``person_id`` as well, it has to
+    be theirs.
 
     With ``everybody_may_work``, 42 U.S.C. 414(c), on workers without a number,
     applies to nobody. Without it that stays unknown, and the rule refuses. The
@@ -396,15 +441,24 @@ def person_for_rule(
         raise JoinedRunError(
             "RIGHT_TO_WORK_NOT_STATED", "everybody_may_work is true or false"
         )
+    _check_kind(periods, pd.DataFrame, "NOT_A_TABLE", "periods are a table")
+    missing = [name for name in _ROW if not hasattr(row, name)]
+    if missing:
+        raise JoinedRunError(
+            "WRONG_COLUMNS", f"a person's row has no {', '.join(missing)}"
+        )
     try:
         sex = Sex(row.sex)
     except ValueError:
         raise JoinedRunError("BAD_WORD", "sex is female or male") from None
     born = as_date(month_index(row.birth_year, row.birth_month), row.birth_day)
+    people = (
+        {person_text(row.person_id)} if hasattr(row, "person_id") else set()
+    )
     spans = ()
     # Most people have none, and the full check of a table takes longer.
     if len(periods) or {*periods} != {*TABLES["disability_periods"]}:
-        _check_periods(row, periods)
+        _check_periods(people, periods)
         spans = periods[["start_month", "end_month"]].itertuples(
             index=False, name=None
         )
@@ -492,14 +546,17 @@ class InsuredQuestion:
     ``careers`` has a method ``career(person_id, through)`` that gives a
     ``CareerYear`` for every year from birth, or 1937 if later, to the year
     ``through``. ``persons`` maps an id to its ``Person``, and each answer goes
-    by the one that's there at that time. ``amounts`` maps a year to what a
-    quarter costs; the published amounts can't be others.
+    by the one that's there at that time. The ids are checked here, at the
+    start. ``amounts`` maps a year to what a quarter costs; the published
+    amounts can't be others. They're copied.
 
     ``tally`` counts the answers by where they came from ("count", "rule", or
     "neither" for somebody who couldn't be asked), test and answer.
 
-    Bounds of years before the one that is asked about are kept, because a
-    closed year doesn't change.
+    Bounds of years before the one that is asked about are kept, so a closed
+    year mustn't change: the count wouldn't see it. The rule is asked about the
+    whole career once more, and ``CAREER_CHANGED`` is raised if that has other
+    years or bounds than the count.
     """
 
     def __init__(
@@ -508,7 +565,21 @@ class InsuredQuestion:
         persons: Mapping[int, Person],
         amounts: Mapping[int, int],
     ):
+        if not callable(getattr(careers, "career", None)):
+            raise JoinedRunError(
+                "NOT_A_CAREER", "careers have a method career(id, through)"
+            )
+        needed = "persons map ids to a Person"
+        _check_kind(persons, Mapping, "NOT_A_PERSON", needed)
+        for person_id in persons:
+            person_text(person_id)  # True equals 1, so it would pass for it.
+        needed = "amounts map years to dollars"
+        _check_kind(amounts, Mapping, "BAD_AMOUNT", needed)
         try:
+            amounts = {
+                plain_int(year, "year"): plain_int(amount, "an amount")
+                for year, amount in amounts.items()
+            }
             # Asks for no year's quarters, only whether the rule takes these.
             coverage_years(
                 Person(date(2000, 1, 1)),
@@ -520,7 +591,7 @@ class InsuredQuestion:
             raise JoinedRunError("BAD_AMOUNT", str(error)) from None
         self._careers = careers
         self._persons = persons
-        self._amounts = dict(amounts)
+        self._amounts = amounts
         self._closed: dict[int, dict[int, tuple[int, int]]] = {}
         self.tally: Counter[tuple[str, str, str]] = Counter()
 
@@ -533,27 +604,37 @@ class InsuredQuestion:
         rule's own reason, or one of these: ``earlier_period_not_over`` if a
         period of disability still runs in ``month``; ``period_rule_unknown``
         if the count can't tell by which way a period before 31 began; and
-        ``career_contradicts_period`` if the career can't have supported a
-        period. A period that begins after ``month`` is left out.
+        ``career_contradicts_period`` if the career can't have supported the
+        current period that the person states. A period that begins after
+        ``month`` is left out.
+
+        The rule takes an earlier period if the career could have supported it
+        for a blind person, who needs only to be fully insured. Otherwise it
+        gives a reason of its own.
         """
         _check_test(test)
-        person_id = plain_int(person_id, "person id")
-        if person_id not in self._persons:
-            raise JoinedRunError(
-                "PERSON_NOT_LISTED", "a question about somebody not listed"
-            )
-        person = self._persons[person_id]
+        person_id, person = self._listed(person_id)
         month = _check_month(person.birth_date, month)
         source, answer = self._answer(person_id, person, test, month)
         word = {True: "yes", False: "no"}.get(answer, answer)
         self.tally[source, test.value, word] += 1
         return answer
 
+    def _listed(self, person_id: object) -> tuple[int, Person]:
+        """The id as a plain whole number, and the person it stands for."""
+        person_id = int(person_text(person_id))
+        if person_id not in self._persons:
+            raise JoinedRunError(
+                "PERSON_NOT_LISTED", "a question about somebody not listed"
+            )
+        person = self._persons[person_id]
+        _check_kind(person, Person, "NOT_A_PERSON", "persons hold a Person")
+        return person_id, person
+
     def _answer(
         self, person_id: int, person: Person, test: InsuredTest, month: int
     ) -> tuple[str, bool | str]:
-        bounds = self._bounds(person_id, month // 12)
-        _check_years(bounds, person.birth_date, month)
+        bounds = self._bounds(person_id, person.birth_date, month)
         if person.prior_disability_periods:
             begun = tuple(
                 period
@@ -566,34 +647,54 @@ class InsuredQuestion:
             if begun is None:
                 return "neither", _RULE_UNKNOWN
             person = replace(person, prior_disability_periods=begun)
-        quick = quick_answer(bounds, person, test, month)
+        quick = _quick(bounds, person, test, month)
         if quick != "ask":
             return "count", quick == "yes"
-        return "rule", self._ask(person_id, person, test, month)
+        return "rule", self._ask(person_id, person, test, month, bounds)
 
-    def _bounds(
-        self, person_id: int, year: int
-    ) -> Mapping[int, tuple[int, int]]:
-        """The bounds up to ``year``, and perhaps of later closed years."""
-        closed = self._closed.setdefault(person_id, {})
+    def _bounds(self, person_id: int, born: date, month: int) -> Bounds:
+        """The bounds up to the month's year, perhaps of later ones too."""
+        year = month // 12
+        closed = self._closed.get(person_id, {})
         if year in closed:
+            _check_years(closed, born, month)
             return closed
-        new = _new_bounds(
+        bounds = closed | _new_bounds(
             self._careers.career(person_id, year), self._amounts, closed
         )
-        closed.update({y: pair for y, pair in new.items() if y < year})
-        return closed | new
+        _check_years(bounds, born, month)
+        self._closed[person_id] = {
+            y: pair for y, pair in bounds.items() if y < year or y in closed
+        }
+        return bounds
 
     def _ask(
-        self, person_id: int, person: Person, test: InsuredTest, month: int
+        self,
+        person_id: int,
+        person: Person,
+        test: InsuredTest,
+        month: int,
+        counted: Bounds,
     ) -> bool | str:
-        at = as_date(month)
+        at, year = as_date(month), month // 12
+        career = self._careers.career(person_id, year)
+        _check_kind(career, Iterable, "NOT_A_CAREER", "a career holds rows")
+        career = tuple(career)
+        asked, counted = (
+            {y: pair for y, pair in bounds.items() if y <= year}
+            for bounds in (quarter_bounds(career, self._amounts), counted)
+        )
+        if asked != counted:
+            raise JoinedRunError(
+                "CAREER_CHANGED",
+                "the rule would get another career than the count had",
+            )
         try:
             status = career_insured_status(
                 person_text(person_id),
                 1,
                 person,
-                self._careers.career(person_id, month // 12),
+                career,
                 at,
                 tests=(test,),
                 quarter_amounts=self._amounts,
@@ -609,6 +710,16 @@ class InsuredQuestion:
 
 # --- Many people ---------------------------------------------------------
 
+_NO_QUESTION = ("NOT_A_QUESTION", "ask an InsuredQuestion")
+
+
+def _is_another(person: Person, row: Any) -> bool:
+    """Whether a roster's row has another birth date or sex than the person."""
+    born = date(row.birth_year, row.birth_month, row.birth_day)
+    return born != person.birth_date or (
+        person.sex is not None and person.sex.value != row.sex
+    )
+
 
 def insured_counts(
     question: InsuredQuestion, roster: pd.DataFrame, test: InsuredTest
@@ -616,10 +727,13 @@ def insured_counts(
     """How many people are insured on 31 December of the roster's year.
 
     A row for each ``year``, ``sex``, ``age`` and ``answer`` (yes, no,
-    refused), with ``people`` and ``weight``. Whoever is ``di_entitled`` is
-    left out, everybody else is in one row.
+    refused) that occurs, with ``people`` and ``weight``. Whoever is
+    ``di_entitled`` is left out, everybody else is in one row. The roster has
+    to give the birth dates and sexes of the persons that ``question`` has.
     """
     _check_test(test)
+    _check_kind(question, InsuredQuestion, *_NO_QUESTION)
+    _check_kind(roster, pd.DataFrame, "NOT_A_TABLE", "a roster is a table")
     groups = [
         name for name, columns in ROSTER.items() if columns.keys() <= {*roster}
     ]
@@ -629,9 +743,17 @@ def insured_counts(
         )
     year = roster["year"].iloc[0] if len(roster) else 1
     check_year(roster, year, groups=groups)
-    asked = roster.loc[
-        ~roster["di_entitled"], ["person_id", "year", "sex", "age", "weight"]
-    ]
+    asked = roster.loc[~roster["di_entitled"], [*ROSTER["core"]]]
+    others = sum(
+        _is_another(question._listed(row.person_id)[1], row)
+        for row in asked.itertuples(index=False)
+    )
+    if others:
+        raise JoinedRunError(
+            "ANOTHER_PERSON",
+            "the listed person has another birth date or sex in "
+            f"{others} row(s)",
+        )
     december = month_index(year, 12)
     words = {True: "yes", False: "no"}
     answers = [
@@ -665,16 +787,21 @@ def missed_in(
     pay of ``year`` isn't drawn yet. This asks again once it is, and names
     those of ``people``, a list of ids, who weren't insured for disability in
     December but are in January, April, July or October. ``first_month`` is
-    the first of these months. Somebody without an answer in December isn't
-    here.
+    the first of these months with a yes. Somebody without an answer in
+    December isn't here, nor is anybody born in ``year``: a year holds four
+    quarters, and it takes six.
     """
     test = InsuredTest.DISABILITY
     december = month_index(year, 1) - 1
+    _check_kind(question, InsuredQuestion, *_NO_QUESTION)
+    _check_kind(people, Iterable, "NOT_A_LIST", "people is a list of ids")
     ids = [plain_int(person_id, "person id") for person_id in people]
     if len(set(ids)) < len(ids):
         raise JoinedRunError("REPEATED_PERSON", "somebody is listed twice")
     rows = []
     for person_id in sorted(ids):
+        if question._listed(person_id)[1].birth_date.year == year:
+            continue
         if question.insured(person_id, test, december) is not False:
             continue
         for month in range(december + 1, december + 13, 3):
