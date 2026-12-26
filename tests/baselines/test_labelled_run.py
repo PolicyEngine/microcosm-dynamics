@@ -14,7 +14,7 @@ import json
 import re
 from collections import Counter
 from fractions import Fraction
-from functools import cache, wraps
+from functools import cache, partial, wraps
 from types import SimpleNamespace
 
 import numpy as np
@@ -37,6 +37,7 @@ from populace_dynamics.baselines.labelled_run import (
     increase_years,
     run_labelled,
 )
+from populace_dynamics.cola_track_a import benefits as shared_benefits
 from populace_dynamics.cola_track_a import run_track_a
 from populace_dynamics.cola_track_a.benefits import (
     AuxiliaryRule,
@@ -52,6 +53,7 @@ from populace_dynamics.cola_track_a.config import (
     TRACK_A_LABELS,
     TrackAConfig,
 )
+from populace_dynamics.cola_track_a.opening import OpeningStockRecord
 from populace_dynamics.cola_track_a.runner import a1_parameter_block
 from populace_dynamics.estimates.cola_age_profile import (
     ColaAgeProfileConfig,
@@ -202,10 +204,30 @@ def test_an_increase_below_zero_before_the_first_cut_is_refused():
 
 @pytest.mark.parametrize("rule", [None, "", "floor", 0, True, ["refuse"]])
 def test_the_rule_for_no_increase_has_to_be_named(rule):
-    refused(
+    error = refused(
         lambda: run_labelled(TR2026, TrackAConfig(), no_increase=rule),
         "no_increase_rule_missing",
     )
+    assert "less than or equal to the cut" in str(error)
+
+
+@pytest.mark.parametrize(
+    ("rate", "stopped"), [(0.01, True), (0.0101, False), (0.0099, True)]
+)
+def test_refuse_stops_at_an_increase_up_to_the_cut(rate, stopped):
+    """An increase of 1 percent leaves nothing after a cut of 1 point."""
+    source = SimpleNamespace(rate_for_determination_year=lambda year: rate)
+    config = TrackAConfig(rows=("R0",), reference_year=2011)
+
+    def years(policy):
+        return labelled_run._increase_years_by_row(source, config, policy)
+
+    assert [item.year for item in years(FLOOR)["R0"]] == [2009, 2010, 2011]
+    if stopped:
+        error = refused(lambda: years(REFUSE), "increase_too_small")
+        assert error.years == (2009, 2010, 2011)
+    else:
+        assert years(REFUSE) == years(FLOOR)
 
 
 # --- one benefit -----------------------------------------------------------
@@ -848,6 +870,100 @@ def test_a_first_pass_amount_that_is_no_number_is_refused(
     assert error.person_ids == (first,)
 
 
+def two_small_passes():
+    """Rows and a calculator for 101 and 102, who get 1,200 and 2,400."""
+    amounts = {101: (100.0, 95.0), 102: (200.0, 190.0)}
+    rows = [
+        {
+            "person_id": person_id,
+            "basis": "projected",
+            "benefit_base": 12 * base,
+            "benefit_reform": 12 * base,
+            "benefit_components": {
+                "retired_worker": {"base": 12 * base, "reform": 12 * base}
+            },
+        }
+        for person_id, (base, _) in amounts.items()
+    ]
+    made = SimpleNamespace(
+        ctx=SimpleNamespace(cohort=SimpleNamespace(opening={})),
+        lookups=SimpleNamespace(final=pd.DataFrame(index=list(amounts))),
+        projected_person=lambda person_id, state: (
+            {"retired_worker": amounts[person_id]},
+            1,
+        ),
+    )
+    return rows, made
+
+
+LAWS = {"base": "without the cut", "reform": "with the cut"}
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf")])
+@pytest.mark.parametrize("part", ["total", "component"])
+@pytest.mark.parametrize("law", LAWS)
+@pytest.mark.parametrize("which", ["first", "second"])
+def test_an_amount_that_is_no_number_is_refused_in_each_place(
+    monkeypatch, which, law, part, bad
+):
+    """Eight places: two passes, two laws, the total and a component."""
+    rows, made = two_small_passes()
+    if which == "first" and part == "total":
+        rows[0][f"benefit_{law}"] = bad
+    elif which == "first":
+        rows[0]["benefit_components"]["retired_worker"][law] = bad
+    else:
+        name = "_totals" if part == "total" else "_yearly"
+        original = getattr(labelled_run, name)
+        calls = []
+
+        def changed(components):
+            """The first person's amounts with ``bad`` under this law."""
+            amounts = dict(original(components))
+            calls.append(components)
+            if len(calls) == 1:
+                amounts[law] = (
+                    bad if part == "total" else {"retired_worker": bad}
+                )
+            return amounts
+
+        monkeypatch.setattr(labelled_run, name, changed)
+        if part == "component":
+            # The total stays a number, so that the component alone stops it.
+            totals = {"base": 1200.0, "reform": 1140.0}
+            monkeypatch.setattr(labelled_run, "_totals", lambda _: totals)
+    error = refused(
+        lambda: labelled_run._reformed_rows(rows, made, row_id="R0"),
+        "amount_not_finite",
+    )
+    assert error.person_ids == (101,)
+    assert f"{which} pass, {LAWS[law]}: 1 person;" in f"{error};"
+
+
+def test_every_place_with_a_bad_amount_is_told_apart():
+    rows, made = two_small_passes()
+    rows[0]["benefit_reform"] = float("nan")
+    rows[1]["benefit_reform"] = float("inf")
+    part = rows[1]["benefit_components"]["retired_worker"]
+    part["base"] = float("-inf")
+    error = refused(
+        lambda: labelled_run._reformed_rows(rows, made, row_id="R0"),
+        "amount_not_finite",
+    )
+    assert error.person_ids == (101, 102)
+    assert "first pass, with the cut: 2 people" in str(error)
+    assert "first pass, without the cut: 1 person" in str(error)
+
+
+def test_two_good_passes_give_the_reformed_amounts():
+    rows, made = two_small_passes()
+    out = labelled_run._reformed_rows(rows, made, row_id="R0")
+    assert [row["benefit_base"] for row in out] == [1200, 2400]
+    assert [row["benefit_reform"] for row in out] == [1140, 2280]
+    parts = [row["benefit_components"]["retired_worker"] for row in out]
+    assert [part["reform"] for part in parts] == [1140, 2280]
+
+
 def people_refused(call):
     """The refusal gives counts, and nobody's number."""
     error = refused(call, "people_do_not_add_up")
@@ -928,42 +1044,360 @@ def test_a_person_paid_twice_is_refused(monkeypatch):
     assert "1 paid more than once" in people_refused(run_built)
 
 
+def checked(**change):
+    """Four people lists: 1 dies in 2011, and 2 and 3 live on."""
+    lists = {
+        "opening": [1, 2, 3],
+        "years": {2010: [1, 2, 3], 2011: [2, 3], 2012: [2, 3]},
+        "died": {2011: [1], 2012: []},
+        "paid": [2],
+    }
+    lists |= change
+    return labelled_run._check_people(
+        [{"person_id": person_id} for person_id in lists["paid"]],
+        row_id="R0",
+        opening_ids=lists["opening"],
+        ids_by_year=lists["years"],
+        death_log={
+            year: pd.DataFrame({"person_id": ids})
+            for year, ids in lists["died"].items()
+        },
+    )
+
+
+def test_four_lists_that_agree_give_the_counts():
+    assert checked() == {
+        "opening": 3,
+        "died": 1,
+        "alive": 2,
+        "with_benefit": 1,
+        "without_benefit": 1,
+    }
+    # The years can come in any order.
+    years = {2012: [2, 3], 2010: [1, 2, 3], 2011: [2, 3]}
+    assert checked(years=years) == checked()
+
+
 @pytest.mark.parametrize(
-    ("change", "fault"),
+    ("change", "fault", "years"),
     [
-        ({}, None),
-        ({"opening": [1, 2, 3, 3]}, "1 at the start more than once"),
-        ({"alive": [2, 3, 3]}, "1 alive more than once"),
-        ({"died": [1, 1]}, "1 died more than once"),
-        ({"paid": [2, 2]}, "1 paid more than once"),
-        ({"died": [1, 2]}, "1 both dead and alive"),
-        ({"alive": [2]}, "1 at the start and neither dead nor alive"),
-        ({"opening": [1, 2]}, "1 dead or alive and not at the start"),
-        ({"paid": [1, 2]}, "1 paid without being alive"),
+        ({"opening": [1, 2, 3, 3]}, "1 at the start more than once", ()),
+        (
+            {"years": {2010: [1, 2, 3], 2011: [2, 3, 3], 2012: [2, 3]}},
+            "1 alive more than once",
+            (),
+        ),
+        ({"died": {2011: [1, 1]}}, "1 died more than once", ()),
+        ({"paid": [2, 2]}, "1 paid more than once", ()),
+        # Person 4 is lost before the first year, which has the other three.
+        (
+            {"opening": [1, 2, 3, 4]},
+            "1 at the start and not in the first year",
+            (),
+        ),
+        ({"opening": [1, 2]}, "1 in the first year and not at the start", ()),
+        (
+            {"years": {2010: [1, 2, 3], 2011: [2, 3], 2012: [2, 3, 4]}},
+            "1 new in a later year",
+            (2012,),
+        ),
+        ({"died": {2011: []}}, "1 gone without a death in that year", (2011,)),
+        ({"died": {}}, "1 gone without a death in that year", (2011,)),
+        (
+            {"died": {2011: [1], 2012: [3]}},
+            "1 dead without going in that year",
+            (2012,),
+        ),
+        # A stranger's death, also in a year that nobody projected.
+        (
+            {"died": {2011: [1, 9]}},
+            "1 dead without going in that year",
+            (2011,),
+        ),
+        (
+            {"died": {2011: [1], 2013: [2]}},
+            "1 dead without going in that year",
+            (2013,),
+        ),
+        ({"paid": [1, 2]}, "1 paid without being alive", ()),
     ],
 )
-def test_each_break_in_the_identities_stops_the_run(change, fault):
-    """Four people lists with one fault each, so no check hides another."""
-    lists = {"opening": [1, 2, 3], "died": [1], "alive": [2, 3], "paid": [2]}
-    lists |= change
+def test_each_break_in_the_identities_stops_the_run(change, fault, years):
+    """One fault in each case, so no check hides another."""
+    error = refused(lambda: checked(**change), "people_do_not_add_up")
+    assert str(error).split("; ")[1] == fault
+    assert error.years == years
 
-    def check():
-        return labelled_run._check_people(
-            [{"person_id": person_id} for person_id in lists["paid"]],
-            row_id="R0",
-            opening_ids=lists["opening"],
-            alive_ids=lists["alive"],
-            death_log={
-                2012 + n: pd.DataFrame({"person_id": [person_id]})
-                for n, person_id in enumerate(lists["died"])
-            },
+
+def test_each_death_is_in_the_year_in_which_the_person_goes():
+    """3 goes in 2011 and 1 in 2012, and not the other way round."""
+    years = {2010: [1, 2, 3], 2011: [1, 2], 2012: [2]}
+    assert checked(years=years, died={2011: [3], 2012: [1]})["died"] == 2
+    error = refused(
+        lambda: checked(years=years, died={2011: [1], 2012: [3]}),
+        "people_do_not_add_up",
+    )
+    assert "2 gone without a death in that year" in str(error)
+    assert "2 dead without going in that year" in str(error)
+    assert error.years == (2011, 2012)
+
+
+#: What isn't a person's number: ``int`` would cut 101.7 to 101 and read
+#: ``True`` as 1.
+NO_NUMBERS = [101.7, float("nan"), float("inf"), None, pd.NA, True, "101"]
+
+
+@pytest.mark.parametrize("bad", NO_NUMBERS, ids=repr)
+@pytest.mark.parametrize("where", ["opening", "years", "died", "paid"])
+def test_only_whole_numbers_name_people(where, bad):
+    lists = {
+        "opening": [101, 102, bad],
+        "years": {2010: [101, 102, bad], 2011: [102]},
+        "died": {2011: pd.Series([101, bad], dtype=object)},
+        "paid": [102, bad],
+    }
+    good = {
+        "opening": [101, 102],
+        "years": {2010: [101, 102], 2011: [102]},
+        "died": {2011: [101]},
+        "paid": [102],
+    }
+    assert checked(**good)["alive"] == 1
+    error = refused(
+        lambda: checked(**good | {where: lists[where]}),
+        "person_number_unusable",
+    )
+    assert "1 of" in str(error)
+    assert error.person_ids == ()
+
+
+def test_the_review_s_stranger_in_the_death_log_is_refused():
+    """101 and 102 at the start, 102 alive, and 101.7 dead."""
+    error = refused(
+        lambda: checked(
+            opening=[101, 102],
+            years={2010: [101, 102], 2011: [102]},
+            died={2011: [101.7]},
+            paid=[102],
+        ),
+        "person_number_unusable",
+    )
+    assert "deaths of 2011" in str(error)
+
+
+def test_whole_numbers_of_every_kind_name_people():
+    counts = checked(
+        opening=np.array([1, 2, 3], dtype=np.int32),
+        years={
+            2010: pd.Series([1, 2, 3], dtype="Int64"),
+            2011: pd.Series([2.0, 3.0]),
+        },
+        died={2011: np.array([1], dtype=np.int64)},
+        paid=[2],
+    )
+    assert counts["alive"] == 2
+
+
+# --- a whole run of three people --------------------------------------------
+
+
+class TinyRun:
+    """A run of three retired workers from 2010 to 2012, without a projection.
+
+    104 dies in 2011 and 101 in 2012. A test can change what the projection
+    gives back (``slices`` and ``log``) and what it starts from (``persons``,
+    ``opening``, ``records`` and ``careers``).
+    """
+
+    config = TrackAConfig(rows=("R0",), draw_indices=(0,), reference_year=2012)
+    ids = {2010: [101, 102, 104], 2011: [101, 102], 2012: [102]}
+    deaths = {2011: [104], 2012: [101]}
+
+    def __init__(self):
+        self.persons = pd.DataFrame(
+            {
+                "person_id": [101, 102, 104],
+                "family_unit_id": [7, 7, 8],
+                "birth_year": 1944,
+                "ss_receipt_opening": True,
+            }
+        )
+        self.opening = self.slice(2010)
+        self.careers = {}
+        self.records = {
+            person_id: OpeningStockRecord(
+                person_id=person_id,
+                status="retired_worker",
+                component="retired_worker",
+                observed_annual_amount=12000.0,
+                clock_year=2006,
+                clock_rule="INVENTED",
+                entitlement_year=2006,
+                entitlement_clamped=False,
+            )
+            for person_id in (101, 102, 104)
+        }
+        self.slices = [self.slice(year) for year in self.ids]
+        self.log = {
+            year: pd.DataFrame({"person_id": ids})
+            for year, ids in self.deaths.items()
+        }
+
+    def slice(self, year):
+        frame = pd.DataFrame({"person_id": self.ids[year]})
+        return frame.assign(
+            year=year, birth_year=1944, weight=1.5, spouse_person_id=None
         )
 
-    if fault is None:
-        assert check()["without_benefit"] == 1
+    def run(self, monkeypatch):
+        baseline = get_baseline(TR2026)
+        cohort = SimpleNamespace(
+            persons=self.persons,
+            persons_by_id=self.persons.set_index("person_id", drop=False),
+            initial_slice=self.opening,
+            opening=self.records,
+            careers=self.careers,
+            start_year=2010,
+        )
+        model = SimpleNamespace(provenance={"age_convention": "INVENTED"})
+        inputs = SimpleNamespace(
+            baseline=cola_2026(),
+            params=None,
+            population_mortality=model,
+            provenance={"baseline": "INVENTED"},
+            cohorts_by_wave=lambda: {2011: cohort},
+        )
+
+        def project(inputs, config, *, draw_index, death_log):
+            death_log[2011] = self.log
+            panel = pd.concat(self.slices, ignore_index=True)
+            slices = tuple(self.slices)
+            return {2011: SimpleNamespace(slices=slices, panel=panel)}
+
+        monkeypatch.setattr(labelled_run, "_project", project)
+        monkeypatch.setattr(
+            labelled_run, "check_mortality", lambda *_: {2012: "INVENTED"}
+        )
+        return labelled_run._run_inputs(baseline, inputs, self.config, FLOOR)
+
+
+def test_three_people_run_through(monkeypatch):
+    run = TinyRun().run(monkeypatch)
+    (row,) = run.rows["R0"].to_dict("records")
+    # No increase in 2009 or 2010, and 3.6 percent, less the cut, in 2011.
+    assert row["person_id"] == 102
+    assert row["benefit_base"] == pytest.approx(12 * 1036)
+    assert row["benefit_reform"] == pytest.approx(12 * 1026)
+    counts = run.record["people"]["R0"]["0"]
+    assert (counts["opening"], counts["died"], counts["alive"]) == (3, 2, 1)
+
+
+def test_the_first_year_is_compared_with_the_cohort_s_own_start(monkeypatch):
+    """105 is at the start and in no simulated year, nor among the dead."""
+    tiny = TinyRun()
+    lost = tiny.opening.iloc[[0]].assign(person_id=105)
+    tiny.opening = pd.concat([tiny.opening, lost], ignore_index=True)
+    error = refused(lambda: tiny.run(monkeypatch), "people_do_not_add_up")
+    assert "4 at the start" in str(error)
+    assert "1 at the start and not in the first year" in str(error)
+    assert error.row == "R0"
+
+
+def test_a_run_compares_the_deaths_year_by_year(monkeypatch):
+    tiny = TinyRun()
+    tiny.log = {2011: tiny.log[2012], 2012: tiny.log[2011]}
+    error = refused(lambda: tiny.run(monkeypatch), "people_do_not_add_up")
+    assert error.years == (2011, 2012)
+
+
+def test_a_year_with_nobody_left_is_the_next_year(monkeypatch):
+    """The empty table of 2012 can't say its year, and two died in it."""
+    tiny = TinyRun()
+    tiny.slices[2] = tiny.slices[2].iloc[:0]
+    tiny.log[2012] = pd.DataFrame({"person_id": [102, 101]})
+    run = tiny.run(monkeypatch)
+    counts = run.record["people"]["R0"]["0"]
+    assert (counts["opening"], counts["died"], counts["alive"]) == (3, 3, 0)
+    assert run.rows["R0"].empty
+
+
+def test_a_year_without_a_table_isn_t_passed_over(monkeypatch):
+    """The slice of 2011 is missing, and with it the year 104 went."""
+    tiny = TinyRun()
+    del tiny.slices[1]
+    error = refused(lambda: tiny.run(monkeypatch), "people_do_not_add_up")
+    assert "dead without going in that year" in str(error)
+
+
+def put(frame, column, value):
+    """The table with ``value`` in the first row of ``column``."""
+    frame = frame.astype({column: object})
+    frame.iloc[0, frame.columns.get_loc(column)] = value
+    return frame
+
+
+@pytest.mark.parametrize(
+    ("table", "column", "value", "text"),
+    [
+        ("persons", "person_id", 101.7, "the people's table"),
+        ("persons", "person_id", 102, "1 more than once"),
+        ("persons", "family_unit_id", 7.5, "family_unit_id"),
+        ("persons", "family_unit_id", None, "family_unit_id"),
+        ("opening", "person_id", True, "the start"),
+        ("opening", "person_id", 102, "1 more than once"),
+        ("year", "person_id", 101.7, "the year 2011"),
+        ("year", "person_id", 102, "1 more than once"),
+        ("year", "spouse_person_id", 102.7, "spouse_person_id"),
+        ("deaths", "person_id", 101.7, "the deaths of 2011"),
+        ("deaths", "person_id", None, "the deaths of 2011"),
+    ],
+)
+def test_every_table_with_people_is_checked_at_the_entry(
+    monkeypatch, table, column, value, text
+):
+    tiny = TinyRun()
+    if table == "year":
+        tiny.slices[1] = put(tiny.slices[1], column, value)
+    elif table == "deaths":
+        tiny.log[2011] = put(tiny.log[2011], column, value)
     else:
-        error = refused(check, "people_do_not_add_up")
-        assert str(error).endswith(f"; {fault}")
+        setattr(tiny, table, put(getattr(tiny, table), column, value))
+    error = refused(lambda: tiny.run(monkeypatch), "person_number_unusable")
+    assert text in str(error)
+
+
+@pytest.mark.parametrize("bad", [101.7, True, None, "101"], ids=repr)
+@pytest.mark.parametrize(
+    ("table", "text"),
+    [("careers", "the careers"), ("records", "the benefits at the start")],
+)
+def test_the_keys_of_careers_and_first_benefits_are_checked(
+    monkeypatch, table, text, bad
+):
+    """Under 101.7 nobody finds 101's pay, which would count as none."""
+    tiny = TinyRun()
+    tiny.careers = {101: {1990: 20000.0}}
+    entries = dict(getattr(tiny, table))
+    entries[bad] = entries.pop(101)
+    setattr(tiny, table, entries)
+    error = refused(lambda: tiny.run(monkeypatch), "person_number_unusable")
+    assert f"{text}: 1 of {len(entries)}" in str(error)
+
+
+@pytest.mark.parametrize("table", ["persons", "opening", "year", "deaths"])
+def test_a_table_without_person_ids_is_refused(monkeypatch, table):
+    tiny = TinyRun()
+    if table == "year":
+        tiny.slices[1] = tiny.slices[1].rename(columns={"person_id": "id"})
+    elif table == "deaths":
+        tiny.log[2011] = pd.DataFrame({"id": [104]})
+    else:
+        frame = getattr(tiny, table).rename(columns={"person_id": "id"})
+        if table == "persons":
+            # The lookup by number needs the column, the check comes first.
+            frame["person_id"] = None
+        setattr(tiny, table, frame)
+    refused(lambda: tiny.run(monkeypatch), "person_number_unusable")
 
 
 # --- the 2008 baseline stays as it is --------------------------------------
@@ -981,60 +1415,284 @@ def registered_run():
     return run_track_a(inputs, config=config)
 
 
-#: Rows of the registered calculator, to the cent, as 367a0efc gave them:
-#: people, and the start of the hash of their amounts and the counters.
-REGISTERED_AMOUNTS = {
-    ("R0", 0): (113, "ae1f6913c08b9872"),
-    ("R1", 0): (113, "2b971d867e53fa8e"),
-    ("R2", 0): (113, "b1eda035e2ee04d1"),
-    ("R6", 0): (110, "7d7daecd3d27a006"),
-    ("R0", 1): (100, "b28660f1b82241d5"),
-    ("R1", 1): (100, "f9998948e3b3bbc1"),
-    ("R2", 1): (100, "6729a08d9b281ab8"),
-    ("R6", 1): (97, "ba22c2c4f00bd280"),
+def exact(value):
+    """The same value with every float written out to its last digit."""
+    if isinstance(value, float):
+        return value.hex()
+    if isinstance(value, dict):
+        return {key: exact(item) for key, item in value.items()}
+    if isinstance(value, list | tuple):
+        return [exact(item) for item in value]
+    return value
+
+
+def fingerprint(rows, counters):
+    """The SHA-256 of whole rows and counters, with nothing rounded."""
+    text = json.dumps(exact([rows, counters]), sort_keys=True)
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+#: ``cola_track_a/benefits.py`` as it stood before it got ``AuxiliaryRule``
+#: (the file with SHA-256 fd346c15) gave these numbers, once, on macOS with
+#: Python 3.14: people, and the fingerprint of its rows and counters.  The
+#: wage index comes from a power, whose last digit can differ on another
+#: system.  Nothing here needs a margin for it: the average pay is cut to
+#: whole dollars and the benefit to dimes, and moving every wage index and
+#: every year of pay by one last digit changed none of the eight.
+REGISTERED_ROWS_EXACTLY = {
+    ("R0", 0): (
+        113,
+        "c25b8989575194f2a40b37c98ca24d2742ddf7c0a3b4710c8d1607ed143d36f4",
+    ),
+    ("R0", 1): (
+        100,
+        "565d1fcdb5e0d4ef669d83a225a8d6c8489a273ff7cf0aecc3db203bbd394d55",
+    ),
+    ("R1", 0): (
+        113,
+        "226e37b25ac4b97fd3a08f5f4be6fa1da5a03b1afd175b8fdb04c1a65c7dc211",
+    ),
+    ("R1", 1): (
+        100,
+        "704058faef375cba3a36ea5bea4b89dbb06c92490d3eeb70eb1d66347f0a6ec4",
+    ),
+    ("R2", 0): (
+        113,
+        "9d6ffec2237b4721a87bd1d85ddd80f9f9d6758e5e4d3b70bd337405c8e6a0f2",
+    ),
+    ("R2", 1): (
+        100,
+        "a3849c01306e946a29e5d9ebae95b6791288f809592e0cb2ffe148a29485d86a",
+    ),
+    ("R6", 0): (
+        110,
+        "b35bf27a084a8e1c00dc7dcafd01a7e7f75d6bcbeff38ca1c2b1c3470acc722c",
+    ),
+    ("R6", 1): (
+        97,
+        "da1e5adb054e1b3d04fe6fb4145d4812fb2ab9ecff254be19e4636d2b404756d",
+    ),
 }
 
 
-def test_the_registered_calculator_computes_what_it_did():
-    _, config, inputs = built(**LEGACY)
-    found = {}
-    for draw in config.draw_indices:
-        results = labelled_run._project(
-            inputs, config, draw_index=draw, death_log={}
-        )
-        for wave, result in results.items():
-            context = BenefitContext(
-                cohort=inputs.cohorts_by_wave()[wave],
-                params=inputs.params,
-                baseline=inputs.baseline,
-                config=config,
+@cache
+def projected_in_2008(rows, draw):
+    """One population's draw under the 2008 baseline, and its context."""
+    _, config, inputs = built(LEGACY["name"], rows, LEGACY["draws"])
+    ((wave, result),) = labelled_run._project(
+        inputs, config, draw_index=draw, death_log={}
+    ).items()
+    return result, BenefitContext(
+        cohort=inputs.cohorts_by_wave()[wave],
+        params=inputs.params,
+        baseline=inputs.baseline,
+        config=config,
+    )
+
+
+@pytest.mark.parametrize(("row_id", "draw"), REGISTERED_ROWS_EXACTLY)
+def test_the_registered_calculator_computes_what_it_did(row_id, draw):
+    """All eight row and draw pairs of the finished runs, to the last digit."""
+    population = ("R6",) if row_id == "R6" else ("R0", "R1", "R2")
+    result, context = projected_in_2008(population, draw)
+    rows, counters = reference_benefit_rows(
+        result, draw=draw, row=REGISTERED_ROWS[row_id], context=context
+    )
+    found = len(rows), fingerprint(rows, counters)
+    assert found == REGISTERED_ROWS_EXACTLY[row_id, draw]
+
+
+OLDER_STATUS = {
+    "retired_worker": ("retired_worker", "retired_worker"),
+    "disabled_worker": ("disabled_worker", "disabled_worker"),
+    "survivor": ("survivor", "aged_widow"),
+    None: ("none", None),
+}
+
+
+def older_people(row_id, draw):
+    """Sixty made-up people in 2030, or dead by then, without a projection.
+
+    Thirty couples: both alive, or one of them dead since 2012 or later. The
+    first of each couple can have a benefit already at the start.
+    """
+    rng = np.random.default_rng([2008, draw])
+    start = REGISTERED_ROWS[row_id].population.start_year
+    persons, states, careers, opening = [], [], {}, {}
+    for couple in range(30):
+        widowed = couple % 3 == 0
+        went = int(rng.integers(2012, 2030))
+        pay = int(rng.integers(8_000, 40_000))
+        for second in (False, True):
+            person_id = 2 * couple + 1 + second
+            other_id = person_id + (-1 if second else 1)
+            had = None if second else list(OLDER_STATUS)[min(couple % 6, 3)]
+            low, high = (1936, 1945) if had else (1946, 1952)
+            if second:
+                low, high = 1953, 1967
+            birth = int(rng.integers(low, high))
+            awarded = not had and couple % 7 == second
+            if awarded:
+                # Disabled in 2030, or retired by then and disabled before.
+                birth = 1965 if couple < 15 else 1955
+            status, component = OLDER_STATUS[had]
+            # The first retires first, on a tenth to half of the other's pay.
+            # So a cut from the claim on can bring a spouse's amount.
+            share = 100 if second else int(rng.integers(10, 50))
+            careers[person_id] = {
+                year: float((pay + 700 * (year - 1950)) * share // 100)
+                for year in range(birth + 22, 2011)
+            }
+            claimed = birth + int(rng.integers(62, 70))
+            persons.append(
+                {
+                    "person_id": person_id,
+                    "family_unit_id": 500 + couple,
+                    "birth_year": birth,
+                    "opening_status": status,
+                    "ss_receipt_opening": bool(had),
+                }
             )
-            for row_id in config.rows_for_wave(wave):
-                rows, counters = reference_benefit_rows(
-                    result,
-                    draw=draw,
-                    row=REGISTERED_ROWS[row_id],
-                    context=context,
+            if had:
+                clock = min(birth + 62, start - 1 - couple % 5)
+                monthly = int(rng.integers(300_000, 2_500_000)) / 1000
+                opening[person_id] = OpeningStockRecord(
+                    person_id=person_id,
+                    status=status,
+                    component=component,
+                    observed_annual_amount=12 * monthly,
+                    clock_year=clock,
+                    clock_rule="INVENTED",
+                    entitlement_year=min(clock + couple % 3, start),
+                    entitlement_clamped=couple % 6 == 0,
                 )
-                amounts = [
-                    [
-                        row["person_id"],
-                        row["basis"],
-                        row["reduced_increases"],
-                        {
-                            name: [
-                                round(part["base"], 2),
-                                round(part["reform"], 2),
-                            ]
-                            for name, part in row["benefit_components"].items()
-                        },
-                    ]
-                    for row in rows
-                ]
-                text = json.dumps([amounts, counters], sort_keys=True)
-                digest = hashlib.sha256(text.encode()).hexdigest()
-                found[row_id, draw] = (len(rows), digest[:16])
-    assert found == REGISTERED_AMOUNTS
+            disabled = had == "disabled_worker"
+            recovers = disabled and couple % 4 == 1
+            dead = widowed and second
+            states.append(
+                {
+                    "person_id": person_id,
+                    "year": went - 1 if dead else 2030,
+                    "weight": int(rng.integers(1_000, 9_000)) / 7,
+                    "birth_year": birth,
+                    "marital_status": "widowed" if widowed else "married",
+                    "spouse_person_id": None if widowed else other_id,
+                    "late_spouse_person_id": other_id if widowed else None,
+                    "widowhood_year": went if widowed else None,
+                    "di_entitled": awarded and birth == 1965,
+                    "di_award_year": 2011 if awarded else None,
+                    "di_conversion_year": (
+                        birth + 66
+                        if (awarded and birth == 1955)
+                        or (disabled and not recovers)
+                        else None
+                    ),
+                    "di_recovery_year": start + 2 if recovers else None,
+                    "claimed": claimed <= (went - 1 if dead else 2030),
+                    "claim_year": claimed,
+                }
+            )
+    persons, states = pd.DataFrame(persons), pd.DataFrame(states)
+    final = states[states["year"] == 2030].reset_index(drop=True)
+    return SimpleNamespace(slices=(final,), panel=states), SimpleNamespace(
+        persons_by_id=persons.set_index("person_id", drop=False),
+        careers=careers,
+        opening=opening,
+        start_year=start,
+        roster_ids=frozenset(persons["person_id"]),
+    )
+
+
+def older_rows(module, row_id, draw):
+    """Rows and counters of the older people under a benefit module."""
+    baseline = get_baseline(LEGACY["name"])
+    result, cohort = older_people(row_id, draw)
+    context = module.BenefitContext(
+        cohort=cohort,
+        params=baseline.ssa_parameters(invented_base_params()),
+        baseline=baseline.cola_rates(2008, 2030),
+        config=TrackAConfig(rows=(row_id,), draw_indices=(draw,)),
+    )
+    return module.reference_benefit_rows(
+        result, draw=draw, row=REGISTERED_ROWS[row_id], context=context
+    )
+
+
+#: The same earlier module's fingerprints for the sixty people above.
+OLDER_ROWS_EXACTLY = {
+    ("R0", 0): (
+        47,
+        "9317effdbc031d666bfb01edcbc0375ba12d94355f772629d3de633e7447b0c9",
+    ),
+    ("R0", 1): (
+        49,
+        "db499015006c3c5718ec71a212246fde6f419ab468d8896b6b9f2f26f4ebc458",
+    ),
+    ("R1", 0): (
+        47,
+        "70a9f701abcf2d42d7e28613babdf1b7a7ceee734a8f678b3d341f6f268a314c",
+    ),
+    ("R1", 1): (
+        49,
+        "aae6e2c35fb2bf45dc2087846c65688dfc3085fa71be07f43bd39a7c87100bfd",
+    ),
+    ("R2", 0): (
+        47,
+        "d734157decaf716ebba275a1c32f07e49edd7f2c0256884888bbac1ba5e7a3e3",
+    ),
+    ("R2", 1): (
+        49,
+        "7834e5412646fe9ec9e64bad0c2628b7300a66e1bd29d33d2cfecc5d500d316e",
+    ),
+    ("R6", 0): (
+        47,
+        "09c2e3396c9a8e0cdb4bca1fbd978474f440430fa56ee4622d3e7bcd2ca1f00e",
+    ),
+    ("R6", 1): (
+        49,
+        "1575e9a151a1cc008e0088d42eb98071f14df00f6c1b5275240bb915816ce8bc",
+    ),
+}
+
+
+@pytest.mark.parametrize(("row_id", "draw"), REGISTERED_ROWS_EXACTLY)
+def test_sixty_people_keep_every_digit_of_the_earlier_module(row_id, draw):
+    """The same eight pairs without a projection, so within seconds."""
+    rows, counters = older_rows(shared_benefits, row_id, draw)
+    paid = Counter(name for row in rows for name in row["benefit_components"])
+    assert set(paid) == {
+        *("retired_worker", "disabled_worker"),
+        *("spouse", "aged_widow"),
+    }
+    assert {row["basis"] for row in rows} == {"opening_stock", "projected"}
+    found = len(rows), fingerprint(rows, counters)
+    assert found == OLDER_ROWS_EXACTLY[row_id, draw]
+
+
+def test_the_sixty_people_would_show_another_rule_for_spouses(monkeypatch):
+    """One of them has an amount that begins with the cut under R2."""
+    rows, _ = older_rows(shared_benefits, "R2", 1)
+    keeping = partial(
+        shared_benefits._Calculator,
+        auxiliaries=AuxiliaryRule.KEEP_IF_PAID_UNDER_EITHER_LAW,
+    )
+    monkeypatch.setattr(shared_benefits, "_Calculator", keeping)
+    kept, _ = older_rows(shared_benefits, "R2", 1)
+    assert sum(a != b for a, b in zip(rows, kept, strict=True)) == 1
+
+
+@pytest.mark.parametrize("change", ["a_tenth_of_a_cent", "the_last_digit"])
+def test_the_fingerprint_sees_the_smallest_change(change):
+    """100.001 dollars are not 100.002, though both are 100 to the cent."""
+    before = [{"person_id": 1, "benefit_components": {"spouse": 100.001}}]
+    other = {
+        "a_tenth_of_a_cent": 100.002,
+        "the_last_digit": float(np.nextafter(100.001, 101)),
+    }[change]
+    after = [{"person_id": 1, "benefit_components": {"spouse": other}}]
+    assert round(other, 2) == round(100.001, 2)
+    assert fingerprint(before, {}) == fingerprint(before, {})
+    assert fingerprint(before, {}) != fingerprint(after, {})
 
 
 def without_what_only_the_cut_pays(rows):

@@ -44,12 +44,16 @@ the cut alone, and the first pass finds everybody that either law pays.
 
 * an increase below zero, because the law knows none, in any year that a
   baseline amount can use from ``tr2008_first_rate_year`` on;
-* an amount that isn't a finite number, because every comparison with it
-  is false and it would pass the other checks;
-* a person who appears twice, who is dead and paid, or who is at the start
-  and neither dead nor alive at the end.  Equal totals can hide two such
-  faults.  This refusal gives counts and names nobody, because it can't
-  tell which of the lists is wrong.
+* an amount that isn't a finite number, in either pass and under either
+  law, because every comparison with it is false and it would pass the
+  other checks;
+* a person's or a family's number that is missing or not whole, in any
+  table with people, because ``int`` would cut 101.7 to 101;
+* a person who appears twice, or who is paid and not alive; a first
+  simulated year with other people than the cohort; and a year in which
+  others go than its log of deaths names.  Equal totals can hide two such
+  faults.  This refusal gives counts and years and names nobody, because it
+  can't tell which of the lists is wrong.
 """
 
 from __future__ import annotations
@@ -62,6 +66,8 @@ from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from enum import Enum
+from itertools import pairwise
+from numbers import Integral
 from typing import Any
 
 import numpy as np
@@ -90,8 +96,10 @@ from populace_dynamics.cola_track_a.config import (
     TRACK_A_LABELS,
     TrackAConfig,
 )
+from populace_dynamics.cola_track_a.opening import TrackACohort
 from populace_dynamics.cola_track_a.runner import TrackAInputs
 from populace_dynamics.engine.di_entitlement_rates import MAX_AGE
+from populace_dynamics.engine.loop import ProjectionResult
 from populace_dynamics.estimates.cola_age_profile import INVENTED
 from populace_dynamics.ss.params import SSAParameters
 
@@ -122,6 +130,8 @@ _LABELS = (
     *TRACK_A_LABELS[1:],
     "not a registered comparison",
 )
+#: The two sides of a row, as its columns and components name them.
+_LAWS = {"base": "without the cut", "reform": "with the cut"}
 #: Configuration fields that only the 2008 baseline reads.
 _LEGACY_FIELDS = (
     "tr2008_alternative",
@@ -216,8 +226,9 @@ def _policy(no_increase: Any) -> sb.NegativeRatePolicy:
     except ValueError as error:
         raise LabelledRunRefusal(
             "no_increase_rule_missing",
-            "name the rule for a year whose increase is smaller than the "
-            f"cut, one of {[item.value for item in sb.NegativeRatePolicy]}; "
+            "name the rule for a year whose increase is less than or equal "
+            "to the cut, one of "
+            f"{[item.value for item in sb.NegativeRatePolicy]}; "
             f"got {no_increase!r}",
         ) from error
 
@@ -372,8 +383,31 @@ class _PolicyCalculator(_Calculator):
         )
 
 
-def _finite(amounts: Iterable[float]) -> bool:
-    return all(math.isfinite(amount) for amount in amounts)
+def _yearly(
+    components: Mapping[str, tuple[float, float]],
+) -> dict[str, dict[str, float]]:
+    """The second pass's yearly components under each law."""
+
+    return {
+        law: {name: _MONTHS * pair[at] for name, pair in components.items()}
+        for at, law in enumerate(_LAWS)
+    }
+
+
+def _totals(
+    components: Mapping[str, tuple[float, float]],
+) -> dict[str, float]:
+    """The second pass's yearly total under each law."""
+
+    return {
+        law: _MONTHS * sum(pair[at] for pair in components.values())
+        for at, law in enumerate(_LAWS)
+    }
+
+
+def _count(people: Iterable[Any]) -> str:
+    number = len(list(people))
+    return f"{number} {'person' if number == 1 else 'people'}"
 
 
 def _reformed_rows(
@@ -382,12 +416,16 @@ def _reformed_rows(
     *,
     row_id: str,
 ) -> list[dict[str, Any]]:
-    """The first pass's rows with the reformed amounts put in."""
+    """The first pass's rows with the reformed amounts put in.
+
+    All amounts of both passes have to be finite numbers before one of them
+    replaces another.
+    """
 
     final = calculator.lookups.final
     opening = calculator.ctx.cohort.opening
     out = []
-    no_number = []
+    no_number: dict[str, list[int]] = {}
     different = []
     unpaid = []
     for row in rows:
@@ -400,46 +438,60 @@ def _reformed_rows(
         else:
             components, count = calculator.projected_person(person_id, state)
         first = {
-            name: part["base"]
-            for name, part in row["benefit_components"].items()
+            law: {
+                name: part[law]
+                for name, part in row["benefit_components"].items()
+            }
+            for law in _LAWS
         }
-        second = {
-            name: _MONTHS * base for name, (base, _) in components.items()
-        }
-        base = _MONTHS * sum(base for base, _ in components.values())
-        reform = _MONTHS * sum(reform for _, reform in components.values())
-        if not _finite(
-            (
-                *(row["benefit_base"], base, reform),
-                *first.values(),
-                *(part for pair in components.values() for part in pair),
+        second, totals = _yearly(components), _totals(components)
+        bad = [
+            f"{which} pass, {_LAWS[law]}"
+            for which, total, parts in (
+                (
+                    "first",
+                    {law: row[f"benefit_{law}"] for law in _LAWS},
+                    first,
+                ),
+                ("second", totals, second),
             )
-        ):
-            no_number.append(person_id)
+            for law in _LAWS
+            if not all(map(math.isfinite, (total[law], *parts[law].values())))
+        ]
+        if bad:
+            for place in bad:
+                no_number.setdefault(place, []).append(person_id)
             continue
         # A component that only the cut brings has no place in the first
         # pass, and is zero in the second one's baseline.
-        if row["benefit_base"] != base or any(
-            first.get(name, 0.0) != second.get(name, 0.0)
-            for name in first.keys() | second.keys()
+        if row["benefit_base"] != totals["base"] or any(
+            first["base"].get(name, 0.0) != second["base"].get(name, 0.0)
+            for name in first["base"].keys() | second["base"].keys()
         ):
             different.append(person_id)
             continue
-        if reform <= 0:
+        if totals["reform"] <= 0:
             unpaid.append(person_id)
         out.append(
             {
                 **row,
-                "benefit_reform": reform,
+                "benefit_reform": totals["reform"],
                 "benefit_components": {
-                    name: {"base": second[name], "reform": _MONTHS * amount}
-                    for name, (_, amount) in components.items()
+                    name: {law: second[law][name] for law in _LAWS}
+                    for name in components
                 },
                 "reduced_increases": count,
             }
         )
+    places = "; ".join(
+        f"{place}: {_count(people)}" for place, people in no_number.items()
+    )
     for reason, detail, person_ids in (
-        ("amount_not_finite", "an amount isn't a finite number", no_number),
+        (
+            "amount_not_finite",
+            f"an amount isn't a finite number; {places}",
+            sorted(set().union(*no_number.values())),
+        ),
         (
             "baseline_amount_differs",
             "the two passes give different baseline amounts",
@@ -458,59 +510,175 @@ def _reformed_rows(
     return out
 
 
+def _is_whole(value: Any) -> bool:
+    if isinstance(value, bool | np.bool_):
+        return False
+    if isinstance(value, float | np.floating):
+        return float(value).is_integer()
+    return isinstance(value, Integral)
+
+
+def _numbers(
+    values: Iterable[Any], where: str, *, once: bool = False
+) -> list[int]:
+    """People's or families' numbers, if each is there and whole.
+
+    With ``once`` nobody may be there twice.
+    """
+
+    values = list(values)
+    wrong = sum(not _is_whole(value) for value in values)
+    if wrong:
+        raise LabelledRunRefusal(
+            "person_number_unusable",
+            f"{where}: {wrong} of {len(values)} aren't whole numbers",
+        )
+    numbers = [int(value) for value in values]
+    twice = sum(n > 1 for n in Counter(numbers).values())
+    if once and twice:
+        raise LabelledRunRefusal(
+            "person_number_unusable", f"{where}: {twice} more than once"
+        )
+    return numbers
+
+
+def _year(frame: pd.DataFrame) -> int:
+    return int(frame["year"].iloc[0])
+
+
+def _check_tables(
+    cohort: TrackACohort,
+    result: ProjectionResult,
+    death_log: Mapping[int, pd.DataFrame],
+) -> None:
+    """Every table with people has a whole number for each, and once.
+
+    The calculator turns these numbers, also a family's and those that link
+    two people, into integers without a look.  By them it also finds careers
+    and the benefits at the start, and a career that it can't find counts as
+    no pay at all.
+    """
+
+    for where, frame in (
+        ("the people's table", cohort.persons),
+        ("the start", cohort.initial_slice),
+        *((f"the year {_year(x)}", x) for x in result.slices if len(x)),
+        *((f"the deaths of {y}", frame) for y, frame in death_log.items()),
+    ):
+        if "person_id" not in frame:
+            raise LabelledRunRefusal(
+                "person_number_unusable", f"{where}: no column person_id"
+            )
+        _numbers(frame["person_id"], where, once=True)
+        for link in ("spouse_person_id", "late_spouse_person_id"):
+            if link in frame:
+                _numbers(frame[link].dropna(), f"{where}, {link}")
+    _numbers(
+        cohort.persons["family_unit_id"], "the people's table, family_unit_id"
+    )
+    _numbers(cohort.opening, "the benefits at the start")
+    _numbers(cohort.careers, "the careers")
+
+
+def _ids_by_year(result: ProjectionResult) -> dict[int, pd.Series]:
+    """Who is there in each simulated year, the start included."""
+
+    out: dict[int, pd.Series] = {}
+    for frame in result.slices:
+        # A year with nobody left has no row that says which year it is.
+        year = _year(frame) if len(frame) else max(out) + 1
+        out[year] = frame["person_id"]
+    return out
+
+
 def _check_people(
     rows: list[dict[str, Any]],
     *,
     row_id: str,
     opening_ids: Iterable[int],
-    alive_ids: Iterable[int],
+    ids_by_year: Mapping[int, Iterable[int]],
     death_log: Mapping[int, pd.DataFrame],
 ) -> dict[str, int]:
     """Counts of one row and draw, if everybody is in one place only.
 
-    The people at the start are the dead and the living together, each of
-    them once, and a benefit goes to one of the living, once.
+    The cohort's own people, ``opening_ids``, are those of the first year.
+    From one year to the next exactly those go whom the later year's log has
+    as dead, and nobody comes.  A benefit goes to one of the living, once.
     """
 
-    opening, alive, died, paid = (
-        Counter(int(person_id) for person_id in ids)
-        for ids in (
-            opening_ids,
-            alive_ids,
-            (i for frame in death_log.values() for i in frame["person_id"]),
-            (row["person_id"] for row in rows),
-        )
-    )
+    opening = Counter(_numbers(opening_ids, "the start"))
+    years = {
+        year: Counter(_numbers(ids_by_year[year], f"the year {year}"))
+        for year in sorted(ids_by_year)
+    }
+    died = {
+        year: Counter(_numbers(frame["person_id"], f"the deaths of {year}"))
+        for year, frame in death_log.items()
+    }
+    paid = Counter(_numbers((row["person_id"] for row in rows), "the paid"))
+    first, alive = years[min(years)], years[max(years)]
+    deaths = sum(died.values(), Counter())
+    gone, new = {}, {}
+    for before, after in pairwise(years):
+        gone[after] = years[before].keys() - years[after].keys()
+        new[after] = years[after].keys() - years[before].keys()
+    # The log can also name a year in which nobody goes, or one outside.
+    nobody: Counter[int] = Counter()
+    unlogged = {
+        year: left - died.get(year, nobody).keys()
+        for year, left in gone.items()
+    }
+    wrongly_dead = {
+        year: people.keys() - gone.get(year, set())
+        for year, people in died.items()
+    }
     faults = {
         **{
-            f"{what} more than once": sum(n > 1 for n in people.values())
-            for what, people in (
-                ("at the start", opening),
-                ("alive", alive),
-                ("died", died),
-                ("paid", paid),
+            f"{what} more than once": len(
+                {i for people in lists for i, n in people.items() if n > 1}
+            )
+            for what, lists in (
+                ("at the start", [opening]),
+                ("alive", years.values()),
+                ("died", [deaths]),
+                ("paid", [paid]),
             )
         },
-        "both dead and alive": len(died.keys() & alive.keys()),
-        "at the start and neither dead nor alive": len(
-            opening.keys() - died.keys() - alive.keys()
+        "at the start and not in the first year": len(
+            opening.keys() - first.keys()
         ),
-        "dead or alive and not at the start": len(
-            (died.keys() | alive.keys()) - opening.keys()
+        "in the first year and not at the start": len(
+            first.keys() - opening.keys()
         ),
         "paid without being alive": len(paid.keys() - alive.keys()),
+    }
+    by_year = {
+        "new in a later year": new,
+        "gone without a death in that year": unlogged,
+        "dead without going in that year": wrongly_dead,
+    }
+    faults |= {
+        what: sum(map(len, found.values())) for what, found in by_year.items()
     }
     if any(faults.values()):
         raise LabelledRunRefusal(
             "people_do_not_add_up",
-            f"{opening.total()} at the start, {died.total()} died, "
+            f"{opening.total()} at the start, {deaths.total()} died, "
             f"{alive.total()} alive, {paid.total()} paid; "
             + ", ".join(f"{n} {what}" for what, n in faults.items() if n),
             row=row_id,
+            years=sorted(
+                {
+                    year
+                    for found in by_year.values()
+                    for year, people in found.items()
+                    if people
+                }
+            ),
         )
     return {
         "opening": len(opening),
-        "died": len(died),
+        "died": len(deaths),
         "alive": len(alive),
         "with_benefit": len(paid),
         "without_benefit": len(alive) - len(paid),
@@ -565,6 +733,7 @@ def _run_inputs(
         results = _project(inputs, config, draw_index=draw, death_log=log)
         death_logs[draw] = log
         for wave, result in results.items():
+            _check_tables(cohorts[wave], result, log[wave])
             contexts = {
                 name: BenefitContext(
                     cohort=cohorts[wave],
@@ -590,8 +759,8 @@ def _run_inputs(
                 counts = _check_people(
                     made,
                     row_id=row_id,
-                    opening_ids=result.slices[0]["person_id"],
-                    alive_ids=lookups.final.index,
+                    opening_ids=cohorts[wave].initial_slice["person_id"],
+                    ids_by_year=_ids_by_year(result),
                     death_log=log[wave],
                 )
                 calculator = _PolicyCalculator(
@@ -664,8 +833,8 @@ def run_labelled(
 ) -> LabelledRun:
     """Run ``config``'s rows on invented people under one baseline.
 
-    ``no_increase`` names the rule for a year whose increase is smaller
-    than the cut (module docstring); there is no default.  The reformed
+    ``no_increase`` names the rule for a year whose increase is less than or
+    equal to the cut (module docstring); there is no default.  The reformed
     and baseline amounts of a row share every simulated path.
     """
 
