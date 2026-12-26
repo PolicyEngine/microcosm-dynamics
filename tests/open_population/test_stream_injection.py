@@ -66,7 +66,14 @@ from populace_dynamics.baselines.fertility import (
     AsfrFertilityStep,
     draw_asfr_births,
 )
-from populace_dynamics.cola_track_a.adapters import di_aware_claiming
+from populace_dynamics.cola_track_a.adapters import (
+    di_aware_claiming,
+    widowhood_marital_step,
+)
+from populace_dynamics.cola_track_a.outside_spouses import (
+    find_outside_spouses,
+    outside_spouse_step,
+)
 from populace_dynamics.engine import claiming as engine_claiming
 from populace_dynamics.engine import loop as engine_loop
 from populace_dynamics.engine import rng as engine_rng
@@ -5778,6 +5785,7 @@ STREAM_READERS = {
     ("assembled_history_observer.py", "FertilityCapture._call"): _RUN,
     ("baselines/fertility.py", "draw_asfr_births"): _RUN,
     ("cola_track_a/adapters.py", "di_aware_claiming"): _RUN,
+    ("cola_track_a/outside_spouses.py", "outside_spouse_step.step"): _RUN,
     ("engine/__init__.py", "<module>"): "names the helper in __all__",
     (
         "engine/assembly.py",
@@ -5987,6 +5995,42 @@ def _claiming_reader(apply):
     return read
 
 
+def _read_outside_spouses(context, frame, rng):
+    """Everybody is married to somebody outside the roster. The step's log
+    has to hold every year since the opening, so it runs every period of the
+    registry from the first."""
+    births = START - frame["age"]
+    missing = pd.array([pd.NA] * len(frame), dtype="Int64")
+    state = frame.assign(
+        birth_year=births,
+        marital_status="married",
+        spouse_person_id=(frame["person_id"] + 1).astype("Int64"),
+        linked_spouse_birth_year=births,
+        widowhood_year=missing,
+        late_spouse_person_id=missing.copy(),
+        widowed_in_projection=False,
+    )
+    log = {}
+    step = outside_spouse_step(
+        partial(
+            widowhood_marital_step, roster_ids=frozenset(frame["person_id"])
+        ),
+        find_outside_spouses(state, opening_year=START, known_dead=()),
+        death_probabilities=lambda asked, year: np.full(len(asked), 0.5),
+        log=log,
+    )
+    states = []
+    for period in range(1, context.rng_registry.n_periods + 1):
+        year = START + period
+        state = step(
+            state.assign(year=year),
+            replace(context, period_index=period, year=year),
+            rng,
+        ).sim_years
+        states.append(state)
+    return [*states, *log.values()]
+
+
 def _read_person_uniforms(context, frame, rng):
     person_ids = np.sort(frame["person_id"].to_numpy())
     needed = np.arange(len(person_ids)) % 3 != 1
@@ -6035,6 +6079,9 @@ READER_RUNS = {
     ("baselines/fertility.py", "draw_asfr_births"): _read_asfr_births,
     ("cola_track_a/adapters.py", "di_aware_claiming"): _claiming_reader(
         di_aware_claiming
+    ),
+    ("cola_track_a/outside_spouses.py", "outside_spouse_step.step"): (
+        _read_outside_spouses
     ),
     ("engine/claiming.py", "apply_claiming"): _claiming_reader(
         engine_claiming.apply_claiming
