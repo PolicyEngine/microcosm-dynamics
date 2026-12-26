@@ -19,6 +19,7 @@
     "tests/baselines/test_interpolation.py": {"unit": 12},
     "tests/baselines/test_invented_smoke.py": {"artifact": 12},
     "tests/baselines/test_isolation.py": {"unit": 5},
+    "tests/baselines/test_labelled_run.py": {"unit": 185},
     "tests/baselines/test_legacy_differential.py": {"artifact": 12},
     "tests/baselines/test_track_a_inputs.py": {"artifact": 10},
     "tests/bridge/test_depletion_cut.py": {"unit": 45},
