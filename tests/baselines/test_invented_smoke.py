@@ -98,7 +98,9 @@ def projected(request):
         base_params=invented_base_params(),
     )
     death_log = {}
-    results = project_track_a(inputs, config, death_log=death_log)
+    results = project_track_a(
+        inputs, config, death_log=death_log, claiming="old_whole_ages"
+    )
     return baseline, config, inputs, results, death_log
 
 
