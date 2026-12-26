@@ -254,7 +254,7 @@
     "tests/psid_readers/test_import_guard.py": {"unit": 3},
     "tests/psid_readers/test_reader_properties.py": {"unit": 11},
     "tests/psid_readers/test_readers.py": {"unit": 173},
-    "tests/psid_readers/test_setup_metadata.py": {"integration_psid": 20},
+    "tests/psid_readers/test_setup_metadata.py": {"integration_psid": 23},
     "tests/ss/test_aux_benefits.py": {"oracle_policyengine": 16},
     "tests/ss/test_benefits.py": {"oracle_policyengine": 11},
     "tests/ss/test_cross_engine.py": {"oracle_policyengine": 11},
