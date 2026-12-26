@@ -131,9 +131,31 @@ Suppression flags (never drops)
 Every cell carries its unweighted n and flags: below SSA's disclosure
 minimum of 100 cases, below 30 cases, and, for the percent-with-decrease
 and percent-with-increase statistics, SSA's numerator rule (a numerator of
-1-9 cases).  A dimension with any flagged row is flagged
+1-9 cases).  A poverty rate or a share (:func:`tabulate_share_breakdown`)
+has no numerator flag, however few cases stand behind it; its counts show
+them.  A dimension with any flagged row is flagged
 ``ssa_subgroup_suppressed``, because SSA would remove the whole subgroup.
 Nothing is dropped.
+
+Survey respondents and their copies
+-----------------------------------
+Where the rows carry ``source_person_id``, counts and flags are of
+different respondents, and ``rows`` beside a count tells how many rows they
+stand in (``group_breakdowns.respondents``).  A projection's smallest count
+over draws has the ``rows`` of the draw, and for the ratio of scenario means
+of the scenario, that it comes from; where several have the smallest count,
+the fewest rows of these.  The reasons why people are unclassified count
+only respondents in the population of a statistic, in a projection in any
+draw.  Without ``source_person_id`` they count all unclassified rows.
+
+Order of the rows
+-----------------
+Counts, flags and the refusals about respondents don't depend on the order
+of the rows, and neither do a projection's amounts.  In static tables the
+rates and the design-based standard errors add weights up row by row, so
+their last digits, and those of the half-sample floor, can depend on it.
+In ``assignment``, ``key_digest`` fingerprints the order and
+``quintile_partitions`` are listed as they first appear.
 
 Result schema
 -------------
@@ -153,7 +175,7 @@ import json
 import math
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fractions import Fraction
 from html.parser import HTMLParser
 from numbers import Integral, Real
@@ -165,6 +187,13 @@ import pandas as pd
 
 from populace_dynamics.estimates import cola_age_profile as a7
 from populace_dynamics.estimates import uniform_cut_tabulation as track_u
+from populace_dynamics.group_breakdowns.respondents import (
+    SOURCE_PERSON,
+    RespondentError,
+    count_codes,
+    linked_units,
+    respondent_codes,
+)
 from populace_dynamics.harness.panel import split_panel_by_person
 
 __all__ = [
@@ -236,6 +265,36 @@ SCHEMA_VERSION = "populace_dynamics.group_breakdown.v1"
 
 class GroupBreakdownError(ValueError):
     """The scheme, the rows or the provenance cannot yield the breakdown."""
+
+
+def _counted_rows(
+    respondent: np.ndarray | None, masks: Mapping[str, np.ndarray]
+) -> dict[str, dict[str, int]]:
+    """The rows behind each count, only where respondents are counted."""
+
+    if respondent is None:
+        return {}
+    return {
+        "rows": {
+            name: int(np.count_nonzero(mask)) for name, mask in masks.items()
+        }
+    }
+
+
+_RESPONDENT_RULE = (
+    "every count of people behind a rule or a note counts different survey "
+    "respondents (source_person_id), and so do the reasons why people are "
+    "unclassified, each respondent once for each reason and only people in "
+    "the population of a statistic; rows counts their copies too, and "
+    "weighted numbers use every row; n_rows, n_zero_weight and the "
+    "assignment count rows; a respondent and all copies fall on one side of "
+    "a split, and a split by family, the default, also keeps their families "
+    "together"
+)
+
+
+def _respondent_conventions(respondent: np.ndarray | None) -> dict[str, str]:
+    return {} if respondent is None else {"respondents": _RESPONDENT_RULE}
 
 
 # =========================================================================
@@ -2016,6 +2075,34 @@ class GroupAssignment:
     long: pd.DataFrame
     dimension_summaries: tuple[Mapping[str, Any], ...]
     _category_index: Mapping[str, np.ndarray]
+    #: For each dimension, the positions of its unclassified rows by reason.
+    _reason_rows: Mapping[str, Mapping[str, list[int]]] = field(
+        default_factory=dict
+    )
+
+    def _reasons(
+        self,
+        dimension: str,
+        respondent: np.ndarray | None,
+        population: np.ndarray,
+    ) -> dict[str, int]:
+        """The respondents of ``population`` without a category, by reason.
+
+        Without respondents these are all unclassified rows, whether or not
+        they are in ``population``: tables without ``source_person_id`` stay
+        as they were.
+        """
+
+        out = {}
+        for reason, rows in sorted(self._reason_rows[dimension].items()):
+            if respondent is None:
+                out[reason] = len(rows)
+                continue
+            inside = np.zeros(population.size, dtype=bool)
+            inside[rows] = population[rows]
+            if inside.any():
+                out[reason] = count_codes(respondent, inside)
+        return out
 
     def _codes(self, dimension: str) -> np.ndarray:
         try:
@@ -2060,14 +2147,14 @@ def _categorical_codes(
     values: list[Any],
     extra: frozenset[str],
     column: str,
-) -> tuple[np.ndarray, dict[str, int]]:
+) -> tuple[np.ndarray, dict[str, list[int]]]:
     lookup = {
         code: category.key
         for category in dimension.categories
         for code in category.codes
     }
     out = np.empty(len(values), dtype=object)
-    reasons: dict[str, int] = {}
+    reasons: dict[str, list[int]] = {}
     for index, value in enumerate(values):
         if _is_missing(value):
             reason = MISSING_REASON
@@ -2088,15 +2175,15 @@ def _categorical_codes(
                 "unclassified"
             )
         out[index] = UNCLASSIFIED
-        reasons[reason] = reasons.get(reason, 0) + 1
+        reasons.setdefault(reason, []).append(index)
     return out, reasons
 
 
 def _band_codes(
     dimension: Dimension, values: list[Any], column: str
-) -> tuple[np.ndarray, dict[str, int]]:
+) -> tuple[np.ndarray, dict[str, list[int]]]:
     out = np.empty(len(values), dtype=object)
-    reasons: dict[str, int] = {}
+    reasons: dict[str, list[int]] = {}
     for index, value in enumerate(values):
         reason = None
         if _is_missing(value):
@@ -2112,7 +2199,7 @@ def _band_codes(
                 reason = OUTSIDE_BANDS_REASON
         if reason is not None:
             out[index] = UNCLASSIFIED
-            reasons[reason] = reasons.get(reason, 0) + 1
+            reasons.setdefault(reason, []).append(index)
     return out, reasons
 
 
@@ -2122,7 +2209,7 @@ def _quintile_codes(
     column: str,
     weights: np.ndarray,
     partition: tuple[str, ...],
-) -> tuple[np.ndarray, dict[str, int], list[dict[str, Any]]]:
+) -> tuple[np.ndarray, dict[str, list[int]], list[dict[str, Any]]]:
     values = frame[column].tolist()
     present = np.zeros(len(values), dtype=bool)
     numbers = np.zeros(len(values), dtype=np.float64)
@@ -2169,8 +2256,8 @@ def _quintile_codes(
                 "thresholds": thresholds,
             }
         )
-    n_missing = int((~present).sum())
-    reasons = {MISSING_REASON: n_missing} if n_missing else {}
+    missing = np.flatnonzero(~present).tolist()
+    reasons = {MISSING_REASON: missing} if missing else {}
     return out, reasons, records
 
 
@@ -2290,6 +2377,7 @@ def assign_groups(
 
     n = len(frame)
     index: dict[str, np.ndarray] = {}
+    reason_rows: dict[str, dict[str, list[int]]] = {}
     summaries = []
     long_parts = []
     for dimension in scheme.dimensions:
@@ -2298,7 +2386,7 @@ def assign_groups(
         if dimension.kind == TOTAL:
             codes = np.empty(n, dtype=object)
             codes[:] = TOTAL_KEY
-            reasons: dict[str, int] = {}
+            reasons: dict[str, list[int]] = {}
         elif dimension.kind == CATEGORICAL:
             codes, reasons = _categorical_codes(
                 dimension,
@@ -2315,6 +2403,7 @@ def assign_groups(
                 dimension, frame, column, weights, partitions[dimension.key]
             )
         index[dimension.key] = codes
+        reason_rows[dimension.key] = reasons
         label_of = {c.key: c.label for c in dimension.categories}
         label_of[UNCLASSIFIED] = UNCLASSIFIED
         classified = codes != UNCLASSIFIED
@@ -2337,7 +2426,9 @@ def assign_groups(
             "n_rows": n,
             "n_classified": int(classified.sum()),
             "n_unclassified": int((~classified).sum()),
-            "unclassified_reasons": dict(sorted(reasons.items())),
+            "unclassified_reasons": {
+                reason: len(rows) for reason, rows in sorted(reasons.items())
+            },
             "n_by_category": {
                 c.key: int((codes == c.key).sum())
                 for c in dimension.categories
@@ -2359,6 +2450,7 @@ def assign_groups(
         long=pd.concat(long_parts, ignore_index=True),
         dimension_summaries=tuple(summaries),
         _category_index=index,
+        _reason_rows=reason_rows,
     )
 
 
@@ -2516,6 +2608,13 @@ def _n_flags(n: int) -> dict[str, bool]:
 
 
 def _numerator_flag(numerators: Sequence[int]) -> dict[str, Any]:
+    """The flag for 1 to 9 cases behind a percentage, in any draw.
+
+    Only the statistics of :data:`_NUMERATORS` get it: percent with a
+    decrease and percent with an increase, in projections and in static
+    benefit tables. Poverty rates, shares and the unaffected rest don't.
+    """
+
     low = [int(n) for n in numerators if 1 <= n < SSA_NUMERATOR_MIN]
     return {"ssa_numerator_1_to_9": bool(low)}
 
@@ -2594,6 +2693,8 @@ class StatisticCell:
     weighted_n: float
     uncertainty: Mapping[str, Any]
     flags: Mapping[str, Any]
+    #: The rows behind ``unweighted_n`` if that counts survey respondents.
+    rows: int | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -2602,6 +2703,7 @@ class StatisticCell:
             "defined": self.defined,
             "undefined_reason": self.undefined_reason,
             "unweighted_n": self.unweighted_n,
+            **({} if self.rows is None else {"rows": self.rows}),
             "weighted_n": self.weighted_n,
             "uncertainty": dict(self.uncertainty),
             "flags": dict(self.flags),
@@ -2816,16 +2918,26 @@ def _mint_values(
     numerators: np.ndarray,
     positive: np.ndarray,
     in_population: np.ndarray,
+    respondent: np.ndarray | None,
 ) -> tuple[dict[str, Any], dict[str, str]]:
     """MINT8's benefit statistics over ``in_population`` (P in the cell)."""
 
+    members = {
+        "n_current_law": in_population,
+        "n_decrease": in_population & decrease,
+        "n_increase": in_population & increase,
+    }
     n = int(np.count_nonzero(in_population))
     total = _fsum(weights[in_population])
+    n_current_law, n_decrease, n_increase = (
+        count_codes(respondent, mask) for mask in members.values()
+    )
     counts = {
-        "n_current_law": n,
+        "n_current_law": n_current_law,
         "weight_current_law": total,
-        "n_decrease": int(np.count_nonzero(in_population & decrease)),
-        "n_increase": int(np.count_nonzero(in_population & increase)),
+        "n_decrease": n_decrease,
+        "n_increase": n_increase,
+        **_counted_rows(respondent, members),
     }
     if n == 0 or total <= 0.0:
         reason = (
@@ -2872,10 +2984,14 @@ def _projection_draw(
         context.numerators,
         context.positive,
         subset & context.population,
+        context.rows.respondent,
     )
     merged = dict(cell["undefined_reasons"])
     merged.update(reasons)
-    return {**cell, **mint, "undefined_reasons": merged}
+    both = {**cell, **mint, "undefined_reasons": merged}
+    if context.rows.respondent is not None:
+        both["rows"] = {**cell["rows"], **mint["rows"]}
+    return both
 
 
 def _projection_side(
@@ -2934,9 +3050,16 @@ def _projection_cell(
         except a7.ColaTabulationError as error:
             raise GroupBreakdownError(str(error)) from error
         n_key, w_key = _PROJECTION_POPULATIONS[statistic]
-        per_draw_n = [int(c[n_key]) for c in cells]
+        n_keys = (n_key,)
         if statistic == RATIO_OF_SCENARIO_MEANS:
-            per_draw_n = [min(c["n_base"], c["n_reform"]) for c in cells]
+            n_keys = ("n_base", "n_reform")
+        per_draw_n = [int(min(c[key] for key in n_keys)) for c in cells]
+        n_of_rows = None
+        if context.rows.respondent is not None:
+            # The smallest count, and with it the rows that it was counted in.
+            _, n_of_rows = min(
+                (c[key], c["rows"][key]) for c in cells for key in n_keys
+            )
         per_draw_w = [float(c[w_key]) for c in cells]
         flags: dict[str, Any] = _n_flags(min(per_draw_n))
         if statistic in _NUMERATORS:
@@ -2972,12 +3095,13 @@ def _projection_cell(
                     "floor": floor,
                 },
                 flags=flags,
+                rows=n_of_rows,
             )
         )
     n_current = [int(c["n_current_law"]) for c in cells]
     counts = {
         "n_rows": int(np.count_nonzero(mask)),
-        "n_persons": int(len(set(context.rows.person_id[mask].tolist()))),
+        "n_persons": context.rows.count_persons(mask),
         "unweighted_n_current_law_per_draw": n_current,
         "weighted_n_current_law_per_draw": [
             float(c["weight_current_law"]) for c in cells
@@ -2994,6 +3118,11 @@ def _projection_cell(
             "with a positive selected benefit"
         ),
     }
+    if context.rows.respondent is not None:
+        counts["rows"] = {
+            name: [int(c["rows"][name]) for c in cells]
+            for name in cells[0]["rows"]
+        }
     return GroupCell(
         dimension=dimension.key,
         dimension_label=dimension.label,
@@ -3006,7 +3135,7 @@ def _projection_cell(
 
 
 def _projection_unclassified(
-    context: _Projection, mask: np.ndarray, summary: Mapping[str, Any]
+    context: _Projection, mask: np.ndarray, reasons: Mapping[str, int]
 ) -> dict[str, Any]:
     per_draw = []
     for d in context.config.draw_indices:
@@ -3017,15 +3146,19 @@ def _projection_unclassified(
             {
                 "draw": int(d),
                 "n_rows": int(np.count_nonzero(subset)),
-                "n_current_law": int(np.count_nonzero(current)),
+                "n_current_law": context.rows.count(current),
                 "weight_current_law": _fsum(context.rows.weight[current]),
-                "n_base": int(np.count_nonzero(base)),
+                "n_base": context.rows.count(base),
                 "weight_base": _fsum(context.rows.weight[base]),
+                **_counted_rows(
+                    context.rows.respondent,
+                    {"n_current_law": current, "n_base": base},
+                ),
             }
         )
     return {
         "n_rows": int(np.count_nonzero(mask)),
-        "reasons": dict(summary["unclassified_reasons"]),
+        "reasons": dict(reasons),
         "per_draw": per_draw,
         "statistics": None,
         "note": "unclassified rows enter Total only; counts are reported",
@@ -3108,8 +3241,10 @@ def tabulate_projection_breakdown(
         if config.floor_split_unit == a7.FAMILY_UNIT
         else normalized.person_id
     )
-    split = half_split_masks(unit_values.tolist(), config.floor_seeds)
-    summaries = {s["key"]: s for s in assignment.dimension_summaries}
+    split = half_split_masks(
+        linked_units(unit_values.tolist(), normalized.respondent),
+        config.floor_seeds,
+    )
     dimensions = []
     for dimension in assignment.scheme.dimensions:
         cells = [
@@ -3125,11 +3260,16 @@ def tabulate_projection_breakdown(
         unclassified = _projection_unclassified(
             context,
             assignment.unclassified_mask(dimension.key),
-            summaries[dimension.key],
+            assignment._reasons(
+                dimension.key,
+                normalized.respondent,
+                context.population | context.masks[0] | context.masks[1],
+            ),
         )
         dimensions.append(_dimension_result(dimension, cells, unclassified))
     conventions = {
         **_base_conventions(),
+        **_respondent_conventions(normalized.respondent),
         "change_definition": CHANGE_DEFINITION,
         "cola_age_profile_config": config.as_dict(),
         "membership": {
@@ -3183,7 +3323,9 @@ def tabulate_projection_breakdown(
     }
     input_summary = {
         "n_rows": normalized.n,
-        "n_persons": int(len(set(normalized.person_id.tolist()))),
+        "n_persons": normalized.count_persons(
+            np.ones(normalized.n, dtype=bool)
+        ),
         "n_family_units": int(len(set(normalized.family_unit_id.tolist()))),
         "draws": list(config.draw_indices),
         "n_rows_per_draw": {
@@ -3324,6 +3466,14 @@ def _design(
     }
 
 
+def _static_respondents(normalized: pd.DataFrame) -> np.ndarray | None:
+    """The codes that :func:`_static_prelude` put into the frame, if any."""
+
+    if SOURCE_PERSON not in normalized.columns:
+        return None
+    return normalized[SOURCE_PERSON].to_numpy()
+
+
 def _static_split(
     normalized: pd.DataFrame, floor_split_unit: str, seeds: Sequence[int]
 ) -> dict[int, np.ndarray]:
@@ -3335,7 +3485,9 @@ def _static_split(
         units = track_u.floor_split_units(normalized)
     else:
         units = normalized[floor_split_unit].to_numpy()
-    return half_split_masks(list(units), seeds)
+    return half_split_masks(
+        linked_units(units, _static_respondents(normalized)), seeds
+    )
 
 
 def _design_se(
@@ -3422,6 +3574,11 @@ def _static_cell(
                     "floor_note": floor_note,
                 },
                 flags=flags,
+                rows=(
+                    counts["rows"]["unweighted_n"]
+                    if "rows" in counts
+                    else None
+                ),
             )
         )
     return GroupCell(
@@ -3458,7 +3615,7 @@ def _static_result(
     extra_conventions: Mapping[str, Any],
 ) -> GroupBreakdownResult:
     split = _static_split(normalized, floor_split_unit, floor_seeds)
-    summaries = {s["key"]: s for s in assignment.dimension_summaries}
+    respondent = _static_respondents(normalized)
     weights = normalized["weight"].to_numpy()
     dimensions = []
     for dimension in assignment.scheme.dimensions:
@@ -3480,10 +3637,13 @@ def _static_result(
                 cells,
                 {
                     "n_rows": int(np.count_nonzero(unclassified)),
-                    "unweighted_n": int(np.count_nonzero(in_population)),
+                    "unweighted_n": count_codes(respondent, in_population),
+                    **_counted_rows(
+                        respondent, {"unweighted_n": in_population}
+                    ),
                     "weighted_n": _fsum(weights[in_population]),
-                    "reasons": dict(
-                        summaries[dimension.key]["unclassified_reasons"]
+                    "reasons": assignment._reasons(
+                        dimension.key, respondent, spec.population
                     ),
                     "statistics": None,
                     "note": (
@@ -3495,6 +3655,7 @@ def _static_result(
         )
     conventions = {
         **_base_conventions(),
+        **_respondent_conventions(respondent),
         **extra_conventions,
         "uncertainty": {
             "draws": 1,
@@ -3515,12 +3676,19 @@ def _static_result(
         },
         "unweighted_n": (
             "the number of rows of the statistics' population in the cell"
+            if respondent is None
+            else "the number of different survey respondents in the "
+            "statistics' population in the cell"
         ),
         "id_column": id_column,
     }
     input_summary = {
         "n_rows": int(len(normalized)),
-        "n_persons": int(normalized["person_id"].nunique()),
+        "n_persons": (
+            int(normalized["person_id"].nunique())
+            if respondent is None
+            else int(np.unique(respondent).size)
+        ),
         "n_family_units": int(normalized["family_unit_id"].nunique()),
         "n_zero_weight": int((normalized["weight"] == 0).sum()),
         "n_population_rows": int(np.count_nonzero(spec.population)),
@@ -3543,6 +3711,24 @@ def _static_result(
         input_summary=input_summary,
         upstream=upstream,
     )
+
+
+def _refuse_split_respondents(normalized: pd.DataFrame) -> None:
+    """Every copy has to lie in the sampling cluster of its respondent.
+
+    The design-based standard error takes different clusters for
+    independent draws. A cluster is the pair of ``stratum`` and
+    ``cluster``, because each stratum numbers its own.
+    """
+
+    places = normalized[[SOURCE_PERSON, "stratum", "cluster"]]
+    split = places.drop_duplicates()[SOURCE_PERSON].value_counts().gt(1)
+    if split.any():
+        raise RespondentError(
+            "RESPONDENT_IN_TWO_CLUSTERS",
+            f"{int(split.sum())} respondents have copies in another cluster; "
+            "the standard error would take them for independent people",
+        )
 
 
 def _static_prelude(
@@ -3574,6 +3760,10 @@ def _static_prelude(
         bool_columns=bool_columns,
         amount_columns=amount_columns,
     )
+    respondent = respondent_codes(rows)
+    if respondent is not None:
+        normalized[SOURCE_PERSON] = respondent
+        _refuse_split_respondents(normalized)
     return normalized, output_labels, post_hoc, statistic_id, recorded_upstream
 
 
@@ -3634,6 +3824,7 @@ def tabulate_poverty_breakdown(
     )
     clusters_all, design_summary = _design(normalized, design)
     weights = normalized["weight"].to_numpy()
+    respondent = _static_respondents(normalized)
     poor_base = normalized["poor_baseline"].to_numpy()
     poor_reform = normalized["poor_reform"].to_numpy()
     base_f = poor_base.astype(np.float64)
@@ -3649,13 +3840,18 @@ def tabulate_poverty_breakdown(
             rates = track_u._rates(normalized, mask)
         except track_u.UniformCutTabulationError as error:
             raise GroupBreakdownError(str(error)) from error
+        poor = {
+            "n_poor_current_law": mask & poor_base,
+            "n_poor_proposal": mask & poor_reform,
+        }
         counts = {
-            "unweighted_n": int(np.count_nonzero(mask)),
+            "unweighted_n": count_codes(respondent, mask),
             "weighted_n": _fsum(weights[mask]),
             "numerators": {
-                "n_poor_current_law": int(np.count_nonzero(mask & poor_base)),
-                "n_poor_proposal": int(np.count_nonzero(mask & poor_reform)),
+                name: count_codes(respondent, members)
+                for name, members in poor.items()
             },
+            **_counted_rows(respondent, {"unweighted_n": mask, **poor}),
         }
         if not rates["defined"]:
             reason = rates["undefined_reason"]
@@ -3772,16 +3968,19 @@ def tabulate_share_breakdown(
     )
     clusters_all, design_summary = _design(normalized, design)
     weights = normalized["weight"].to_numpy()
+    respondent = _static_respondents(normalized)
     receiving = normalized[indicator_column].to_numpy()
 
     def compute(mask: np.ndarray) -> tuple[dict, dict, dict]:
         total = _fsum(weights[mask])
+        members = mask & receiving
         counts = {
-            "unweighted_n": int(np.count_nonzero(mask)),
+            "unweighted_n": count_codes(respondent, mask),
             "weighted_n": total,
-            "numerators": {
-                "n_indicator": int(np.count_nonzero(mask & receiving))
-            },
+            "numerators": {"n_indicator": count_codes(respondent, members)},
+            **_counted_rows(
+                respondent, {"unweighted_n": mask, "n_indicator": members}
+            ),
         }
         if not mask.any():
             return {SHARE: None}, {SHARE: "empty cell"}, counts
@@ -3884,6 +4083,7 @@ def tabulate_static_benefit_breakdown(
         normalized[base_column].to_numpy(),
         normalized[reform_column].to_numpy(),
     )
+    respondent = _static_respondents(normalized)
     numerators = _exact_numerators(weights)
     positive = weights > 0.0
     unaffected = population & ~decrease & ~increase
@@ -3902,7 +4102,9 @@ def tabulate_static_benefit_breakdown(
             numerators,
             positive,
             mask & population,
+            respondent,
         )
+        counted_rows = values.pop("rows", None)
         counts = {
             "unweighted_n": values.pop("n_current_law"),
             "weighted_n": values.pop("weight_current_law"),
@@ -3911,6 +4113,11 @@ def tabulate_static_benefit_breakdown(
                 "n_increase": values.pop("n_increase"),
             },
         }
+        if counted_rows is not None:
+            counts["rows"] = {
+                "unweighted_n": counted_rows.pop("n_current_law"),
+                **counted_rows,
+            }
         return values, reasons, counts
 
     def design_se(mask: np.ndarray, statistic: str):
