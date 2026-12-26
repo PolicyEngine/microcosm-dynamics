@@ -618,6 +618,7 @@
     "tests/test_track_b_holdout_registry.py": {"unit": 224},
     "tests/test_track_b_holdout_registry_committed.py": {"artifact": 11},
     "tests/test_track_b_input_schema.py": {"unit": 797},
+    "tests/test_track_b_insured_career.py": {"unit": 144},
     "tests/test_track_b_insured_status.py": {"unit": 49},
     "tests/test_track_b_insured_status_classification_oracle.py": {"unit": 202},
     "tests/test_track_b_insured_status_contract.py": {"unit": 26},
