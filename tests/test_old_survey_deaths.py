@@ -26,7 +26,10 @@ OLD_USERS = {
         "scripts/run_gate2_candidate4.py",
     },
     # It hands the slices of build_exposure_slices on to the fit.
-    "mortality_exposure_adapter": {"scripts/registered_m6_inputs.py"},
+    "mortality_exposure_adapter": {
+        "scripts/registered_m6_candidate2_inputs.py",
+        "scripts/registered_m6_inputs.py",
+    },
     "mortality_slices": {
         "src/populace_dynamics/harness/m6_cells.py",
         "src/populace_dynamics/harness/m6_inputs.py",
