@@ -29,6 +29,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
@@ -36,11 +37,18 @@ import numpy as np
 import pandas as pd
 
 from populace_dynamics.harness.m6_reporting import build_alignment_displacement
-from populace_dynamics.open_population.conventions import ConventionSource
+from populace_dynamics.open_population.conventions import (
+    ComponentControls,
+    ControlDirection,
+    ControlUniverse,
+    ConventionSource,
+    ConventionStatus,
+)
 from populace_dynamics.open_population.errors import (
     ControlSourceUnavailable,
     OpenPopulationError,
 )
+from populace_dynamics.open_population.exit_law import ExitCategoryRule
 
 
 class InvalidAlignmentInput(OpenPopulationError):
@@ -198,6 +206,10 @@ def _encode(values: list) -> bytes:
 class Target:
     """Specify one cell with its tolerance in the same units.
 
+    ``unit`` has no default, and ``"persons"`` is the one accepted word:
+    published controls come in thousands, and a bare number can't say so.
+    :meth:`TargetBundle.from_controls` converts them.
+
     An unavailable cell takes None for the total and requires a reason.
     Only such a cell may omit its tolerance by supplying None.
     """
@@ -208,8 +220,13 @@ class Target:
     total: float | None
     tolerance: float | None
     reason: str | None = None
+    unit: str = field(kw_only=True)
 
     def __post_init__(self) -> None:
+        if type(self.unit) is not str or self.unit != "persons":
+            raise InvalidAlignmentInput(
+                f"a target's unit must be 'persons', not {self.unit!r}"
+            )
         object.__setattr__(self, "margin", _margin(self.margin, select=True))
         object.__setattr__(self, "year", _integer(self.year))
         object.__setattr__(self, "stratum", _text(self.stratum))
@@ -267,6 +284,63 @@ class TargetBundle:
         object.__setattr__(
             self, "digest", hashlib.sha256(_encode(payload)).hexdigest()
         )
+
+    @classmethod
+    def from_controls(
+        cls,
+        controls: ComponentControls,
+        *,
+        categories: ExitCategoryRule,
+        margin: str,
+        years: Iterable[int],
+        tolerance: float,
+    ) -> TargetBundle:
+        """Turn resident outflow controls, in thousands, into persons.
+
+        ``categories`` is the rule of the run's exit law. Each of its
+        categories becomes the stratum of that name, one target for each year
+        with the sum of its components, as the law sizes it. Every component
+        has to stand in exactly one category. A rule that isn't frozen is the
+        bundle's source, so :meth:`require_frozen` stops its targets.
+        ``tolerance`` is in persons too. Controls that count the Social
+        Security area are refused by name, as the exit law refuses them.
+        """
+        if type(controls) is not ComponentControls:
+            raise InvalidAlignmentInput("targets need ComponentControls")
+        if controls.direction is not ControlDirection.OUTFLOW:
+            raise InvalidAlignmentInput("these controls don't count outflow")
+        if _margin(margin, select=True) != "emigration":
+            raise InvalidAlignmentInput(
+                "outflow controls give targets for emigration only"
+            )
+        controls.require_universe(ControlUniverse.RESIDENT_ROSTER)
+        if not isinstance(categories, ExitCategoryRule):
+            raise InvalidAlignmentInput("targets need an ExitCategoryRule")
+        groups = categories.components_by_category
+        named = sorted(name for names in groups.values() for name in names)
+        if named != list(controls.components()):
+            raise InvalidAlignmentInput(
+                "every control component must stand in exactly one category"
+            )
+        targets = []
+        for year in map(_integer, years):
+            thousands = controls.for_year(year)
+            for category, names in groups.items():
+                total = 1000 * math.fsum(thousands[name] for name in names)
+                targets.append(
+                    Target(
+                        margin,
+                        year,
+                        category,
+                        total,
+                        tolerance,
+                        unit="persons",
+                    )
+                )
+        if not targets:
+            raise InvalidAlignmentInput("name at least one year")
+        frozen = categories.source.status is ConventionStatus.FROZEN
+        return cls(targets, controls.source if frozen else categories.source)
 
     def require_frozen(self) -> None:
         """Demand pinned provenance for production (design §8, line 480)."""
@@ -655,7 +729,12 @@ def _read_complete(table: pd.DataFrame):
 def _available_table(keys, amounts):
     if not keys:
         return None
-    return _table((*_KEYS, "total"), ((*key, amounts[key]) for key in keys))
+    table = _table((*_KEYS, "total"), ((*key, amounts[key]) for key in keys))
+    # Pandas can treat a NUL as the end of a merge key. Encode the whole
+    # column in both inputs so an escaped spelling stays distinct too.
+    if any("\0" in label for label in table["stratum"]):
+        table["stratum"] = table["stratum"].map(json.dumps)
+    return table
 
 
 def compare_tables(unaligned: pd.DataFrame, aligned: pd.DataFrame) -> dict:
