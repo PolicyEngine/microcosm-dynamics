@@ -45,6 +45,7 @@ from populace_dynamics.open_population.harness import (
     ProductionRequest,
     run_production,
 )
+from tests.open_population.recorded import recorded
 
 START = 2025
 
@@ -122,7 +123,10 @@ def _modules(death_probability=0.15, birth_probability=0.5):
         aging=advance_age,
         marital_core=no_marital_transitions,
         fertility=AsfrFertilityStep(
-            asfr=lambda year: {age: birth_probability for age in range(18, 45)}
+            rates_by="age_reached",
+            asfr=lambda year: {
+                age: birth_probability for age in range(18, 45)
+            },
         ),
         disability=_unchanged,
         earnings=_unchanged,
@@ -186,8 +190,13 @@ def test_stock_flow_and_identity_history(
         initial,
         modules,
         _request(2028, draw_index=draw),
-        scheduled_entries=_scheduled(range(2026, 2029)),
+        schedule_builder=recorded(
+            _scheduled(range(2026, 2029)), emigration_probability
+        ),
         emigration_hazard=_hazard(emigration_probability),
+        reserved_real_ids=[1000],
+        families="none",
+        invented_sources=True,
     )
     assert len(result.accounting.periods) == 3
     seen = set(initial["person_id"])
@@ -251,8 +260,11 @@ def test_records_all_four_flow_kinds_including_same_year_transients():
         initial,
         replace(_modules(birth_probability=1), mortality=mortality),
         _request(2026),
-        scheduled_entries=_scheduled([2026]),
+        schedule_builder=recorded(_scheduled([2026]), {1001: 0.0, 1002: 1.0}),
         emigration_hazard=emigration,
+        reserved_real_ids=[1000],
+        families="none",
+        invented_sources=True,
     )
     assert {event.kind for event in result.events} == {
         PopulationEventKind.BIRTH,
@@ -285,13 +297,16 @@ def test_disabled_emigration_matches_closed_engine_slice_by_slice(draw):
         modules,
         _request(2028, draw_index=draw),
         scheduled_entries=scheduled,
+        reserved_real_ids=(),
+        families="none",
+        invented_sources=True,
     )
     for expected, actual in zip(
         closed.slices, result.projection.slices, strict=True
     ):
         columns = list(expected.columns)
         pd.testing.assert_frame_equal(expected, actual[columns])
-    assert result.kind == "production"
+    assert result.kind == "rehearsal"
     assert result.scenario == "invented_2028"
     assert not any(event.kind == "emigration" for event in result.events)
 
@@ -306,7 +321,9 @@ def test_disabled_emigration_matches_closed_run_for_signed_ids(person_ids):
     closed = ProjectionEngine(modules).project(
         initial, end_year=2026, draw_index=0
     )
-    actual = run_production(initial, modules, _request(2026))
+    actual = run_production(
+        initial, modules, _request(2026), reserved_real_ids=()
+    )
     for expected, observed in zip(
         closed.slices, actual.projection.slices, strict=True
     ):
@@ -324,6 +341,9 @@ def test_prefix_reads_keep_identical_shared_slices(shorter, longer):
         _modules(death_probability=0, birth_probability=1),
         _request(2028),
         scheduled_entries=_scheduled(range(2026, 2029)),
+        reserved_real_ids=(),
+        families="none",
+        invented_sources=True,
     )
     first = result.read_prefix(shorter)
     second = result.read_prefix(longer)
@@ -349,9 +369,11 @@ def test_registered_scenario_projects_to_its_horizon_on_inventions():
         _modules(death_probability=0, birth_probability=0),
         ProductionRequest("tr2026_intermediate"),
         emigration_hazard=_hazard(0.02),
+        reserved_real_ids=(),
+        invented_sources=True,
     )
     assert (result.kind, result.scenario, result.horizon) == (
-        "production",
+        "rehearsal",
         "tr2026_intermediate",
         LAST_YEAR,
     )
@@ -449,7 +471,12 @@ def test_determinism_and_order_with_canonical_mortality(draw, permutation):
 
     def run(frame):
         return run_production(
-            frame, modules, request, emigration_hazard=_hazard(0.2)
+            frame,
+            modules,
+            request,
+            emigration_hazard=_hazard(0.2),
+            reserved_real_ids=(),
+            invented_sources=True,
         )
 
     first = run(initial)
@@ -475,7 +502,9 @@ def test_undeclared_population_change_raises_named_accounting_error(slot):
     with pytest.raises(
         AccountingIdentityError, match="ACCOUNTING_IDENTITY_FAIL"
     ):
-        run_production(_roster(), modules, _request(2026))
+        run_production(
+            _roster(), modules, _request(2026), reserved_real_ids=()
+        )
 
 
 def test_fixed_weight_change_raises_named_accounting_error():
@@ -491,6 +520,7 @@ def test_fixed_weight_change_raises_named_accounting_error():
             _roster(),
             replace(_modules(death_probability=0), earnings=changes_weight),
             _request(2026),
+            reserved_real_ids=(),
         )
 
 
@@ -516,7 +546,9 @@ def test_known_gap_asfr_child_parent_ids_follow_mother_row_order():
             rng_registry=ProjectionRNGRegistry(0, 1),
             person_ordinals={1: 0, 2: 1},
         )
-        step = AsfrFertilityStep(asfr=lambda year: {30: 1.0})
+        step = AsfrFertilityStep(
+            rates_by="age_reached", asfr=lambda year: {30: 1.0}
+        )
         result = step(
             frame,
             context,
@@ -546,6 +578,7 @@ def test_initializer_cannot_hide_an_invalid_starting_year():
             initial,
             replace(_modules(), initialize=hides_invalid_year),
             _request(2026),
+            reserved_real_ids=(),
         )
 
 
@@ -560,6 +593,7 @@ def test_missing_weight_after_adapter_raises_named_accounting_error():
             _roster(),
             replace(_modules(), earnings=loses_weight),
             _request(2026),
+            reserved_real_ids=(),
         )
 
 
@@ -582,7 +616,9 @@ def test_non_sorting_person_mortality_is_order_invariant(permutation):
     modules = replace(_modules(birth_probability=1), mortality=mortality)
 
     def run(frame):
-        return run_production(frame, modules, _request(2027))
+        return run_production(
+            frame, modules, _request(2027), reserved_real_ids=()
+        )
 
     expected = run(initial)
     actual = run(initial.iloc[list(permutation)].reset_index(drop=True))
@@ -620,6 +656,7 @@ def test_offsetting_weight_swaps_are_refused_in_every_fixed_slot(slot):
             _roster((1.0, 1.5)),
             replace(modules, **{slot: swaps_weights}),
             _request(2026),
+            reserved_real_ids=(),
         )
 
 
@@ -645,5 +682,5 @@ def test_annual_transitions_retain_only_accounting_columns(monkeypatch):
         return original(transitions, **kwargs)
 
     monkeypatch.setattr(harness, "reconcile_history", check)
-    run_production(_roster(), _modules(), _request(2027))
+    run_production(_roster(), _modules(), _request(2027), reserved_real_ids=())
     assert len(captured) == 2

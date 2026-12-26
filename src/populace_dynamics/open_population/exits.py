@@ -44,6 +44,8 @@ EmigrationHazard = Callable[
     [pd.DataFrame, PeriodContext], Sequence[float] | np.ndarray
 ]
 EMIGRATION_STREAM_TAG = 0x4F5045
+#: Takes this year's arrivals still here, their applied chances and the year.
+EntryYearExits = Callable[[pd.DataFrame, np.ndarray, int], None]
 
 
 class ExitLeadInvalid(OpenPopulationError):
@@ -141,11 +143,31 @@ class _ExitAdapter:
     Only ``harness._project`` constructs this harness-only adapter, after
     ``require_emigration_compatible`` checks the marital slot. Direct use
     does not establish relational compatibility (design §§5.4 and 7).
+
+    ``entry_year_exits`` receives the chances applied to people who arrived
+    this year, zeros without a hazard, before anybody is drawn. The harness
+    compares them with those that sized the cohort.
     """
 
     step: FrameStep
     ledger: EventLedger
     hazard: EmigrationHazard | None = None
+    entry_year_exits: EntryYearExits | None = None
+
+    def _hand_over(
+        self, survivors: pd.DataFrame, probabilities: np.ndarray, year: int
+    ) -> None:
+        if self.entry_year_exits is None or "entry_year" not in survivors:
+            return
+        arrived = (
+            survivors["entry_year"]
+            .eq(year)
+            .to_numpy(dtype=bool, na_value=False)
+        )
+        if arrived.any():
+            self.entry_year_exits(
+                survivors.loc[arrived], probabilities[arrived], year
+            )
 
     def __call__(
         self,
@@ -189,6 +211,7 @@ class _ExitAdapter:
             deaths, year=context.year, kind=PopulationEventKind.DEATH
         )
         if self.hazard is None:
+            self._hand_over(survivors, np.zeros(len(survivors)), context.year)
             return survivors
         if survivors.empty:
             if (
@@ -210,6 +233,7 @@ class _ExitAdapter:
             or ((probabilities < 0) | (probabilities > 1)).any()
         ):
             raise ValueError("emigration probabilities must lie in [0, 1]")
+        self._hand_over(survivors, probabilities, context.year)
         if context.rng_registry is None:
             raise IdOrStreamCollision(
                 "emigration needs the projection's person-keyed RNG registry"
