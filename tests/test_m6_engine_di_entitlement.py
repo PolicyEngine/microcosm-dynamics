@@ -1269,7 +1269,7 @@ def test_stock_flow_refuses_an_unreconciled_history():
     target = tampered.index[~tampered["di_entitled"]][0]
     tampered.loc[target, "di_entitled"] = True
     with pytest.raises(ValueError, match="does not reconcile"):
-        di_stock_flow(slices)
+        di_stock_flow(slices, death_log=None)
     with pytest.raises(ValueError, match="logged"):
         di_stock_flow(result.slices, death_log={2011: log[2012]})
 
