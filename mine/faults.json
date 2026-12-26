@@ -1,0 +1,140 @@
+[
+ [
+  "695 amounts go through dict first",
+  "Q",
+  "_by_year(self.amounts, \"amount year\")",
+  "_by_year(dict(self.amounts), \"amount year\")"
+ ],
+ [
+  "695 wages read with dict",
+  "Q",
+  "_by_year(self.wages, \"wage year\")",
+  "dict(self.wages.items())"
+ ],
+ [
+  "695 sources read with dict",
+  "Q",
+  "_by_year(self.sources, \"source year\")",
+  "dict(self.sources.items())"
+ ],
+ [
+  "695 a mapping is read as pairs",
+  "Q",
+  "table.items() if hasattr(table, \"items\") else table",
+  "table"
+ ],
+ [
+  "695 the amounts keep the given order",
+  "Q",
+  "for year in sorted(table):",
+  "for year in table:"
+ ],
+ [
+  "695 a year of True goes through",
+  "Q",
+  "if isinstance(value, bool) or not isinstance(value, int):\n        raise TypeError(f\"{label} must be a whole",
+  "if not isinstance(value, int):\n        raise TypeError(f\"{label} must be a whole"
+ ],
+ [
+  "696 the month asked for isn't compared",
+  "C",
+  "    _not_before_birth(month, birth, \"month\")\n",
+  ""
+ ],
+ [
+  "696 the day of birth counts",
+  "C",
+  "if (value.year, value.month) < (birth.year, birth.month):",
+  "if value < birth:"
+ ],
+ [
+  "696 only the month number counts",
+  "C",
+  "(value.year, value.month) < (birth.year, birth.month)",
+  "value.month < birth.month"
+ ],
+ [
+  "696 the amounts keep the given order",
+  "C",
+  "in sorted(given.items()):",
+  "in given.items():"
+ ],
+ [
+  "696 a year of True goes through",
+  "C",
+  "if isinstance(item, bool) or not isinstance(item, Integral):",
+  "if not isinstance(item, Integral):"
+ ],
+ [
+  "696 the latest end counts",
+  "C",
+  "last = min([month.year, *ends])",
+  "last = max([month.year, *ends])"
+ ],
+ [
+  "706 the baseline's own wages needn't be positive",
+  "P",
+  "    _check_positive(f\"{baseline.name}'s wage index\", wages)\n",
+  ""
+ ],
+ [
+  "706 a missing first year goes unseen",
+  "P",
+  "for y in range(first, LAST_YEAR + 1) if y not in series]",
+  "for y in range(first + 1, LAST_YEAR + 1) if y not in series]"
+ ],
+ [
+  "706 a missing last year goes unseen",
+  "P",
+  "for y in range(first, LAST_YEAR + 1) if y not in series]",
+  "for y in range(first, LAST_YEAR) if y not in series]"
+ ],
+ [
+  "706 the given increases are returned",
+  "P",
+  "MappingProxyType(rates), dict(given.provenance)",
+  "given.by_determination_year, dict(given.provenance)"
+ ],
+ [
+  "706 the given wages stay inside ssa",
+  "P",
+  "        nawi=nawi,\n",
+  "        nawi=ssa.nawi,\n"
+ ],
+ [
+  "706 the last wage inside ssa isn't compared",
+  "P",
+  "        for year, wage in wages.items()\n        if inside",
+  "        for year, wage in wages.items()\n        if year < LAST_YEAR and inside"
+ ],
+ [
+  "706 a repeat goes through if both agree",
+  "P",
+  "        if year in copy:",
+  "        if year in copy and copy[year] != amount:"
+ ],
+ [
+  "706 the last increase isn't checked",
+  "P",
+  "        _check_increase(percent, f\"the increase of December {year}\")",
+  "        if year < LAST_YEAR:\n            _check_increase(percent, f\"the increase of December {year}\")"
+ ],
+ [
+  "706 a signaling NaN isn't caught",
+  "P",
+  "except (OverflowError, ValueError):",
+  "except OverflowError:"
+ ],
+ [
+  "706 bases after 2026 are taken from the parameters",
+  "P",
+  "        kept[year] = float(bases[year])",
+  "        kept[year] = given.get(year, float(bases[year]))"
+ ],
+ [
+  "706 a half goes down",
+  "P",
+  "math.floor(amount / step + Fraction(1, 2))",
+  "math.ceil(amount / step - Fraction(1, 2))"
+ ]
+]
