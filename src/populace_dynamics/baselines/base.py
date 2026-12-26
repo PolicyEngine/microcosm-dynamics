@@ -27,13 +27,15 @@ year ``t``, deaths between the ``t - 1`` and ``t`` states, is the year-
 ``t`` period chance at the frame's start-of-year age ``t - 1 -
 birth_year``; ages above 120 use age 120.  That age is the age at the
 last birthday, so the people of age ``x`` are between ``x`` and ``x + 1``
-years old, while a published ``q(x)`` is for somebody exactly ``x`` years
-old.  The model names the footing of its chances (``age_footing``), and
-the 2026 baselines convert theirs with :func:`last_birthday_chance`.
+years old, while the Trustees' ``q(x)`` is for somebody exactly ``x``
+years old, and the CBO's is read the same way.  The model names the
+footing of its chances (``age_footing``), and the 2026 baselines convert
+theirs with :func:`last_birthday_chance`.
 """
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 import hashlib
 from collections.abc import Mapping
@@ -79,7 +81,7 @@ AGE_FOOTINGS: tuple[str, ...] = ("last_birthday", "exact")
 #: The provenance text of a model on the ``"last_birthday"`` footing.
 LAST_BIRTHDAY_CONVENTION = (
     "start-of-year age at the last birthday (year - 1 - birth_year); "
-    "published exact-age q converted by baselines.base."
+    "exact-age q converted by baselines.base."
     "last_birthday_chance, age 0 as published"
 )
 #: Every baseline replaces the oracle's NAWI from this year on and keeps
@@ -110,20 +112,46 @@ def repo_relative(path: Path) -> str:
 def _plain(values: object) -> np.ndarray:
     """A copy of ``values`` as floats; other kinds and masks refuse.
 
-    NumPy hands out what stands behind a mask, so a masked chance would
-    count as a known one.  A decimal number just above 1 would turn into 1
-    before anybody checks it, so chances are integers or ordinary floats.
+    ``values`` is an array, a pandas Series, a list or a tuple.  NumPy
+    hands out what stands behind a mask, so a masked chance would count as
+    a known one.  A decimal number just above 1 would turn into 1 before
+    anybody checks it, so chances are integers or ordinary floats.
     """
-    if np.ma.getmaskarray(values).any():
-        raise ValueError("a chance is masked")
     refusal = "chances must be integers or floats"
-    # NumPy turns a yes into 1.0 when a list holds other numbers too.
-    if isinstance(values, (list, tuple)) and None in map(_number, values):
+    if not isinstance(values, (np.ndarray, pd.Series, list, tuple)):
         raise ValueError(refusal)
-    given = np.asarray(values)
+    if np.ma.is_masked(values):
+        raise ValueError("a chance is masked")
+    listed = isinstance(values, (list, tuple))
+    given = values if listed else np.asarray(values)
+    # Where kinds can mix, NumPy would turn a yes among numbers into 1.0.
+    if listed or (given.dtype.kind == "O" and given.ndim == 1):
+        numbers = [_number(value) for value in given]
+        if None in numbers:
+            raise ValueError(refusal)
+        given = np.array(numbers)
     if given.dtype.kind not in "iuf" or given.dtype.itemsize > 8:
         raise ValueError(refusal)
     return np.array(given, dtype=np.float64)
+
+
+def _every_age(values: object, name: str) -> np.ndarray:
+    """A copy of ``values`` with one chance for each of the ages 0-120."""
+    chances = _plain(values)
+    if chances.shape != (MAX_AGE + 1,):
+        raise ValueError(f"{name} must cover ages 0-{MAX_AGE}")
+    if not ((chances >= 0.0) & (chances <= 1.0)).all():
+        raise ValueError(f"{name} must lie in [0, 1], none missing")
+    return chances
+
+
+def _own(value: Any) -> Any:
+    """A copy of ``value`` that shares no list, mapping or array with it."""
+    if isinstance(value, Mapping):
+        return {key: _own(item) for key, item in value.items()}
+    if type(value) in (list, tuple):
+        return type(value)(_own(item) for item in value)
+    return copy.deepcopy(value)
 
 
 def _number(value: object) -> int | float | None:
@@ -197,14 +225,7 @@ def last_birthday_chance(q: np.ndarray) -> np.ndarray:
     newborn dies in the birth year in the projection, and the published
     ``q(0)`` a year later makes up for that.
     """
-    values = _plain(q)
-    if values.shape != (MAX_AGE + 1,):
-        raise ValueError(f"q must cover ages 0-{MAX_AGE}")
-    if (
-        not np.isfinite(values).all()
-        or ((values < 0.0) | (values > 1.0)).any()
-    ):
-        raise ValueError("q must lie in [0, 1]")
+    values = _every_age(q, "q")
     out = values.copy()
     here, following = values[1:-1], values[2:]
     out[1:-1] = (here + (1.0 - here) * following) / (2.0 - here)
@@ -269,7 +290,8 @@ class BaselineYearAwareMortality:
     the module docstring for the age and year convention.  ``age_footing``
     has no default: whoever builds a model says whether its chances are
     for people at their last birthday or for people of an exact age.  The
-    model never converts.
+    model never converts.  It copies what it's given, so a later change
+    to that doesn't reach it.
     """
 
     baseline: str
@@ -281,10 +303,15 @@ class BaselineYearAwareMortality:
     def __post_init__(self) -> None:
         if tuple(self.bands) != SINGLE_YEAR_AGE_BANDS:
             raise ValueError("bands must be the single-year age bands")
-        if self.age_footing not in AGE_FOOTINGS:
+        object.__setattr__(self, "bands", SINGLE_YEAR_AGE_BANDS)
+        # An array of one word equals the word, and can change later.
+        if type(self.baseline) is not str:
+            raise ValueError("baseline must be a plain string")
+        footing = self.age_footing
+        if type(footing) is not str or footing not in AGE_FOOTINGS:
             raise ValueError(
                 f"age_footing must be one of {AGE_FOOTINGS}, not "
-                f"{self.age_footing!r}"
+                f"{footing!r}"
             )
         frozen: dict[int, Mapping[str, np.ndarray]] = {}
         for year, by_sex in self.qx_by_year.items():
@@ -292,22 +319,13 @@ class BaselineYearAwareMortality:
                 raise ValueError(f"q for {year} must cover {SEXES}")
             arrays = {}
             for sex in SEXES:
-                array = _plain(by_sex[sex])
-                if array.shape != (MAX_AGE + 1,):
-                    raise ValueError(
-                        f"{year} {sex} q must cover ages 0-{MAX_AGE}"
-                    )
-                if (
-                    not np.isfinite(array).all()
-                    or ((array < 0.0) | (array > 1.0)).any()
-                ):
-                    raise ValueError(f"{year} {sex} q must lie in [0, 1]")
+                array = _every_age(by_sex[sex], f"{year} {sex} q")
                 array.setflags(write=False)
                 arrays[sex] = array
             frozen[int(year)] = MappingProxyType(arrays)
         object.__setattr__(self, "qx_by_year", MappingProxyType(frozen))
         object.__setattr__(
-            self, "provenance", MappingProxyType(dict(self.provenance))
+            self, "provenance", MappingProxyType(_own(dict(self.provenance)))
         )
 
     @property
@@ -394,7 +412,10 @@ class Baseline(Protocol):
     def qx(self, year: int) -> dict[str, np.ndarray]:
         """Death probabilities by sex for exact ages 0-120 in ``year``.
 
-        As published.  :meth:`population_mortality` is what a projection
+        The 2026 baselines return published chances at exact ages, with
+        age 120 filled from 119; the CBO's deaths per 1,000 people are
+        read as such chances.  The baseline of 2008 returns its derived
+        chances.  :meth:`population_mortality` is what a projection
         applies to people.
         """
         ...

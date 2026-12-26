@@ -1,10 +1,10 @@
 """Death chances have to be on the footing of the people's ages.
 
-The Trustees and the CBO publish the chance that somebody *exactly* x
-years old dies within a year.  The projection's people are x at their
-last birthday, so on 31 December they are between x and x + 1.  These
-tests fix the conversion, what refuses, and the base for disabled workers
-that has to be on the same footing.
+The Trustees publish the chance that somebody *exactly* x years old dies
+within a year, and the CBO's rates are read the same way.  The
+projection's people are x at their last birthday, so on 31 December they
+are between x and x + 1.  These tests fix the conversion, what refuses,
+and the base for disabled workers that has to be on the same footing.
 
 Hand cases use INVENTED chances.  The independent checks read the
 committed TR2026 period life tables, whose L(x) column the model never
@@ -17,9 +17,11 @@ import csv
 import gzip
 import io
 import json
+from collections import UserList, deque
 from decimal import Decimal
 from functools import cache
 from pathlib import Path
+from types import MappingProxyType
 
 import numpy as np
 import pandas as pd
@@ -42,6 +44,7 @@ from populace_dynamics.baselines.common2026 import last_birthday_base_of_2000
 from populace_dynamics.engine.di_entitlement_rates import (
     MAX_AGE,
     NCHS_2000_PATH,
+    SINGLE_YEAR_AGE_BANDS,
     DIEntitlementRates,
     DIEntitlementSpec,
     load_di_entitlement_rates,
@@ -59,6 +62,30 @@ def _vector(values: dict[int, float], rest: float = 0.01) -> np.ndarray:
     for age, value in values.items():
         q[age] = value
     return q
+
+
+def _objects(values) -> np.ndarray:
+    return np.array(values, dtype=object)
+
+
+def _object_series(values) -> pd.Series:
+    return pd.Series(values, dtype=object)
+
+
+def _model(**changes) -> BaselineYearAwareMortality:
+    """An INVENTED model with 0.01 at every age but for ``changes``."""
+    chances = np.full(MAX_AGE + 1, 0.01)
+    fields = {
+        "baseline": "INVENTED",
+        "qx_by_year": {2030: {sex: chances for sex in SEXES}},
+        "age_footing": "exact",
+    }
+    return BaselineYearAwareMortality(**{**fields, **changes})
+
+
+def _model_chances(q) -> np.ndarray:
+    model = _model(qx_by_year={2030: {sex: q for sex in SEXES}})
+    return model.qx_by_year[2030]["male"]
 
 
 def _chance(baseline, year: int, sex: str, age: int) -> float:
@@ -168,21 +195,69 @@ def test_a_chance_of_another_kind_refuses(bad):
 @pytest.mark.parametrize(
     "bad", [True, np.True_, "0.2", Decimal("0.2"), np.timedelta64(0, "ns")]
 )
-@pytest.mark.parametrize("kind", [list, tuple])
-def test_a_chance_of_another_kind_refuses_in_a_list_too(kind, bad):
+@pytest.mark.parametrize(
+    "kind",
+    [
+        list,
+        tuple,
+        deque,
+        UserList,
+        _object_series,
+        _objects,
+        lambda q: [q],
+        lambda q: [q, q[:-1]],
+    ],
+)
+def test_a_chance_of_another_kind_refuses_whatever_holds_it(kind, bad):
     """NumPy would make 1.0 of the yes, because the rest are floats."""
     q = [0.2] * (MAX_AGE + 1)
     q[41] = bad
-    for take in (last_birthday_chance, pad_to_max_age):
+    for take in (last_birthday_chance, pad_to_max_age, _model_chances):
         with pytest.raises(ValueError, match="integers or floats"):
             take(kind(q))
 
 
-def test_a_list_of_chances_counts_like_an_array():
-    q = [0, *[0.2] * (MAX_AGE - 1), np.float64(1)]
-    assert np.array_equal(
-        last_birthday_chance(q), last_birthday_chance(np.array(q))
-    )
+@pytest.mark.parametrize(
+    "kind", [deque, UserList, lambda q: dict(enumerate(q)), iter]
+)
+def test_only_arrays_series_lists_and_tuples_hold_chances(kind):
+    """Refused even if every chance in them is a plain number."""
+    for take in (last_birthday_chance, pad_to_max_age, _model_chances):
+        with pytest.raises(ValueError, match="integers or floats"):
+            take(kind([0.2] * (MAX_AGE + 1)))
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        list,
+        tuple,
+        pd.Series,
+        _object_series,
+        _objects,
+        lambda q: pd.Series(q, dtype="Float64"),
+    ],
+)
+def test_plain_chances_count_the_same_whatever_holds_them(kind):
+    q = [0, *[0.2, 0.3] * (MAX_AGE // 2 - 1), 0.4, np.float64(1)]
+    held, array = kind(q), np.array(q, dtype=np.float64)
+    for take in (last_birthday_chance, pad_to_max_age, _model_chances):
+        assert np.array_equal(take(held), take(array))
+
+
+def test_a_missing_chance_refuses_whatever_holds_it():
+    q = [0.2] * (MAX_AGE + 1)
+    q[41] = None
+    for held in (
+        q,
+        pd.Series(q, dtype="Float64"),
+        pd.Series(q, dtype="float64"),
+        [*q[:41], np.nan, *q[42:]],
+        [*q[:41], np.ma.masked, *q[42:]],
+    ):
+        for take in (last_birthday_chance, _model_chances):
+            with pytest.raises(ValueError, match="chance|missing"):
+                take(held)
 
 
 def test_a_study_rate_behind_a_mask_refuses():
@@ -190,6 +265,38 @@ def test_a_study_rate_behind_a_mask_refuses():
     masked = np.ma.array(study, mask=np.arange(MAX_AGE + 1) == 105)
     with pytest.raises(ValueError, match="masked"):
         last_birthday_base_of_2000(exact, masked)
+
+
+@pytest.mark.parametrize(
+    ("changes", "last", "wrong"),
+    [
+        ({99: 0.6}, 99, "ages 0-120"),
+        ({}, 98, "ages 0-120"),
+        ({}, 121, "ages 0-120"),
+        ({98: 0.0}, 120, "age 98 must be above 0"),
+        ({98: np.nan}, 120, "none missing"),
+        ({105: np.nan}, 120, "none missing"),
+        ({50: np.nan}, 120, "none missing"),
+        ({105: np.inf}, 120, r"\[0, 1\]"),
+        ({105: 1.01}, 120, r"\[0, 1\]"),
+        ({105: -0.01}, 120, r"\[0, 1\]"),
+    ],
+)
+def test_a_study_that_is_not_whole_gives_no_base(changes, last, wrong):
+    """INVENTED study rates; one that ends at 99 once filled 100 to 120."""
+    study = np.full(last + 1, 0.3)
+    for age, rate in changes.items():
+        study[age] = rate
+    with pytest.raises(ValueError, match=f"study.*{wrong}"):
+        last_birthday_base_of_2000(np.full(MAX_AGE + 1, 0.2), study)
+
+
+def test_a_study_may_hold_every_chance_from_0_to_1():
+    """0.2 for the population, and 1 / 4 of the study's rate from 98 on."""
+    study = _vector({0: 0.0, 98: 0.8, 99: 0.0, 105: 1.0}, 0.4)
+    base = last_birthday_base_of_2000(np.full(MAX_AGE + 1, 0.2), study)
+    assert base[[0, 97, 98]] == pytest.approx(0.2, rel=1e-12)
+    assert base[[99, 100, 105, 120]] == pytest.approx([0.0, 0.1, 0.25, 0.1])
 
 
 @pytest.mark.parametrize(
@@ -247,6 +354,8 @@ def test_whole_ages_count_the_same_in_every_type():
         np.full(MAX_AGE, 0.1),
         np.full(MAX_AGE + 2, 0.1),
         np.full((2, MAX_AGE + 1), 0.1),
+        np.full((1, MAX_AGE + 1), 0.1),
+        np.full((MAX_AGE + 1, 1), 0.1),
         _vector({50: 1.01}),
         _vector({50: -0.01}),
         _vector({50: np.nan}),
@@ -273,6 +382,43 @@ def test_the_model_needs_a_named_age_footing():
             baseline="INVENTED", qx_by_year=good, age_footing=footing
         )
         assert model.age_footing == footing
+
+
+@pytest.mark.parametrize("name", ["baseline", "age_footing"])
+def test_a_name_is_a_plain_string(name):
+    """An array of one word equals the word and can change afterwards."""
+    for held in (np.array(["exact"]), ["exact"], np.str_("exact"), None):
+        with pytest.raises(ValueError, match=name):
+            _model(**{name: held})
+    assert getattr(_model(**{name: "exact"}), name) == "exact"
+
+
+@pytest.mark.parametrize("kind", [list, iter, tuple])
+def test_a_model_keeps_its_own_bands(kind):
+    held = kind(SINGLE_YEAR_AGE_BANDS)
+    model = _model(bands=held)
+    if kind is list:
+        held.append((MAX_AGE + 1, MAX_AGE + 2))
+    assert model.bands == SINGLE_YEAR_AGE_BANDS
+
+
+def test_a_model_keeps_its_own_provenance():
+    """Lists, mappings and arrays inside it are copies too."""
+    years, files = [2030, 2031], {"INVENTED.csv": "abc"}
+    checked = np.array([1.0, 2.0])
+    held = {
+        "years": years,
+        "sources": MappingProxyType({"files": files}),
+        "checks": ([years, MappingProxyType(files)], checked),
+    }
+    kept = _model(provenance=held).provenance
+    years.append(2032)
+    files["INVENTED.csv"] = "changed"
+    checked[:] = 0.0
+    assert kept["years"] == [2030, 2031]
+    assert kept["sources"] == {"files": {"INVENTED.csv": "abc"}}
+    assert kept["checks"][0] == [[2030, 2031], {"INVENTED.csv": "abc"}]
+    assert kept["checks"][1].tolist() == [1.0, 2.0]
 
 
 @pytest.mark.parametrize("factory", BASELINES)

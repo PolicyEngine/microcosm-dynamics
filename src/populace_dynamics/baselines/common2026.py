@@ -30,7 +30,7 @@ import numpy as np
 
 from populace_dynamics.baselines.asfr import NCHS_ASFR_PATH, NCHS_ASFR_SHA256
 from populace_dynamics.baselines.base import (
-    _plain,
+    _every_age,
     file_sha256,
     last_birthday_chance,
     repo_relative,
@@ -94,10 +94,16 @@ def last_birthday_base_of_2000(
     ``study`` the disabled workers' own chance (``death_attained``).  The
     table of 2000 ends at 99 while the study goes on rising, so after
     :data:`LAST_BASE_AGE` the base rises with the study: the excess of the
-    disabled over the population stays at its level of that age.
+    disabled over the population stays at its level of that age.  Both
+    need a chance for every age from 0 to 120, and the study's at
+    :data:`LAST_BASE_AGE` is divided by, so it can't be 0.
     """
     base = last_birthday_chance(exact)
-    study = _plain(study)
+    study = _every_age(study, "the study's chances")
+    if study[LAST_BASE_AGE] == 0.0:
+        raise ValueError(
+            f"the study's chance at age {LAST_BASE_AGE} must be above 0"
+        )
     ages = slice(LAST_BASE_AGE + 1, None)
     base[ages] = base[LAST_BASE_AGE] * study[ages] / study[LAST_BASE_AGE]
     return base

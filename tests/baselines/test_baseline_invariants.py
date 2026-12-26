@@ -6,8 +6,8 @@ domain is large):
 1. **Mortality.**  ``q`` is finite and in [0, 1] for every age 0-120,
    both sexes and every covered year; age 120 repeats age 119; the
    year-aware model returns the chance at ``min(age, 120)`` for any
-   frame: ``q`` as published under the legacy baseline, at the age of the
-   last birthday under the 2026 baselines.
+   frame: ``qx`` itself under the legacy baseline, at the age of the last
+   birthday under the 2026 baselines.
 2. **Fertility.**  ASFR covers single ages 14-49, is non-negative and
    below one (a Bernoulli probability per woman-year), and sums to the
    baseline's TFR: exactly (to 1e-12) where the TFR is derived from the
