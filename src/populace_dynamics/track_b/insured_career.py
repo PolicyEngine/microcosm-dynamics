@@ -236,15 +236,21 @@ def _checked_amounts(quarter_amounts: Mapping[int, int] | None) -> dict:
         return dict(QC_AMOUNTS)
     if not isinstance(quarter_amounts, Mapping):
         raise ValueError("quarter_amounts must map years to whole dollars")
-    for item in (*quarter_amounts, *quarter_amounts.values()):
-        if isinstance(item, bool) or not isinstance(item, Integral):
-            raise ValueError(
-                f"quarter_amounts takes whole years and dollars, not {item!r}"
-            )
+    given: dict[int, int] = {}
+    for pair in quarter_amounts.items():
+        for item in pair:
+            if isinstance(item, bool) or not isinstance(item, Integral):
+                raise ValueError(
+                    "quarter_amounts takes whole years and dollars, not "
+                    f"{item!r}"
+                )
+        year, amount = map(int, pair)
+        if year in given:
+            raise ValueError(f"quarter_amounts holds {year} twice")
+        given[year] = amount
     amounts = dict(QC_AMOUNTS)
     floor = QC_AMOUNTS[_LAST_PUBLISHED_YEAR]
-    for year, amount in sorted(quarter_amounts.items()):
-        year, amount = int(year), int(amount)
+    for year, amount in sorted(given.items()):
         if year <= _LAST_PUBLISHED_YEAR:
             if QC_AMOUNTS.get(year) != amount:
                 raise ValueError(
@@ -268,6 +274,13 @@ def _checked_amounts(quarter_amounts: Mapping[int, int] | None) -> dict:
 def _first_of_month(value: date, label: str) -> None:
     if value.day != 1:
         raise ValueError(f"{label} must be the first day of a month")
+
+
+def _not_before_birth(value: date, birth: date, label: str) -> None:
+    if (value.year, value.month) < (birth.year, birth.month):
+        raise ValueError(
+            f"the {label}, {value:%Y-%m}, is before birth in {birth:%Y-%m}"
+        )
 
 
 def _declared(row: CareerYear) -> dict[str, Any]:
@@ -344,17 +357,21 @@ def coverage_years(
     of ``month``, death and ``coverage_end_month``. ``quarter_amounts`` maps
     years to whole dollars, after 2027 to multiples of ten that never fall;
     without one, pay after 2027 stays unknown.
+
+    ``month`` and ``coverage_end_month`` can't lie before the month of birth;
+    ``insured_status`` checks both again. ``Person`` itself refuses a death
+    before birth.
     """
     _first_of_month(month, "month")
     amounts = _checked_amounts(quarter_amounts)
     birth = person.birth_date
+    _not_before_birth(month, birth, "month")
     ends = [] if person.death_date is None else [person.death_date.year]
     if coverage_end_month is not None:
         _first_of_month(coverage_end_month, "coverage_end_month")
+        _not_before_birth(coverage_end_month, birth, "coverage end")
         ends.append(coverage_end_month.year)
     last = min([month.year, *ends])
-    if last < birth.year:
-        raise ValueError("the month or the coverage end is before birth")
 
     rows: dict[int, CareerYear] = {}
     for row in career:

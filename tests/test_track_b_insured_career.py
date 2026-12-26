@@ -861,6 +861,38 @@ def test_bad_careers():
         )
 
 
+def test_a_month_before_the_month_of_birth_is_refused():
+    born = _person(date(1990, 2, 2))
+    january, february = date(1990, 1, 1), date(1990, 2, 1)
+    june = date(1990, 6, 1)
+    with pytest.raises(ValueError, match="the month, 1990-01, is before"):
+        coverage_years(born, [], january)
+    with pytest.raises(ValueError, match="coverage end, 1990-01, is before"):
+        coverage_years(born, [], june, coverage_end_month=january)
+    # The month of birth itself goes through, though it starts before birth.
+    for month, end in ((february, None), (february, february), (june, june)):
+        coverage = coverage_years(born, [], month, coverage_end_month=end)
+        assert list(coverage.years) == [1990]
+    # An earlier month in a later year is no fault.
+    later = coverage_years(born, [], date(1991, 1, 1))
+    assert list(later.years) == [1990, 1991]
+
+
+def test_the_rule_checks_both_months_and_a_person_the_death():
+    born = _person(date(1990, 2, 2))
+    january, june = date(1990, 1, 1), date(1990, 6, 1)
+    years = {1990: CoverageYear(EarningsProvenance.UNKNOWN)}
+    for month, end in ((january, None), (june, january)):
+        with pytest.raises(ValueError):
+            insured_status(
+                born, years, month, test=FULLY, coverage_end_month=end
+            )
+    with pytest.raises(ValueError, match="precedes birth"):
+        _person(date(1990, 2, 2), date(1990, 2, 1))
+    dead = _person(date(1990, 2, 2), date(1990, 2, 2))
+    assert list(coverage_years(dead, [], june).years) == [1990]
+
+
 @pytest.mark.parametrize(
     "row", [_row(2016, 1), _row(2016, 0, 1), _row(2016, 0, 0, 1)]
 )
@@ -876,6 +908,17 @@ def test_pay_after_death_or_coverage_end(row):
     # Pay after the month alone is a later row, not an error.
     coverage = coverage_years(BORN_1985, career, date(2015, 3, 1))
     assert 2016 in coverage.left_out
+
+
+def test_a_year_that_stands_twice_in_the_amounts_is_refused():
+    class Twice(dict):
+        def items(self):
+            return [(2028, 2040), (2028, 2050)]
+
+    with pytest.raises(ValueError, match="2028 twice"):
+        coverage_years(
+            BORN_1985, [], JUNE_2022, quarter_amounts=Twice({2028: 2050})
+        )
 
 
 @pytest.mark.parametrize(
