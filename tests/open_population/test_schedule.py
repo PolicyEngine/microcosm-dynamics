@@ -90,7 +90,9 @@ def test_prebuilt_frames_are_copied_and_the_birth_cursor_skips_them():
         {"person_id": [101, 100], "year": 2025, "weight": 2.0}
     )
     before = frame.copy(deep=True)
-    metadata = prepare_scheduled_entries(_initial(), frames={2026: frame})
+    metadata = prepare_scheduled_entries(
+        _initial(), frames={2026: frame}, reserved_real_ids=()
+    )
     assert_frame_equal(frame, before)
     assert metadata["synthetic_id_allocator"].next_id == 102
     cohort = metadata[SCHEDULED_ENTRIES_KEY][2026]
@@ -111,7 +113,9 @@ def test_validator_receives_the_exact_returned_metadata(monkeypatch):
         validate,
     )
     original = {"scenario": "invented"}
-    metadata = prepare_scheduled_entries(_initial(), metadata=original)
+    metadata = prepare_scheduled_entries(
+        _initial(), metadata=original, reserved_real_ids=()
+    )
     assert calls[0] is metadata
     assert original == {"scenario": "invented"}
 
@@ -121,7 +125,9 @@ def test_validator_receives_the_exact_returned_metadata(monkeypatch):
 )
 def test_metadata_cannot_smuggle_a_separate_schedule_or_allocator(key):
     with pytest.raises(IdOrStreamCollision, match="ID_OR_STREAM_COLLISION"):
-        prepare_scheduled_entries(_initial(), metadata={key: None})
+        prepare_scheduled_entries(
+            _initial(), metadata={key: None}, reserved_real_ids=()
+        )
 
 
 def test_builder_cannot_substitute_a_separate_allocator():
@@ -132,7 +138,9 @@ def test_builder_cannot_substitute_a_separate_allocator():
         )
 
     with pytest.raises(IdOrStreamCollision, match="projection allocator"):
-        prepare_scheduled_entries(_initial(), schedule_builder=build)
+        prepare_scheduled_entries(
+            _initial(), schedule_builder=build, reserved_real_ids=()
+        )
 
 
 @pytest.mark.parametrize("ids", [[1], [3, 3]])
@@ -141,7 +149,9 @@ def test_repeated_initial_or_scheduled_ids_are_named_collisions(ids):
         2026: pd.DataFrame({"person_id": ids, "year": 2025, "weight": 1.0})
     }
     with pytest.raises(IdOrStreamCollision, match="ID_OR_STREAM_COLLISION"):
-        prepare_scheduled_entries(_initial(), frames=frames)
+        prepare_scheduled_entries(
+            _initial(), frames=frames, reserved_real_ids=()
+        )
 
 
 def test_prebuilt_entrant_cannot_take_a_reserved_real_id():
@@ -162,7 +172,11 @@ def _gate(opening, frames, *, refuse=False):
         unchanged, advance_age, no_marital_transitions, *[unchanged] * 5
     )
     return run_gate(
-        opening, modules, GateRunRequest(max(frames)), scheduled_entries=frames
+        opening,
+        modules,
+        GateRunRequest(max(frames)),
+        scheduled_entries=frames,
+        reserved_real_ids=(),
     ).projection.panel
 
 

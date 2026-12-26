@@ -43,8 +43,10 @@ import numpy as np
 
 from populace_dynamics.baselines.base import (
     AWI_FIRST_REPLACED_YEAR,
+    LAST_BIRTHDAY_CONVENTION,
     SEXES,
     BaselineYearAwareMortality,
+    last_birthday_chance,
     pad_to_max_age,
     replace_awi,
     splice_cola_percent,
@@ -190,7 +192,14 @@ class CBO2026LongTerm(Vintage2026Inputs):
     def population_mortality(self, years: range) -> BaselineYearAwareMortality:
         return BaselineYearAwareMortality(
             baseline=self.name,
-            qx_by_year={int(year): self.qx(year) for year in years},
+            qx_by_year={
+                int(year): {
+                    sex: last_birthday_chance(q)
+                    for sex, q in self.qx(year).items()
+                }
+                for year in years
+            },
+            age_footing="last_birthday",
             provenance={
                 "basis": (
                     "CBO 2026 deaths per 1,000 / 1,000 read as q (B1 "
@@ -201,7 +210,7 @@ class CBO2026LongTerm(Vintage2026Inputs):
                 ),
                 "accessor": "populace_dynamics.data.cbo2026.mortality",
                 "ages_above_table": "age 120 repeats age 119 (q = 1)",
-                "age_convention": "start-of-year age (year - 1 - birth_year)",
+                "age_convention": LAST_BIRTHDAY_CONVENTION,
                 "years": [int(years.start), int(years.stop) - 1],
                 "files_verified_by": (
                     "data.cbo2026.FILE_SHA256 and data.tr2026.FILE_SHA256"
