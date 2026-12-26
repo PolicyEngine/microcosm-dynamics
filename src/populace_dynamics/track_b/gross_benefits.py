@@ -1398,11 +1398,7 @@ def _refuse_early_delayed_credits(birth_year: int) -> None:
         )
 
 
-def _fra_months(birth_year: int, params: SSAParameters) -> int:
-    """416(l): a finite bundle FRA before any month-bound comparison."""
-    _input_year(birth_year, "birth_year")
-    _input_type(params, SSAParameters, "params")
-    schedule = params.fra_months_by_birth_year
+def _check_fra_schedule(schedule) -> None:
     _input_sequence(schedule, "fra_months_by_birth_year")
     if not schedule:
         raise InvalidFamilyInput("Full retirement age schedule is empty")
@@ -1421,6 +1417,13 @@ def _fra_months(birth_year: int, params: SSAParameters) -> int:
                 f"756..{_MAX_FRA_MONTHS}"
             )
         previous = year
+
+
+def _fra_months(birth_year: int, params: SSAParameters) -> int:
+    """416(l): a finite bundle FRA before any month-bound comparison."""
+    _input_year(birth_year, "birth_year")
+    _input_type(params, SSAParameters, "params")
+    _check_fra_schedule(params.fra_months_by_birth_year)
     months = params.fra_months(birth_year)
     if not math.isfinite(months):
         raise InvalidFamilyInput("Full retirement age months must be finite")

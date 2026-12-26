@@ -422,6 +422,21 @@ def test_valid_review_controls_keep_their_original_refusal_and_money(layer):
         )
 
 
+def test_person_schedule_has_an_optional_ordered_pair_schema():
+    name = "fra_months_by_birth_year"
+    field = inspect.signature(insured.Person).parameters[name]
+    assert field.kind is inspect.Parameter.KEYWORD_ONLY
+    assert field.default is None
+    assert get_type_hints(insured.Person)[name] == (
+        tuple[tuple[int, int], ...] | None
+    )
+    read = provenance._declaration_schemas(insured.Person)[name]
+    assert read([[1900, 780], [1970, 840]], name) == ((1900, 780), (1970, 840))
+    for value in ({(1900, 780)}, [(True, 780)], [(1900, 780.0)], [(1900,)]):
+        with pytest.raises(g.InvalidFamilyInput):
+            read(value, name)
+
+
 MODULES = (g, grace, ret, a, r, insured, cpi)
 GUARD_PROPERTIES = tuple(
     name
@@ -1311,6 +1326,11 @@ def test_all_valid_public_argument_controls_still_compute(pia):
     with pytest.raises(cpi.OneTimePaymentUnsupported) as error:
         cpi.payment_for_2000(cpi.ChartRow.HALF, F("0.90"))
     protocol_values["OneTimePaymentUnsupported"] = error.value
+    arguments = _arguments(insured, "insured_status", world)
+    arguments["totalization_credits"] = ("foreign-system",)
+    with pytest.raises(insured.InsuredConfigurationUnsupported) as error:
+        insured.insured_status(**arguments)
+    protocol_values["InsuredConfigurationUnsupported"] = error.value
     assert set(protocol_values) == set(INHERITED_METHOD_ARGUMENTS)
     for cls_name, readers in INHERITED_METHOD_ARGUMENTS.items():
         for name, arguments in readers.items():
