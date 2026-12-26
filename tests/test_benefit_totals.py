@@ -14,9 +14,11 @@ import re
 from dataclasses import FrozenInstanceError, replace
 from decimal import Decimal
 from fractions import Fraction as F
+from itertools import permutations
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from populace_dynamics import benefit_totals as bt
@@ -454,8 +456,8 @@ def test_disability_ends():
     old = family(1, disabled("Ada", 1000, birth_year=1963))
     with pytest.raises(
         bt.DisabilityPastRetirementAgeError,
-        match="^people with a disability benefit in December 2030, after full "
-        "retirement age: 1$",
+        match="^people with a disability benefit after full retirement age: "
+        "1$",
     ):
         december([old])
 
@@ -589,6 +591,44 @@ def test_types_on_a_dead_workers_record(role, expected, dollars):
     (person,) = december([home])
     assert (person.person_id, person.beneficiary_type) == ("Sur", expected)
     assert (person.status, person.second_dollars) == ("paid", dollars)
+
+
+@pytest.mark.parametrize(
+    ("kid", "spouse", "reason"),
+    [
+        ("Kit", "Sue", "combined_family_maximum"),
+        # The first name decides, and not the first role.
+        ("Sue", "Kit", "dual_entitlement_sequence"),
+    ],
+)
+def test_the_reason_is_the_same_in_every_order(kid, spouse, reason):
+    """Two people are refused for two reasons, and the family has one."""
+    another = g.BeneficiaryCondition.ENTITLED_ON_ANOTHER_RECORD
+    members = {
+        kid: g.Beneficiary(kid, g.Role.CHILD, conditions=(another,)),
+        # A disability benefit that began after the spouse's benefit.
+        spouse: g.Beneficiary(
+            spouse,
+            g.Role.SPOUSE,
+            own_benefit=own(500, DISABILITY),
+            own_benefit_first=False,
+        ),
+    }
+    weights = {"Lee": 3, kid: 1, spouse: 2}
+    found = set()
+    for order in permutations(weights):
+        listed = [members[name] for name in order if name in members]
+        home = family(
+            None,
+            retired("Lee", 1800, 3150, *listed),
+            weights={name: weights[name] for name in order},
+        )
+        lines = bt.december_totals(december([home]))
+        assert {line.status for line in lines} == {"refused"}
+        assert {line.reason for line in lines} == {reason}
+        assert sum(line.people for line in lines) == 6
+        found.add(lines)
+    assert len(found) == 1
 
 
 def test_a_role_outside_the_table_is_refused_alone(monkeypatch):
@@ -952,6 +992,50 @@ def test_table_5a4_holds_each_type_once():
     ]
 
 
+def test_table_5a4_rows_by_the_laws_paragraphs():
+    """Written out from 42 U.S.C. 402 and 423, not from the module."""
+    assert dict(bt.TABLE_5A4) == {
+        # 402(a)
+        "Retired workers": {"retired_worker"},
+        # 423(a)
+        "Disabled workers": {"disabled_worker"},
+        # 402(b) and (c)
+        "Wives and husbands": {
+            "spouse_of_retired_worker",
+            "spouse_of_disabled_worker",
+        },
+        # 402(d)
+        "Children": {
+            "child_of_retired_worker",
+            "child_of_disabled_worker",
+            "child_of_deceased_worker",
+        },
+        # 402(g)
+        "Widowed mothers and fathers": {"mother_or_father"},
+        # 402(e) and (f)
+        "Widow(er)s": {"widow_or_widower"},
+        # 402(h)
+        "Parents of deceased workers": {"parent"},
+    }
+
+
+def test_a_mother_and_a_widow_stand_in_their_own_rows():
+    widow = g.Beneficiary("Wim", g.Role.WIDOW)
+    mother = g.Beneficiary("Mia", g.Role.MOTHER_FATHER)
+    people = december(
+        [
+            family(2, dead("Sam", 1000, 1800, widow)),
+            family(3, dead("Tom", 1000, 1800, mother)),
+        ]
+    )
+    rows = tuple(
+        bt.PublishedRow(label, types) for label, types in bt.TABLE_5A4.items()
+    )
+    cells = compare(people, published(rows=rows))
+    assert values(cells, "Widow(er)s") == (2, 2000, 1000)
+    assert values(cells, "Widowed mothers and fathers") == (3, 2250, 750)
+
+
 @pytest.mark.parametrize(
     ("printed", "expected"),
     [
@@ -1009,14 +1093,24 @@ def test_one_percent():
             table(average)
 
 
+def test_a_total_rounded_to_millions_can_stop_a_right_table():
+    """1,000 people with $1,500 each get $1.5 million, printed as 2."""
+    row = bt.PublishedRow("Retired", {"retired_worker"}, 1, 2, 1500)
+    units = {"number_unit": 1000, "money_unit": 1_000_000}
+    with pytest.raises(bt.PublishedTableError, match="check the units$"):
+        published(rows=(row,), **units)
+    published(rows=(replace(row, monthly=F(3, 2)),), **units)
+
+
 @pytest.mark.parametrize("bad", ["not_known", "spouse", ""])
 def test_unknown_type_in_a_table(bad):
-    with pytest.raises(bt.PublishedTableError, match="type"):
+    message = "^unknown types in a published row: 1$"
+    with pytest.raises(bt.PublishedTableError, match=message):
         bt.PublishedRow("Retired", {"retired_worker", bad})
 
 
 def test_another_year():
-    with pytest.raises(bt.PublishedTableError, match="2029"):
+    with pytest.raises(bt.PublishedTableError, match="table's: 2$"):
         compare(december([family_b()]), published(year=2029))
 
 
@@ -1075,8 +1169,12 @@ def test_a_row_that_is_not_one(change):
 def test_a_label_names_one_row():
     row = bt.PublishedRow("Children", {"child_of_retired_worker"})
     other = bt.PublishedRow("Children", {"child_of_disabled_worker"})
-    with pytest.raises(bt.InvalidInputError, match="Children"):
+    with pytest.raises(bt.InvalidInputError, match="more than one row: 1$"):
         published(rows=(row, other))
+    # Two labels stand on more than one row, one of them on three.
+    parents = bt.PublishedRow("Parents", {"parent"})
+    with pytest.raises(bt.InvalidInputError, match="more than one row: 2$"):
+        published(rows=(row, other, row, parents, parents))
 
 
 # ----------------------------------------------------------------------
@@ -1198,9 +1296,9 @@ def test_two_own_benefits_for_one_child_never_get_a_type(birth_year):
 
 def test_month_and_year():
     november = family(1, retired("Eve", 900), month=g.YearMonth(YEAR, 11))
-    with pytest.raises(bt.InvalidInputError, match="December 2030: 1$"):
+    with pytest.raises(bt.InvalidInputError, match="December of the year: 1$"):
         december([family_b(), november])
-    with pytest.raises(bt.InvalidInputError, match="December 2031: 2$"):
+    with pytest.raises(bt.InvalidInputError, match="December of the year: 2$"):
         december([family_b(), family_d()], year=YEAR + 1)
     for year in ("2030", 2030.0, True):
         with pytest.raises(bt.InvalidInputError, match="year"):
@@ -1248,7 +1346,7 @@ def test_two_decembers_stand_apart():
     lines = bt.december_totals([*later, *people])
     assert [line.year for line in lines] == [2030, 2030, 2031, 2031]
     assert {line.people for line in lines} == {2}
-    with pytest.raises(bt.PublishedTableError, match="2031"):
+    with pytest.raises(bt.PublishedTableError, match="table's: 2$"):
         bt.compare_with_published(lines, published(), not_in_run={})
 
 
@@ -1474,6 +1572,18 @@ def test_a_fraction_of_narrow_integers_counts_whole(weight, people, dollars):
     assert all(type(line.people.numerator) is int for line in lines)
 
 
+@pytest.mark.parametrize(
+    "value", [np.float64(2), np.int64(2), True, np.True_, "2", None, pd.NA]
+)
+def test_a_weight_of_another_type_is_told_which_ones_pass(value):
+    message = (
+        "^an entry of weights must be an int, a float, a Fraction or a "
+        "Decimal$"
+    )
+    with pytest.raises(bt.InvalidInputError, match=message):
+        family(None, retired("Al", 1800), weights={"Al": value})
+
+
 @pytest.mark.parametrize("blank", ["", " ", "\t", "\n  "])
 def test_a_blank_source_is_none(blank):
     table = published()
@@ -1497,3 +1607,129 @@ def test_a_wrong_type_or_status_isnt_printed():
         with pytest.raises(bt.InvalidInputError) as caught:
             replace(person, status=wrong)
         assert "Secret" not in str(caught.value)
+
+
+def said(call, kind):
+    """What the error and those behind it say."""
+    with pytest.raises(kind) as caught:
+        call()
+    error, texts = caught.value, []
+    while error is not None:
+        texts.append(str(error))
+        hidden = error.__suppress_context__
+        error = error.__cause__ or (None if hidden else error.__context__)
+    return " ".join(texts)
+
+
+def test_an_unknown_type_in_a_row_is_counted_and_not_printed():
+    person = december([family(1, retired("Al Secret", 1800))])[0]
+    for types, count in (
+        ({person}, 1),
+        ({"Test Person"}, 1),
+        ({"Test Person", person, "parent"}, 2),
+        # A text that only equals a known type isn't one.
+        ({np.str_("parent")}, 1),
+        ({4711}, 1),
+    ):
+        message = said(
+            lambda types=types: bt.PublishedRow("Parents", types),
+            bt.PublishedTableError,
+        )
+        assert message == f"unknown types in a published row: {count}"
+
+
+def secret_rows():
+    """Rows that stop, each with a label or a value of the caller's."""
+    named = {"label": "Al Secret", "types": {"parent"}}
+    odd = type("Secret", (), {})()
+    return [
+        {**named, "types": "Secret"},
+        {**named, "types": {"Secret"}},
+        {**named, "number": -4711},
+        {**named, "number": "Secret"},
+        {**named, "monthly": odd},
+        {**named, "average": float("nan")},
+        {**named, "average": Decimal("Infinity")},
+        {**named, "number": 0, "average": 4711},
+    ]
+
+
+def test_messages_about_a_table_repeat_nothing_from_the_caller():
+    row = bt.PublishedRow("Al Secret", {"parent"})
+    far = bt.PublishedRow("Al Secret", {"parent"}, 1, 1, 4711)
+    first = bt.PublishedRow("Children", {"child_of_retired_worker"})
+    tables = [
+        {"rows": (row, row)},
+        {"rows": (first, far)},
+        {"rows": (row, "Secret")},
+        {"title": ["Secret"]},
+        {"year": "Secret"},
+        {"number_unit": 4711},
+        {"two_benefits": {"Secret": "Secret"}},
+        {"partly_withheld": ("Secret", "Secret")},
+    ]
+    lines = bt.december_totals(december([family_b()]))
+    calls = [lambda row=row: bt.PublishedRow(**row) for row in secret_rows()]
+    calls += [lambda table=table: published(**table) for table in tables]
+    calls += [
+        lambda: bt.compare_with_published(
+            lines, published(year=2077), not_in_run={}
+        ),
+        lambda: bt.compare_with_published(
+            lines, published(), not_in_run={"Secret": -4711}
+        ),
+    ]
+    for call in calls:
+        message = said(call, bt.BenefitTotalsError)
+        assert not re.search("secret|nan|infinity|4711|20[37]", message, re.I)
+    assert "row 2 of the table" in said(
+        lambda: published(rows=(first, far)), bt.PublishedTableError
+    )
+
+
+def test_messages_about_people_repeat_nothing_from_the_caller():
+    al = family(1, retired("Al Secret", 1800))
+    old = family(1, disabled("Al Secret", 1000, birth_year=1963))
+    una = bt.RefusedPerson("Al Secret", 1, "parent", "insured_status")
+    late = ssa_params(fra_months_by_birth_year=[(1970, 804)])
+    early = disabled("Al Secret", 1000, birth_year=1947)
+    priced, one = al.priced, {"Al Secret": 1}
+    calls = [
+        lambda: december([al], year=2077),
+        lambda: december([al], year="Secret"),
+        lambda: december([old]),
+        lambda: december([family(1, early, params=late)]),
+        lambda: december([al], [una]),
+        lambda: december([], ["Secret"]),
+        lambda: december([with_withheld(al, {})]),
+        lambda: december([with_withheld(al, {"Al Secret": 4711})]),
+        lambda: december([with_withheld(al, {"Al Secret": 0, "Secret": 0})]),
+        lambda: bt.FamilyDecember("Secret", one, one),
+        lambda: bt.FamilyDecember(priced, one, {"Secret": 1}),
+        lambda: bt.FamilyDecember(priced, one, {"Al Secret": "4711"}),
+        lambda: bt.FamilyDecember(priced, one, {"Al Secret": -4711}),
+        lambda: replace(una, person_id=4711),
+        lambda: replace(una, reason=["Secret"]),
+    ]
+    row = december([al])[0]
+    (line,) = bt.december_totals([row])
+    for counted_row in (row, line):
+        for change in (
+            {"year": "Secret"},
+            {"status": "Secret"},
+            {"beneficiary_type": "Secret"},
+            {"second_type": "Secret"},
+            {"reason": "Secret"},
+            {"own_dollars": "Secret"},
+            {"own_dollars": -4711},
+            {"status": "nothing_paid", "own_dollars": 4711},
+            {"second_dollars": 4711},
+        ):
+            calls.append(
+                lambda old=counted_row, new=change: replace(old, **new)
+            )
+    calls.append(lambda: replace(line, rows="Secret"))
+    calls.append(lambda: replace(line, people=-4711))
+    for call in calls:
+        message = said(call, bt.BenefitTotalsError)
+        assert not re.search("secret|4711|19[46]|20[37]", message, re.I)

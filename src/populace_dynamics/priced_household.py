@@ -10,7 +10,7 @@ need, and works out their answer itself.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from types import MappingProxyType
 
@@ -43,7 +43,10 @@ class PricedHousehold:
     in, and ``dataclasses.replace`` prices again.
 
     The mappings are read-only copies. The parameters are shared with other
-    households, so they mustn't change afterwards.
+    households, so they mustn't change afterwards. Records and family members
+    stand in the order of their identifiers, because the rules name the first
+    refusal that they meet. This holds against assignment and against
+    ``replace``, not against code that writes past a frozen object.
 
     The month is priced by itself. A total that 42 U.S.C. 403(a)(5) protects
     from an earlier month needs the rules' ``SavingsClauseGuard``, which this
@@ -70,6 +73,8 @@ class PricedHousehold:
             if not isinstance(value, Mapping):
                 raise PricedHouseholdError(f"{name} must be a mapping")
             held[name] = dict(value)
+        held["records"] = _in_order(held["records"])
+        for name in held:
             object.__setattr__(self, name, MappingProxyType(held[name]))
         try:
             outcome = g.evaluate_family(
@@ -87,6 +92,37 @@ class PricedHousehold:
             ) from None
         _check_own_benefits(self.records)
         object.__setattr__(self, "outcome", outcome)
+
+
+def _in_order(records: dict) -> dict:
+    """Records and their members, sorted by identifier.
+
+    What isn't a record or an identifier stays, and the rules refuse it.
+    """
+    ordered = {
+        key: (
+            replace(
+                record,
+                beneficiaries=tuple(
+                    sorted(
+                        record.beneficiaries,
+                        key=lambda row: row.beneficiary_id,
+                    )
+                ),
+            )
+            if type(record) is g.HouseholdRecord
+            and type(record.beneficiaries) is tuple
+            and all(
+                type(row) is g.Beneficiary and type(row.beneficiary_id) is str
+                for row in record.beneficiaries
+            )
+            else record
+        )
+        for key, record in records.items()
+    }
+    if all(type(key) is str for key in ordered):
+        return dict(sorted(ordered.items()))
+    return ordered
 
 
 def _check_own_benefits(records: Mapping[str, g.HouseholdRecord]) -> None:

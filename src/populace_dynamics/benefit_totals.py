@@ -185,7 +185,8 @@ _ROLE_TYPES = {
 class BenefitTotalsError(ValueError):
     """The people, their payments or the table can't be counted.
 
-    The messages count people and name nobody.
+    The messages name nobody, and they don't repeat a text, a year or a
+    number that the caller handed over.
     """
 
 
@@ -216,12 +217,12 @@ def _number(value: object, label: str) -> Fraction:
     """An exact number of 0 or more. A float counts as it prints."""
     if type(value) not in (int, Fraction, Decimal, float):
         raise InvalidInputError(
-            f"{label} must be a number, not {type(value).__name__}"
+            f"{label} must be an int, a float, a Fraction or a Decimal"
         )
     try:
         number = Fraction(repr(value) if type(value) is float else value)
-    except (ValueError, OverflowError) as error:
-        raise InvalidInputError(f"{label} must be finite") from error
+    except (ValueError, OverflowError):
+        raise InvalidInputError(f"{label} must be finite") from None
     if number < 0:
         raise InvalidInputError(f"{label} must not be negative")
     # A fraction keeps NumPy's narrow integers, and their products overflow.
@@ -531,8 +532,8 @@ def _check_disability_ages(
         )
     if late:
         raise DisabilityPastRetirementAgeError(
-            f"people with a disability benefit in December {year}, after full "
-            f"retirement age: {late}"
+            "people with a disability benefit after full retirement age: "
+            f"{late}"
         )
 
 
@@ -649,7 +650,7 @@ def december_people(
     others = sum(f.priced.payment_month != december for f in families)
     if others:
         raise InvalidInputError(
-            f"families that aren't priced for December {year}: {others}"
+            f"families that aren't priced for December of the year: {others}"
         )
     seen: set[str] = set()
     people: list[PersonDecember] = []
@@ -748,22 +749,23 @@ class PublishedRow:
     def __post_init__(self):
         _text(self.label, "label")
         if type(self.types) not in (set, frozenset) or not self.types:
-            raise InvalidInputError(f"{self.label} needs a set of types")
-        unknown = [t for t in self.types if t not in BENEFIT_TYPES]
+            raise InvalidInputError("a published row needs a set of types")
+        unknown = sum(not _is_one_of(t, BENEFIT_TYPES) for t in self.types)
         if unknown:
             raise PublishedTableError(
-                f"{self.label} has an unknown type: {unknown}"
+                f"unknown types in a published row: {unknown}"
             )
         object.__setattr__(self, "types", frozenset(self.types))
         for name in ("number", "monthly", "average"):
             value = getattr(self, name)
             if value is not None:
-                value = _number(value, f"{name} of {self.label}")
+                value = _number(value, f"{name} of a published row")
                 object.__setattr__(self, name, value)
         printed = {self.number, self.monthly, self.average} - {None}
         if 0 in printed and printed != {0}:
             raise PublishedTableError(
-                f"{self.label}: either every printed number is 0 or none is"
+                "in a published row, either every printed number is 0 or none "
+                "is"
             )
 
 
@@ -797,10 +799,12 @@ class PublishedTable:
             if type(unit) is not int or unit not in _UNITS:
                 raise InvalidInputError(f"{name} must be one of {_UNITS}")
         rows = _all_of(self.rows, PublishedRow, "rows")
-        labels = [row.label for row in rows]
-        for label in labels:
-            if labels.count(label) > 1:
-                raise InvalidInputError(f"two rows have the label {label}")
+        labels = Counter(row.label for row in rows)
+        shared = sum(count > 1 for count in labels.values())
+        if shared:
+            raise InvalidInputError(
+                f"labels that stand on more than one row: {shared}"
+            )
         object.__setattr__(self, "rows", rows)
         if not isinstance(self.two_benefits, Mapping) or set(
             self.two_benefits
@@ -879,9 +883,10 @@ def _references(
         dollars *= table.money_unit
     if None not in (people, dollars, average):
         if abs(average * people - dollars) > dollars / 100:
+            place = table.rows.index(row) + 1
             raise PublishedTableError(
-                f"{row.label}: the average {float(average):,.2f} is more than "
-                "1 percent from the total over the number; check the units"
+                f"the average in row {place} of the table is more than 1 "
+                "percent from the total over the number; check the units"
             )
     elif people is None:
         if dollars is not None and average:
@@ -992,10 +997,10 @@ def compare_with_published(
     lines = _all_of(lines, TotalLine, "lines")
     if type(table) is not PublishedTable:
         raise InvalidInputError("table must be a PublishedTable")
-    others = sorted({line.year for line in lines} - {table.year})
+    others = sum(line.year != table.year for line in lines)
     if others:
         raise PublishedTableError(
-            f"the table is for {table.year}, the lines are for {others}"
+            f"lines for another year than the table's: {others}"
         )
     return Comparison(
         not_in_run=_numbers(not_in_run, "not_in_run", none=True),
