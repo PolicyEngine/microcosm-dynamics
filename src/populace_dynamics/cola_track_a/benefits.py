@@ -83,6 +83,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass
+from enum import Enum
 from typing import Any
 
 import pandas as pd
@@ -106,6 +107,7 @@ from populace_dynamics.ss.statutory_aime import ComputationYears
 
 __all__ = [
     "TRACK_A_COMPUTATION_YEARS",
+    "AuxiliaryRule",
     "BenefitContext",
     "StateLookups",
     "PiaRecord",
@@ -124,6 +126,23 @@ TRACK_A_COMPUTATION_YEARS = ComputationYears.LEGACY_FIXED_35
 _RETIREMENT_AGE = 62
 _MONTHS = 12
 _OPENING_AUX = ("survivor", "spouse", "other", "unclassified")
+
+
+class AuxiliaryRule(str, Enum):
+    """Which spouse's and widow(er)'s excess amounts a person keeps.
+
+    ``DROP_IF_ZERO_WITHOUT_THE_REFORM``, the default, has a fault: an
+    excess that is zero in the baseline and positive under the reform is
+    left out, although the reform would pay it.  It understates the
+    reform's benefits, and it stays the default only so that finished runs
+    can be computed again as they were.
+
+    ``KEEP_IF_PAID_UNDER_EITHER_LAW`` keeps an excess that the baseline or
+    the reform pays, with zero under the other.
+    """
+
+    DROP_IF_ZERO_WITHOUT_THE_REFORM = "drop_if_zero_without_the_reform"
+    KEEP_IF_PAID_UNDER_EITHER_LAW = "keep_if_paid_under_either_law"
 
 
 @dataclass(frozen=True)
@@ -237,8 +256,13 @@ class _Calculator:
         lookups: StateLookups,
         counters: Counter,
         pia_cache: dict,
+        *,
+        auxiliaries: AuxiliaryRule = (
+            AuxiliaryRule.DROP_IF_ZERO_WITHOUT_THE_REFORM
+        ),
     ) -> None:
         self.ctx = context
+        self.auxiliaries = AuxiliaryRule(auxiliaries)
         self.row = row
         self.lookups = lookups
         self.counters = counters
@@ -492,6 +516,14 @@ class _Calculator:
             for year in range(eligibility_year, self.payment_year)
         )
 
+    def _drops(self, excess: tuple[float, float]) -> bool:
+        """Whether a spouse's or widow(er)'s excess is left out."""
+
+        baseline, reform = excess
+        if self.auxiliaries is AuxiliaryRule.KEEP_IF_PAID_UNDER_EITHER_LAW:
+            return baseline <= 0 and reform <= 0
+        return baseline <= 0
+
     # ---- people -------------------------------------------------------
     def opening_person(
         self, record: OpeningStockRecord, state: Any
@@ -659,10 +691,11 @@ class _Calculator:
             )[self.payment_year]
             for index in (0, 1)
         ]
-        if amounts[0] <= 0:
+        excess = (amounts[0], amounts[1])
+        if self._drops(excess):
             return None
         self.counters["spouse_excess_paid"] += 1
-        return amounts[0], amounts[1]
+        return excess
 
     def _widow_excess(
         self,
@@ -728,7 +761,7 @@ class _Calculator:
             )
         )
         excess = (payable[0] - own_now[0], payable[1] - own_now[1])
-        if excess[0] <= 0:
+        if self._drops(excess):
             return None
         self.counters["aged_widow_excess_paid"] += 1
         return excess, self.reduced_count(deceased.eligibility_year, start)
