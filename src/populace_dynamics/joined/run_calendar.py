@@ -9,6 +9,7 @@ under the year of its December. Whatever doesn't fit is refused with a
 
 from __future__ import annotations
 
+import operator
 import re
 from collections.abc import Mapping
 from datetime import date
@@ -42,7 +43,8 @@ __all__ = [
 #: No increase has ever been larger; a larger one is taken for a mistake.
 LARGEST_PERCENT = 20
 _LAST_YEAR = 9998  # The month after any month still has a date.
-_PERSON = re.compile(r"0|[1-9][0-9]*")
+_PERSON = re.compile(r"0|[1-9][0-9]{0,18}")
+_LARGEST_ID = 2**63 - 1  # An id's column is int64.
 
 
 class JoinedRunError(ValueError):
@@ -55,6 +57,13 @@ class JoinedRunError(ValueError):
 
     def __str__(self) -> str:
         return f"{self.code}: {self.detail}"
+
+
+def _shown(number: int | Fraction) -> str:
+    """A number for a message; Python can't write or float a huge one."""
+    if abs(number) >= 10**15:
+        return "a huge number"
+    return str(number if isinstance(number, int) else float(number))
 
 
 # Whole numbers
@@ -74,7 +83,7 @@ def plain_int(value: object, what: str = "value") -> int:
             "NOT_A_WHOLE_NUMBER",
             f"{what} must be a whole number, not {type(value).__name__}",
         )
-    return int(value)
+    return operator.index(value)
 
 
 def person_text(value: object) -> str:
@@ -82,6 +91,10 @@ def person_text(value: object) -> str:
     number = plain_int(value, "person id")
     if number < 0:
         raise JoinedRunError("NOT_A_PERSON", "a person id is below 0")
+    if number > _LARGEST_ID:
+        raise JoinedRunError(
+            "NOT_A_PERSON", "a person id is too large for the tables"
+        )
     return str(number)
 
 
@@ -90,6 +103,10 @@ def person_number(text: object) -> int:
     if not isinstance(text, str) or not _PERSON.fullmatch(text):
         raise JoinedRunError(
             "NOT_A_PERSON", "a person id must be text of plain digits"
+        )
+    if int(text) > _LARGEST_ID:
+        raise JoinedRunError(
+            "NOT_A_PERSON", "a person id is too large for the tables"
         )
     return int(text)
 
@@ -101,7 +118,7 @@ def _checked_year(year: object) -> int:
     year = plain_int(year, "year")
     if not 1 <= year <= _LAST_YEAR:
         raise JoinedRunError(
-            "NOT_A_MONTH", f"year {year} is outside 1 to {_LAST_YEAR}"
+            "NOT_A_MONTH", f"year {_shown(year)} is outside 1 to {_LAST_YEAR}"
         )
     return year
 
@@ -111,7 +128,8 @@ def _checked_index(index: object) -> int:
     if not 12 <= index < 12 * (_LAST_YEAR + 1):
         raise JoinedRunError(
             "NOT_A_MONTH",
-            f"month index {index} is outside the years 1 to {_LAST_YEAR}",
+            f"month index {_shown(index)} is outside the years 1 to "
+            f"{_LAST_YEAR}",
         )
     return index
 
@@ -121,7 +139,7 @@ def month_index(year: object, number: object) -> int:
     year, number = _checked_year(year), plain_int(number, "month")
     if not 1 <= number <= 12:
         raise JoinedRunError(
-            "NOT_A_MONTH", f"month {number} is outside 1 to 12"
+            "NOT_A_MONTH", f"month {_shown(number)} is outside 1 to 12"
         )
     return 12 * year + number - 1
 
@@ -150,7 +168,7 @@ def as_date(index: object, day: object = 1) -> date:
         return date(year, before + 1, day)
     except (ValueError, OverflowError):
         raise JoinedRunError(
-            "NOT_A_DATE", f"{year}-{before + 1:02d} has no day {day}"
+            "NOT_A_DATE", f"{year}-{before + 1:02d} has no day {_shown(day)}"
         ) from None
 
 
@@ -225,9 +243,12 @@ def exact_number(value: object, what: str = "value") -> Fraction:
     ``numpy.float32`` is refused, because widening it changes that decimal.
     """
     if _is_whole(value):
-        return Fraction(int(value))
+        return Fraction(operator.index(value))
     if isinstance(value, Fraction):
-        return Fraction(value)
+        # A fraction can hold NumPy's narrow numbers, which overflow.
+        return Fraction(
+            operator.index(value.numerator), operator.index(value.denominator)
+        )
     if isinstance(value, float) and np.isfinite(value):
         return Fraction(repr(float(value)))
     found = value if isinstance(value, float) else type(value).__name__
@@ -257,12 +278,12 @@ def percent(value: object) -> Fraction:
     if not 0 <= number <= LARGEST_PERCENT:
         raise JoinedRunError(
             "PERCENT_OUT_OF_RANGE",
-            f"{float(number)} is outside 0 to {LARGEST_PERCENT} percent",
+            f"{_shown(number)} is outside 0 to {LARGEST_PERCENT} percent",
         )
     if (10 * number).denominator != 1:
         raise JoinedRunError(
             "PERCENT_NOT_IN_TENTHS",
-            f"{float(number)} is not a whole number of tenths of a percent",
+            f"{_shown(number)} is not a whole number of tenths of a percent",
         )
     return number
 
@@ -285,6 +306,12 @@ def december_percents(
             "YEARS_REVERSED", f"the last year, {last}, is before {first}"
         )
     years = range(first, last + 1)
+    if not hasattr(percents, "keys"):
+        raise JoinedRunError(
+            "NOT_A_MAPPING",
+            "the increases must be filed under their years, not a "
+            f"{type(percents).__name__}",
+        )
     missing = [str(year) for year in years if year not in percents]
     if missing:
         raise JoinedRunError(
