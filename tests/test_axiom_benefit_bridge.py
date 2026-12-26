@@ -774,10 +774,12 @@ def test_subprocess_path_runs_an_executable_fake_engine(tmp_path):
     """The default runner really spawns the bound binary with stdin wire."""
     script = tmp_path / "fake-axiom-rules-engine"
     received = tmp_path / "received.json"
+    root = Path(__file__).resolve().parents[1]
     script.write_text(
         f"#!{sys.executable}\n"
         "import json, sys\n"
-        "sys.path.insert(0, " + repr(str(Path(__file__).parent.parent)) + ")\n"
+        "sys.dont_write_bytecode = True\n"
+        f"sys.path[:0] = {[str(root / 'src'), str(root)]!r}\n"
         "from tests.test_axiom_benefit_bridge import _fake_response\n"
         "wire = sys.stdin.buffer.read()\n"
         f"open({str(received)!r}, 'wb').write(wire)\n"
@@ -977,10 +979,16 @@ def test_demographics_come_from_the_retained_2014_ages(invented_cohort):
         bridge.cohort_demographics(empty)
 
 
+def _derived_years(demographics):
+    """The earlier of the two birth years that each recorded age allows."""
+    return {key: demo.birth_year for key, demo in demographics.items()}
+
+
 def _prepare(cohort, key, **overrides):
     demographics = bridge.cohort_demographics(cohort)
     options = {
         "demographics": demographics,
+        "birth_years": _derived_years(demographics),
         "entitlement_age": 70,
         "declaration": INVENTED_DECLARATION,
         "wage_index": INVENTED_AWI,
@@ -1072,6 +1080,7 @@ def test_run_cohort_records_every_person(invented_cohort, fake_binding):
         wage_index=INVENTED_AWI,
         binding=fake_binding,
         contribution_base=INVENTED_BASE,
+        birth_years=_derived_years(demographics),
         pre_projection=_zero_supplements(demographics),
         runner=runner,
     )
@@ -1100,8 +1109,145 @@ def test_run_cohort_records_every_person(invented_cohort, fake_binding):
             declaration=INVENTED_DECLARATION,
             wage_index=INVENTED_AWI,
             binding=fake_binding,
+            birth_years=_derived_years(demographics),
             pre_projection=_zero_supplements(demographics),
             runner=runner,
+        )
+
+
+def _run_with_birth_years(cohort, binding, birth_years, **changes):
+    demographics = bridge.cohort_demographics(cohort)
+    options = {
+        "entitlement_age": 66,
+        "declaration": INVENTED_DECLARATION,
+        "wage_index": INVENTED_AWI,
+        "contribution_base": INVENTED_BASE,
+        "pre_projection": _zero_supplements(demographics),
+        "runner": RecordingRunner(),
+    }
+    outcomes = bridge.run_cohort(
+        cohort,
+        binding=binding,
+        birth_years=birth_years,
+        **{**options, **changes},
+    )
+    return {outcome.dynamics_person_key: outcome for outcome in outcomes}
+
+
+def test_the_known_birth_year_sets_the_first_benefit_year(invented_cohort):
+    """INVENTED: 62 at the interview in 2015, recorded for the 2014 frame.
+
+    Born in March 1953 she claims at 66 in 2019. The recorded age alone
+    says 1952 and 2018.
+    """
+    for born, first in ((1953, 2019), (1952, 2018)):
+        prepared = _prepare(
+            invented_cohort,
+            20,
+            birth_years={20: born},
+            entitlement_age=66,
+        )
+        assert prepared.calculation_year == first
+        assert any(f"birth year {born}" in note for note in prepared.notes)
+
+
+def test_a_birth_year_that_the_recorded_age_excludes_is_refused(
+    invented_cohort,
+):
+    for born in (1951, 1954):
+        with pytest.raises(bridge.BenefitBridgeRefusal) as caught:
+            _prepare(invented_cohort, 20, birth_years={20: born})
+        assert caught.value.reasons[0].startswith("BIRTH_YEAR_CONTRADICTED")
+
+
+@pytest.mark.parametrize("born", [None, True, 1953.0, "1953"])
+def test_an_unclear_birth_year_is_an_unknown_one(invented_cohort, born):
+    with pytest.raises(bridge.BenefitBridgeRefusal, match="_YEAR_UNKNOWN"):
+        _prepare(invented_cohort, 20, birth_years={20: born})
+
+
+def test_a_birth_year_from_an_array_is_a_known_one(
+    invented_cohort, fake_binding
+):
+    """Whoever builds the mapping from arrays has NumPy's integers in it."""
+    known = _derived_years(bridge.cohort_demographics(invented_cohort))
+    arrays = {key: np.int64(born) for key, born in known.items()}
+    first, second = (
+        _run_with_birth_years(invented_cohort, fake_binding, years)
+        for years in (known, arrays)
+    )
+    assert first[20].birth_year == known[20]
+    assert first == second
+    assert type(second[20].birth_year) is int
+
+
+def test_nobody_gets_the_birth_year_of_another_person(invented_cohort):
+    """INVENTED: person 1's record stands under key 20."""
+    recorded = bridge.cohort_demographics(invented_cohort)
+    swapped = {**recorded, 20: recorded[1]}
+    fits_one = recorded[1].birth_year + 1
+    with pytest.raises(bridge.BenefitBridgeRefusal) as caught:
+        _prepare(
+            invented_cohort,
+            20,
+            demographics=swapped,
+            birth_years={1: fits_one},
+        )
+    assert caught.value.reasons[0].startswith("BIRTH_YEAR_UNKNOWN")
+    # With a birth year of their own, the record is still somebody else's.
+    with pytest.raises(bridge.BenefitBridgeRefusal) as caught:
+        _prepare(
+            invented_cohort,
+            20,
+            demographics=swapped,
+            birth_years={1: fits_one, 20: fits_one},
+        )
+    assert caught.value.reasons[0].startswith("RECORD_OF_ANOTHER_PERSON")
+
+
+def test_a_missing_birth_year_refuses_that_person_only(
+    invented_cohort, fake_binding
+):
+    known = _derived_years(bridge.cohort_demographics(invented_cohort))
+    del known[20]
+    outcomes = _run_with_birth_years(invented_cohort, fake_binding, known)
+    assert set(outcomes) == {0, 1, 10, 20}
+    assert outcomes[1].status == "executed"
+    refused = outcomes[20]
+    assert (refused.status, refused.birth_year) == ("refused", None)
+    assert refused.reasons[0].startswith("BIRTH_YEAR_UNKNOWN")
+    with pytest.raises(TypeError, match="birth_years"):
+        _run_with_birth_years(invented_cohort, fake_binding, [1953])
+
+
+def test_the_recorded_age_decides_nothing_once_the_year_is_known(
+    invented_cohort,
+):
+    """Interviewed before or after the birthday, the answer is the same."""
+    recorded = bridge.cohort_demographics(invented_cohort)
+    earlier = dict(recorded)
+    earlier[20] = dataclasses.replace(
+        recorded[20], birth_year=recorded[20].birth_year + 1
+    )
+    first, second = (
+        _prepare(
+            invented_cohort,
+            20,
+            demographics=demographics,
+            birth_years={20: 1953},
+            pre_projection=_zero_supplements(recorded)[20],
+        )
+        for demographics in (recorded, earlier)
+    )
+    assert first == second
+
+
+def test_the_recorded_age_says_when_it_is_a_year_early(invented_cohort):
+    """62 in May 2015 and born in March 1953: 2014 minus 62 is 1952."""
+    for demographic in bridge.cohort_demographics(invented_cohort).values():
+        assert (
+            "one year early when the interview falls on or after the birthday"
+            in demographic.derivation
         )
 
 

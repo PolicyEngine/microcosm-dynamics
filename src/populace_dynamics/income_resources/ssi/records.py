@@ -8,7 +8,7 @@ represents survey data: the interface accepts caller-supplied inputs only.
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -54,14 +54,44 @@ class Household:
     resource_ownership_validated: bool
 
 
+class ProgramAmounts(Mapping[str, Any]):
+    """What a case holds that names no overrides: the program's own amounts.
+
+    It is empty and has no year. An empty dictionary that a caller passes in
+    is something else: a set of amounts that lost its year. So this one
+    equals only another of its own type.
+    """
+
+    __slots__ = ()
+
+    def __getitem__(self, name: str) -> Any:
+        raise KeyError(name)
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(())
+
+    def __len__(self) -> int:
+        return 0
+
+    def __repr__(self) -> str:
+        return "ProgramAmounts()"
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, ProgramAmounts)
+
+
 @dataclass(frozen=True)
 class Case:
+    """One household and year; leave out overrides for the program's own."""
+
     case_id: str
     population: str
     period: int | str
     household: Household
     timing: str
-    parameter_overrides: Mapping[str, Any] = field(default_factory=dict)
+    parameter_overrides: Mapping[str, Any] = field(
+        default_factory=ProgramAmounts
+    )
     enabled_assumptions: tuple[str, ...] = ()
 
 
