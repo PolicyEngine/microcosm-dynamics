@@ -6169,10 +6169,26 @@ def _savings_membership(result: FamilyBenefits) -> tuple:
     )
 
 
+def _reduced_for_age(row: BeneficiaryBenefit) -> bool:
+    """Whether 402(q) reduces this beneficiary's rate.
+
+    402(q)(3)(B)(i) and (C)(i) also take the reduction of a spouse's own
+    benefit from the spouse's benefit (RS 00615.201, .250). It is an amount,
+    not a factor, so ``age_reduction_factor`` can be 1 beside it. Only 402(q)
+    separates a spouse's two rates, and by a dime or more unless the share
+    itself is zero.
+    """
+    return row.age_reduction_factor < 1 or (
+        row.role is Role.SPOUSE
+        and row.own_benefit is not None
+        and row.age_adjusted_rate < row.family_maximum_rate
+    )
+
+
 def _operational_age_reduced(result: FamilyBenefits) -> bool:
     """An outside spouse cannot supply another person's age trigger."""
     return result.worker_reduced_for_age or any(
-        row.subject_to_family_maximum and row.age_reduction_factor < 1
+        row.subject_to_family_maximum and _reduced_for_age(row)
         for row in result.beneficiaries
     )
 
@@ -6186,6 +6202,25 @@ def _operational_qualifies(result: FamilyBenefits) -> bool:
         row.subject_to_family_maximum for row in result.beneficiaries
     ) + (result.worker_benefit is not None)
     return result.family_maximum_binding and persons >= 2
+
+
+def _operational_can_start(
+    prior: _PriorMonth | None, pia: Fraction | None
+) -> bool:
+    """Whether ``prior`` meets RS 00630.400's conditions before the fall.
+
+    G computed the month, the maximum reduced it, two or more governed
+    persons were entitled, one was reduced for age, and ``pia``, the next
+    month's PIA, is higher or unknown (None). The remaining condition
+    compares the two months' totals.
+    """
+    return (
+        prior is not None
+        and prior.result is not None
+        and _operational_qualifies(prior.result)
+        and _operational_age_reduced(prior.result)
+        and (pia is None or pia > prior.pia)
+    )
 
 
 def _savings_age_basis(result: FamilyBenefits) -> tuple:
@@ -6339,10 +6374,25 @@ class SavingsClauseGuard:
     membership-driven declines that do not trigger SSA_OPERATIONAL.
 
     Both readings require every calendar month, via admit, skip or evaluate.
-    Earlier entitlement or skipped qualifying history that may hide a
-    protection retains SAVINGS_CLAUSE_HISTORY_UNKNOWN. Invalid public inputs
-    leave the guard unchanged. Prior results and snapshots are detached;
-    evaluations establish provenance, not freshness or attribution.
+    A skipped month has no total, so a protection may start or take effect
+    in it unseen. Skipped months make the history unknown when:
+
+    * the PIA rises, or may have risen, from a skipped month to the next;
+    * a month is skipped while a total is protected; or
+    * under SSA_OPERATIONAL, the month before a skipped month met every
+      condition for a protection except the fall in the total, and the
+      skipped month's PIA is higher or not given.
+
+    With ``earlier_months_unknown`` it is unknown from the first month. A
+    refusal by admit can make it unknown too. From then on, every admitted
+    month with a beneficiary subject to the maximum refuses with
+    SAVINGS_CLAUSE_HISTORY_UNKNOWN, unless
+    SAVINGS_CLAUSE_MEMBERSHIP_CHANGE or, under LITERAL_REFUSAL, an earlier
+    fall already refuses it.
+
+    Invalid public inputs leave the guard unchanged. Prior results and
+    snapshots are detached; evaluations establish provenance, not freshness
+    or attribution.
     """
 
     @_validated_entry
@@ -6603,14 +6653,9 @@ class SavingsClauseGuard:
                 "interact with carried protection; pre-offset age rates "
                 "do not establish the protected payment under RS 00630.400",
             )
-        if (
-            prior is not None
-            and prior.result is not None
-            and _operational_qualifies(prior.result)
-            and _operational_age_reduced(prior.result)
-            and result.pia > prior.pia
-            and total < _savings_clause_total_validated(prior.result)
-        ):
+        if _operational_can_start(
+            prior, result.pia
+        ) and total < _savings_clause_total_validated(prior.result):
             if membership != _savings_membership(prior.result):
                 self._unknown_since = (
                     self._unknown_since or result.payment_month
@@ -6665,15 +6710,22 @@ class SavingsClauseGuard:
         """Record a month of this record that G did not compute.
 
         ``pia`` is the record's PIA for that month, when the caller knows
-        it; without it a PIA increase cannot be ruled out.
+        it; without it a PIA increase cannot be ruled out. The month makes
+        the history unknown if a total is protected by then (under
+        LITERAL_REFUSAL this month's PIA rise can protect the month
+        before) or if, under SSA_OPERATIONAL, the month before it can
+        start a protection.
         """
         month = _checked_input(month, YearMonth, "month")
         self._expect(month)
         amount = None if pia is None else _dimes(pia, "PIA")
         self._carry(amount)
-        if self._floor is not None:
-            # The skipped month's total may have fallen below the
-            # protected total, putting the clause into effect.
+        if self._floor is not None or (
+            self._reading is SavingsClauseReading.SSA_OPERATIONAL
+            and _operational_can_start(self._prior, amount)
+        ):
+            # The skipped month's total may have fallen below the prior
+            # or protected total, putting the clause into effect.
             self._unknown_since = self._unknown_since or month
         self._prior = _PriorMonth(month, None, amount)
         self._next = _next_month(month)

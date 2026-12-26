@@ -3248,6 +3248,13 @@ change—only total benefits payable are affected."
 Under `SSA_OPERATIONAL`, the prior month must have two or more entitled
 persons governed by the maximum, a binding maximum, and at least one
 governed age-reduced beneficiary. The NH counts as a governed person.
+A spouse whose own benefit began early is age-reduced too: 402(q)(3)(B)(i) and
+(C)(i) take that benefit's reduction from the spouse's benefit (RS 00615.250).
+`age_reduction_factor` is 1 when the spouse's own months are zero, so
+`_reduced_for_age` compares the spouse's two rates. Both are whole dimes, and
+the reduction is at least a dime, so they differ unless the share is zero. At
+a zero share the governed total is an unreduced worker's PIA, which no PIA
+increase lowers.
 Divorced spouses and surviving divorced spouses outside the maximum are
 absent from every operational predicate under Act 203(a)(3)(C): the person
 count, membership, age trigger, age-factor comparison, deductions,
@@ -3284,8 +3291,88 @@ carried protection refuses, including later months after the change.
 | Later raw payment is below an established protection | Reapply the captured procedure without changing formula FMAX (RS 00615.801B.2) |
 | Entitlement membership changes at the first qualifying fall or during carried protection | `savings_clause_membership_change`; the captured 1972 procedure does not establish successor protection |
 | Survivor, own-benefit offset, deduction, multiple reduced auxiliaries, lone reduced spouse, simultaneous age-factor change or declining FMAX with a qualifying fall, or a protected rate above OB | `savings_clause_rate_procedure`; the captured life-case allocation does not settle these rates |
-| Prior history is unknown or a skipped month may hide protection | `savings_clause_history_unknown`, retained in every denominator |
+| Prior history is unknown or a skipped month may hide protection ("Skipped months" below) | `savings_clause_history_unknown`, retained in every denominator |
 | Explicit literal alternative reaches any later lower governed total | Existing `savings_clause_403a5` refusal; the original broad interpretation remains testable |
+
+### Skipped months
+
+A month whose formula G can't compute reaches the guard through `skip`,
+directly or from `evaluate` or `household_month_outcome`. The guard gets its
+PIA, if the caller gives one, but no total and no members. A month that G
+computes and the guard then refuses goes through `admit`, which keeps its
+total and members. Under `SSA_OPERATIONAL` a skipped month makes the history
+unknown in three cases:
+
+- **The month before can start a protection.** G computed it, the maximum
+  reduced it, two or more governed persons were entitled, counting an
+  entitled worker, one was reduced for age, and the skipped month's PIA is
+  higher or not given. RS 00630.400's
+  last condition, a lower total after the increase, stays open because the
+  skipped month has no total. `_operational_can_start` holds these
+  conditions for both `skip` and `admit`. `unknown_since` names the skipped
+  month.
+- **A total is already protected.** `unknown_since` names the skipped month.
+- **The PIA rises, or may have risen, from the skipped month to the next.**
+  The skipped month may itself have qualified. `unknown_since` names the
+  skipped month, once the next month reaches the guard.
+
+If an earlier month already made the history unknown, `unknown_since` keeps
+that month. From then on, each month with a beneficiary subject to the
+maximum refuses. In any other case a skipped month leaves the history as it
+was. Before issue #682 the first case was missing, and G could pay later
+months. `LITERAL_REFUSAL` already covered it: that reading protects a
+qualifying month's total as soon as the PIA rises, so the second case
+applies.
+
+Invented example: a worker reduced for 60 months has a PIA of $2,040.00 and
+a maximum of $3,598.70 in November 2026. He gets $1,428.00 and two children
+get $779.30 each, $2,986.60 in all. In December the PIA rises to $2,080.80,
+one child leaves, and G refuses the month because of a divorced wife's care
+history. In January the formula gives the worker $1,456.50 and the other
+child $1,040.40. G refuses January, because the guard can't tell whether
+November's $2,986.60 is protected.
+
+**Known over-refusal.** The guard can't see that a skipped month's total
+didn't fall. So it refuses some families in which no protection could start,
+in January and every later month with a beneficiary subject to the maximum.
+Members can also change, or the total can stay equal, without a fall. Two
+examples:
+
+- **The members stay the same and the total rises.** If both children stay in
+  the example, December's total would be $1,456.50 + 2 x $794.90 = $3,046.30.
+- **The maximum equals the PIA.** The Act allows this for a disabled worker
+  with a low AIME (403(a)(6)). The people under the maximum get $0, so the
+  total is the worker's own benefit, which rises with the PIA while he stays
+  entitled. Invented example: AIME $800, a 2024 PIA of $720 and a spouse
+  reduced for 36 months. November 2026 pays $734.40 and $0. December's PIA is
+  $749.00, and G refuses the month for another reason.
+
+**A refused month that is now paid.** A later month with nobody under the
+maximum can now be paid where it was refused as
+`savings_clause_membership_change`, because the history became unknown before
+that change was seen. Such a month pays only the worker's own benefit and
+any divorced beneficiary's, which the maximum does not reduce. In the first
+example, let both children stay, refuse December 2026 for another reason, and
+let one child leave in December 2027 and the other in February 2028. A guard
+that sees every month refuses February 2028 for the membership change. G now
+pays the worker $1,485.60.
+
+**Not covered.** `_savings_payment` can refuse a month under a protected
+total, for example when the protected rate passes the original benefit. The
+guard keeps the protected total but doesn't know what that month paid. If
+the PIA then rises, it doesn't mark the history unknown. Invented example: a
+worker reduced for 60 months and two children have PIA and maximum
+$1,000/$1,500, $1,010/$1,500, $1/$1 and $1,010/$1,500. G refuses the third
+month and pays the fourth $1,200.00. The third month's equal dime rates
+would have totaled $1,200.10. They exceed the children's original benefits,
+so this shows the path and not a lawful amount (issue #688).
+
+`tests/test_track_b_gross_benefits_savings_skipped_month.py` works these
+rules out from November's declared facts. Its Hypothesis property
+`test_no_month_is_paid_after_a_refused_month_that_may_hide_a_protection`
+checks both directions: a refused month that may hide a protection leaves no
+later month with a beneficiary subject to the maximum paid, and with no
+possible protection and no later PIA increase the formula payment stands.
 
 ### Invented worked calculations and source integrity
 
