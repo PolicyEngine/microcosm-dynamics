@@ -101,6 +101,7 @@ def invented_baseline(q=0.1, *, years=(2021,)):
     return BaselineYearAwareMortality(
         "invented_sm1",
         {year: {sex: np.full(121, q) for sex in SEXES} for year in years},
+        age_footing="last_birthday",
     )
 
 
