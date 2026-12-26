@@ -248,6 +248,7 @@
     "tests/open_population/test_events.py": {"unit": 5},
     "tests/open_population/test_exit_law.py": {"unit": 210},
     "tests/open_population/test_exits.py": {"unit": 20},
+    "tests/open_population/test_gate_scoring.py": {"unit": 236},
     "tests/open_population/test_gates.py": {"unit": 13},
     "tests/open_population/test_harness.py": {"unit": 32},
     "tests/open_population/test_inflow_controls.py": {"unit": 287},
