@@ -53,7 +53,9 @@ with repeated column names is refused):
 ``weight``
     Finite, non-negative person weight, shared by both scenarios.  Each
     draw uses its own rows' weights; persons whose weight differs between
-    draws are counted in the input summary, not refused.
+    draws are counted in the input summary, not refused.  With
+    ``source_person_id`` they are respondents, and the weight compared is
+    the total of a respondent's rows in each draw that holds any.
 ``birth_year``
     Integer birth year; the age rule turns it into the reporting age.  A
     person_id whose birth year differs between draws is refused.
@@ -68,6 +70,12 @@ with repeated column names is refused):
     to the totals (within :data:`COMPONENT_SUM_REL_TOL` /
     :data:`COMPONENT_SUM_ABS_TOL`).  Unknown names are refused.  The
     statistic uses the benefit summed over ``config.components`` only.
+``source_person_id`` (optional)
+    The survey respondent behind the row, where the rows hold copies of
+    respondents.  Counts of people then count respondents, with the number
+    of rows beside each cell's counts (``group_breakdowns.respondents``).
+
+The order of the rows changes nothing in the result.
 
 Statistics (per draw ``k`` and age group ``g``)
 -----------------------------------------------
@@ -126,6 +134,7 @@ import copy
 import dataclasses
 import math
 import re
+from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from numbers import Integral, Real
@@ -134,6 +143,13 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from populace_dynamics.group_breakdowns.respondents import (
+    RESPONDENT_COLUMNS,
+    SOURCE_PERSON,
+    count_codes,
+    linked_units,
+    respondent_codes,
+)
 from populace_dynamics.harness.panel import split_panel_by_person
 
 __all__ = [
@@ -927,10 +943,23 @@ class _Rows:
     flagged_zero_reform: int
     n_persons_weight_varies: int
     extra_columns: tuple[str, ...]
+    #: A code for each row's survey respondent; None if the rows carry no
+    #: source_person_id, and then every row counts.
+    respondent: np.ndarray | None = None
 
     @property
     def n(self) -> int:
         return int(self.draw.size)
+
+    def count(self, mask: np.ndarray) -> int:
+        """The respondents among the rows of ``mask``."""
+        return count_codes(self.respondent, mask)
+
+    def count_persons(self, mask: np.ndarray) -> int:
+        """Different people in ``mask``, a respondent's copies as one."""
+        if self.respondent is not None:
+            return self.count(mask)
+        return int(len(set(self.person_id[mask].tolist())))
 
 
 def _records(
@@ -967,6 +996,17 @@ def _records(
             raise ColaTabulationError(f"row {index} lacks {missing}")
         extras.update(str(k) for k in record if k not in REQUIRED_COLUMNS)
     return records, tuple(sorted(extras))
+
+
+def _respondents(records: list[Mapping[str, Any]]) -> np.ndarray | None:
+    marks = {
+        column: [record.get(column) for record in records]
+        for column in RESPONDENT_COLUMNS
+        if any(column in record for record in records)
+    }
+    if not marks:
+        return None
+    return respondent_codes(pd.DataFrame(marks, dtype=object))
 
 
 def _key(value: Any, index: int, column: str) -> int | str:
@@ -1035,6 +1075,28 @@ def _check_component_sum(
         )
 
 
+def _n_respondents_weight_varies(
+    respondent: np.ndarray, draw: np.ndarray, weight: np.ndarray
+) -> int:
+    """Respondents whose total weight isn't the same in all their draws.
+
+    A sum of shares can differ from the whole in its last digits, so totals
+    within 1e-12 of their size are the same.
+    """
+    parts: dict[tuple[int, int], list[float]] = defaultdict(list)
+    for person, index, part in zip(
+        respondent.tolist(), draw.tolist(), weight.tolist(), strict=True
+    ):
+        parts[person, index].append(part)
+    totals: dict[int, list[float]] = defaultdict(list)
+    for (person, _), found in parts.items():
+        totals[person].append(_fsum(np.array(found)))
+    return sum(
+        not math.isclose(min(each), max(each), rel_tol=1e-12)
+        for each in totals.values()
+    )
+
+
 def _group_index(age: int, groups: Sequence[AgeGroup]) -> int:
     for position, group in enumerate(groups):
         if age >= group.lower and (group.upper is None or age <= group.upper):
@@ -1050,6 +1112,9 @@ def _normalize(
     if not records:
         raise ColaTabulationError("rows must not be empty")
     n = len(records)
+    respondent = _respondents(records)
+    if respondent is not None:
+        extras = tuple(c for c in extras if c != SOURCE_PERSON)
     draw = np.empty(n, dtype=np.int64)
     weight = np.empty(n, dtype=np.float64)
     birth_year = np.empty(n, dtype=np.int64)
@@ -1168,10 +1233,13 @@ def _normalize(
         recipient_reform=recipient[:, 1].copy(),
         flagged_zero_base=flagged_zero[0],
         flagged_zero_reform=flagged_zero[1],
-        n_persons_weight_varies=sum(
-            1 for values in person_weights.values() if len(values) > 1
+        n_persons_weight_varies=(
+            sum(1 for values in person_weights.values() if len(values) > 1)
+            if respondent is None
+            else _n_respondents_weight_varies(respondent, draw, weight)
         ),
         extra_columns=extras,
+        respondent=respondent,
     )
 
 
@@ -1269,14 +1337,23 @@ def _cell_values(
         )
     else:
         reasons[MEAN_OF_INDIVIDUAL_RATIOS] = "empty_alternative_membership"
+    members = {
+        "n_base": s_base,
+        "n_reform": s_reform,
+        "n_alternative": s_alt,
+    }
+    counted_rows = {}
+    if rows.respondent is not None:
+        counted_rows["rows"] = {
+            name: int(np.count_nonzero(mask)) for name, mask in members.items()
+        }
     return {
         "draw": int(draw),
         RATIO_OF_SCENARIO_MEANS: primary,
         MEAN_OF_INDIVIDUAL_RATIOS: alternative,
         "undefined_reasons": reasons,
-        "n_base": int(np.count_nonzero(s_base)),
-        "n_reform": int(np.count_nonzero(s_reform)),
-        "n_alternative": int(np.count_nonzero(s_alt)),
+        **{name: rows.count(mask) for name, mask in members.items()},
+        **counted_rows,
         "weight_base": weight_base,
         "weight_reform": weight_reform,
         "weight_alternative": weight_alt,
@@ -1435,7 +1512,7 @@ def _side_values(
                 entry[statistic] = _side_mean(values)
         groups[group.label] = entry
     return {
-        "n_persons": int(len(set(rows.person_id[subset].tolist()))),
+        "n_persons": rows.count_persons(subset),
         "n_family_units": int(len(set(rows.family_unit_id[subset].tolist()))),
         "n_rows": int(np.count_nonzero(subset)),
         "groups": groups,
@@ -1449,7 +1526,11 @@ def _floors(
     unit_values = (
         rows.family_unit_id if unit == FAMILY_UNIT else rows.person_id
     )
-    unit_frame = pd.DataFrame({unit: unit_values.tolist()})
+    # A respondent and all copies fall on one side. Families stay whole
+    # only if they are the units.
+    unit_frame = pd.DataFrame(
+        {unit: linked_units(unit_values.tolist(), rows.respondent)}
+    )
     per_seed = []
     for seed in config.floor_seeds:
         side_a_frame, _side_b_frame = split_panel_by_person(
@@ -1762,15 +1843,15 @@ def _pending_rulings(
 def _input_summary(
     rows: _Rows, config: ColaAgeProfileConfig
 ) -> dict[str, Any]:
+    people = rows.person_id if rows.respondent is None else rows.respondent
     person_sets = [
-        frozenset(rows.person_id[rows.draw == d].tolist())
-        for d in config.draw_indices
+        frozenset(people[rows.draw == d].tolist()) for d in config.draw_indices
     ]
     differs = rows.recipient_base != rows.recipient_reform
     in_scope = rows.group >= 0
     return {
         "n_rows": rows.n,
-        "n_persons": int(len(set(rows.person_id.tolist()))),
+        "n_persons": rows.count_persons(np.ones(rows.n, dtype=bool)),
         "n_family_units": int(len(set(rows.family_unit_id.tolist()))),
         "n_rows_per_draw": {
             str(d): int(np.count_nonzero(rows.draw == d))
