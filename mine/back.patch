@@ -1,0 +1,164 @@
+--- a/src/populace_dynamics/joined/lives_book.py
++++ b/src/populace_dynamics/joined/lives_book.py
+@@ -46,8 +46,7 @@
+   year gets a month;
+ * ``wedding_without_a_month_left`` and ``award_without_a_month_left``: after
+   a wedding in December, or a recovery in October or later, none is open in
+-  that year for the next one. Nor has a later wedding of these people a month
+-  in that year;
++  that year for the next one;
+ * ``recovery_before_the_start``: its month is unknown, and the wait of a later
+   award depends on it. No period of this person is in the book;
+ * ``arrival_before_the_birth``: the month drawn for a baby's arrival is before
+@@ -458,15 +457,13 @@
+     latest: dict[int, int] = field(default_factory=dict)
+     #: The couples of this year's weddings without a month, until they part.
+     undated: list[frozenset[int]] = field(default_factory=list)
+-    #: The rule of each of these weddings, also after they part.
+-    undated_by: dict[frozenset[int], str] = field(default_factory=dict)
+ 
+     def copy(self) -> _Lives:
+         return _Lives(
+             *(self.here.copy(), self.marriages.copy(), self.periods.copy()),
+             *(self.absent.copy(), self.refused.copy()),
+             *(self.events.copy(), self.done.copy(), self.latest.copy()),
+-            *(self.undated.copy(), self.undated_by.copy()),
++            self.undated.copy(),
+         )
+ 
+     def first_rule(self, person: int, *rules: str) -> str | None:
+@@ -604,9 +601,8 @@
+         A wedding and a divorce name the other spouse, and a birth the
+         mother. Without ``month`` it's drawn. Add somebody's death or
+         departure last. There's no month for an event that the book refuses
+-        by a rule of :data:`REFUSALS`, and none for a divorce from a spouse
+-        without a row, which names nobody. Whoever left in an earlier year
+-        needn't be named, because the book knows whose spouse that was.
++        by a rule of :data:`REFUSALS`, and none for a divorce that names
++        nobody, from a spouse without a row.
+         """
+         self._need_open(year)
+         _check_word(kind, "kind")
+@@ -665,8 +661,6 @@
+ 
+     def _take(self, lives: _Lives, event: _Event) -> int | None:
+         """Check an event, find its month and write it into ``lives``."""
+-        if event.kind == "divorce" and event.other is None:
+-            event = event._replace(other=self._abroad(lives, event.person))
+         kind, person, other = event.kind, event.person, event.other
+         returns = self._returns(lives, event)
+         rule = _rule(lives, event)
+@@ -700,7 +694,7 @@
+                 lives.latest[one] = max(month, lives.latest.get(one, month))
+         else:
+             month = None
+-            _write_refused(lives, event, rule)
++            _write_refused(lives, event)
+             lives.refuse(rule, event.people, year)
+         if returns:
+             lives.refuse(_BACK, (person,), year)
+@@ -708,12 +702,6 @@
+         lives.done[kind, person] = month
+         return month
+ 
+-    @staticmethod
+-    def _abroad(lives: _Lives, person: int) -> int | None:
+-        """The spouse who has left and has no row in the roster any more."""
+-        spouse = lives.spouse(person)
+-        return None if spouse in lives.here else spouse
+-
+     def _returns(self, lives: _Lives, event: _Event) -> bool:
+         """Whether somebody arrives who departed in an earlier year."""
+         person = event.person
+@@ -896,7 +884,7 @@
+                 "YEAR_ORDER", "a roster of another year than the next one"
+             )
+         check_year(roster, year, groups=self._groups)
+-        check_step(self._roster, roster, self._for_the_step(lives.events))
++        check_step(self._roster, roster, _table("events", lives.events))
+         newcomers = self._newcomers(newcomers, roster, year)
+         _check_couples(roster, lives, year)
+         for table in (roster, newcomers):
+@@ -919,29 +907,6 @@
+             *(_absent(roster, lives.marriages), lives.refused),
+         )
+ 
+-    def _for_the_step(self, events: list[tuple]) -> pd.DataFrame:
+-        """The year's events for :func:`check_step`, which sees two rosters.
+-
+-        It doesn't know the marriages of whoever left in an earlier year, so
+-        a divorce from such a spouse names only the one who was here.
+-        """
+-        found = _by_person(self._roster, "spouse_person_id")
+-        links = {person: link for person, (link,) in found.items()}
+-        weddings = {
+-            frozenset(row[3:5]) for row in events if row[2] == "wedding"
+-        }
+-        rows = []
+-        for year, month, kind, person, other, source in events:
+-            if (
+-                kind == "divorce"
+-                and other is not None
+-                and links.get(person) != other
+-                and frozenset((person, other)) not in weddings
+-            ):
+-                person, other = person if person in links else other, None
+-            rows.append((year, month, kind, person, other, source))
+-        return _table("events", rows)
+-
+     def _newcomers(
+         self, cells: pd.DataFrame | None, roster: pd.DataFrame, year: int
+     ) -> pd.DataFrame:
+@@ -1130,7 +1095,7 @@
+ 
+ 
+ def _year_of(roster: pd.DataFrame, default: int = 0) -> int:
+-    """The roster's year, or ``default`` if the column isn't right."""
++    """The roster's year, or ``default`` if the column isn't as it should be."""
+     if str(roster.dtypes.get("year")) != "int64":
+         return default
+     years = roster["year"].unique()
+@@ -1184,29 +1149,22 @@
+         return _NO_ROW if no_row else None
+     if event.unclear:
+         return _NO_ORDER
+-    if kind == "wedding":
+-        # It comes after a wedding of which nobody knows the month.
+-        rules = (
+-            rule
+-            for couple, rule in lives.undated_by.items()
+-            if couple & {*event.people}
+-        )
+-        return next(rules, None)
+     undated = (kind == "divorce" and frozenset(event.people)) or (
+         kind == "partner_death"
+         and not lives.has_partner(person)
+         and lives.left_by(person)
+     )
+-    return lives.undated_by[undated] if undated in lives.undated else None
++    if undated and undated in lives.undated:
++        return lives.first_rule(person, _NO_ORDER, _NO_WEDDING_MONTH)
++    return None
+ 
+ 
+-def _write_refused(lives: _Lives, event: _Event, rule: str) -> None:
++def _write_refused(lives: _Lives, event: _Event) -> None:
+     """What an event without a month changes."""
+     kind, person, couple = event.kind, event.person, frozenset(event.people)
+     if kind == "wedding":
+         lives.absent.difference_update(couple)
+         lives.undated.append(couple)
+-        lives.undated_by[couple] = rule
+     elif kind == "divorce" and event.other is None:
+         lives.absent.discard(person)
+     elif kind == "divorce":
+@@ -1538,7 +1496,8 @@
+     in_couples = [person for couple in couples for person in couple]
+     for one, two in map(tuple, couples):
+         wrong += (one in links and two in links and links[one] != two) or any(
+-            in_couples.count(person) > 1 for person in (one, two)
++            in_couples.count(person) > 1 or lives.spouse(person) is not None
++            for person in (one, two)
+         )
+     if wrong:
+         raise JoinedRunError(
