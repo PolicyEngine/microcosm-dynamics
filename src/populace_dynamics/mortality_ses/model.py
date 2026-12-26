@@ -18,7 +18,11 @@ from populace_dynamics.engine.di_entitlement_rates import (
 from populace_dynamics.engine.loop import PeriodContext
 
 from .normalizer import normalize_probabilities
-from .specification import RelativeRiskSpec, UnclassifiedValueError
+from .specification import (
+    RelativeRiskSpec,
+    RiskPopulationError,
+    UnclassifiedValueError,
+)
 
 
 class YearAwareMortality(Protocol):
@@ -74,6 +78,8 @@ class DifferentialMortality:
     regardless of the DI adapter's optional age validation. Both this model
     and the adapter then cap cell ages at 120. DI-origin rows retain baseline
     q so the adapter, using the same DI configuration, owns their death rates.
+    The risks then apply to people who aren't disabled workers, so beside a DI
+    configuration the specification has to describe ``"not_disabled"``.
 
     This model deliberately exposes no ``probabilities`` attribute: the DI
     adapter dispatches that attribute without a context or a projection year.
@@ -116,6 +122,17 @@ class DifferentialMortality:
             self.di_configuration, (DIEntitlementRates, DIEntitlementSpec)
         ):
             raise TypeError("di_configuration must be DI rates or their spec")
+        if (
+            self.di_configuration is not None
+            and self.specification.describes != "not_disabled"
+        ):
+            raise RiskPopulationError(
+                "these risks describe everybody in a group, but beside a "
+                "disability configuration they apply only to people who "
+                "aren't disabled workers, whose extra deaths would count "
+                "twice; the share of disabled workers in each group is "
+                "missing"
+            )
         if self.cell_log is not None and not isinstance(
             self.cell_log, MutableMapping
         ):

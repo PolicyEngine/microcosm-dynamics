@@ -62,7 +62,12 @@ def invented_specification(risk=1.0, rule="refuse"):
             for sex in ("female", "male")
         ]
     )
-    return RelativeRiskSpec(dimensions, HoldLastCoefficientPath(table), rule)
+    return RelativeRiskSpec(
+        dimensions,
+        HoldLastCoefficientPath(table),
+        rule,
+        describes="not_disabled",
+    )
 
 
 def invented_baseline(q=0.2):
