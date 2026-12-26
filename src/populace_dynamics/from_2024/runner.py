@@ -41,6 +41,10 @@ from populace_dynamics.engine.loop import (
     PeriodModules,
 )
 from populace_dynamics.engine.steps import advance_age
+from populace_dynamics.from_2024.care import (
+    is_disabled,
+    paid_as_a_dependent,
+)
 from populace_dynamics.from_2024.columns import (
     AMOUNTS,
     MARRIAGE,
@@ -89,25 +93,30 @@ LEFT_OUT = """\
   amount.
 - The cuts for people with a public pension ended in January 2024
   (Pub. L. 118-273). Any that are in the file's amounts stay.
-- Survivors who are waiting, partner_not_paid, no_full_benefit or no_link get
-  no more than they had (c). The law pays some who wait: parents with a child
-  in care, and disabled people from 50 on without a disability benefit of
-  their own. Whoever waits even loses the dependent's amount at the worker's
-  death, with a child in care, too.
+- Survivors who are waiting, partner_not_paid, partner_unknown,
+  no_full_benefit or no_link get no more than they had (c). With
+  partner_unknown nobody knows whether the late partner was paid. The law pays
+  some who wait: parents with a child in care, and disabled people from 50 on
+  without a disability benefit of their own. Whoever waits even loses the
+  dependent's amount at the worker's death, with a child in care, too.
 - A new widow or widower takes the survivor's benefit in the first year, from
   60 on, in which it pays more than they have. With a disability benefit of
   their own that is from 50 on: the waiting period of disabled widows and
-  widowers, five months, is taken to be over. By law, waiting for it up to full retirement
-  age can pay more a month.
+  widowers, five months, is taken to be over. By law, waiting for it up to
+  full retirement age can pay more a month.
 - With a child in care a widow or widower gets at least three quarters of the
-  full benefit. The file doesn't name parents: the child is taken for the late
-  partner's if the carer was paid as a dependent, or if the child is and only
-  the couple have benefits of their own at home. Other survivors with a child
-  in care, record unknown, get the full cut for age (c). When the care ends,
-  the three quarters stay. By law the amount falls back until it's worked out
-  again.
+  full benefit, and one child of the late partner's is enough. Only a child
+  under 16 at home comes into care, and a disabled one stays after that. The
+  file doesn't name parents: a child is taken for the late partner's if the
+  carer was paid as a dependent, or if the child is and only the couple have
+  benefits of their own at home. A child who follows another one has to be paid
+  as a dependent, too. Other survivors with a child in care, record unknown,
+  get the full cut for age (c). When the care ends, the amount falls back to
+  what the cut leaves. An earlier survivor's amount that it had replaced
+  doesn't come back, even if it was larger than that.
 - By law the cut for age is worked out again at 62 and at full retirement age,
-  without months with a child in care. Here it stays.
+  without the months in which the minimum really raised the payment: those in
+  which three quarters were more than the cut had left. Here the cut stays.
 - Whoever was widowed before the run starts nothing at 60, even after losing a
   mother's or father's benefit.
 - By law only the larger of two amounts on other people's records is paid.
@@ -126,6 +135,11 @@ LEFT_OUT = """\
   and can pay several times as much where the family maximum had cut the
   amount. Children paid as dependents whose home lost somebody paid on their
   own record are counted (c).
+- Some adults are paid a dependent's amount for a child, by the reasons in the
+  file. It isn't theirs, and nobody knows on whose record it is, or how old
+  the child is. So it goes up each year and ends only with that adult's own
+  death: child_amount_not_followed (c). By law a recovery, a death or the
+  child's age can end or change it.
 - A recovery at home ends what a child gets as a dependent, unless somebody
   there has an own amount or lost a partner in the run. Without such a
   partner nothing shows that a parent died, and the child can lose an amount
@@ -133,12 +147,13 @@ LEFT_OUT = """\
 - Only people with a disability benefit of their own can recover. An adult
   child who does can keep a dependent's amount too long: by law it ends with
   the disability. So does the survivor's amount of a disabled widow or widower
-  under 60 without a child in care. Here it goes on if the file had it, and
-  ends if it started in the run.
+  under 60 without a child in care. Here it ends if it started in the run, or
+  if the last child leaves care in the year of the recovery or later. If the
+  child had left before, or there was none, it goes on.
 - A child's amount ends at 18, for pupils too. An own amount of somebody under
   18 doesn't end then (c).
-- When a carer's child is gone or grown, only a child under 16 at home can
-  take the place, not an older disabled one. Without one, a carer who is old
+- When a carer's child is gone or grown, any child under 16 at home can take
+  the place, but not an older disabled one. Without one, a carer who is old
   enough for an adult's benefit keeps the whole amount. By law a cut for age
   can apply from then on.
 - An own amount that ends is added whole to what a carer, or an adult of 60 or
@@ -156,7 +171,11 @@ LEFT_OUT = """\
   dependents, without a child in care, go on being paid until the worker dies
   or a recovery ends the worker's benefit (c). So does whoever is paid beside
   a spouse who isn't.
-- For people with two worker amounts nobody knows the full benefit (c).
+- People with a retirement and a disability amount at once, two worker
+  amounts, keep both as recorded (c), until a recovery ends the disability
+  amount. By law only the larger one is paid. Nobody knows their full benefit.
+  A widow(er)'s benefit beside them is cut on the whole, as for anybody with a
+  retirement benefit.
 - A link between two people who aren't both married was dropped (c)."""
 
 
@@ -314,7 +333,7 @@ def _open(
     two = (
         (table["family_role"] == "adult_child")
         & (table["marital_status"] == "married")
-        & (table["monthly_dependents"] > 0)
+        & (paid_as_a_dependent(table) > 0)
         & (last - table["birth_year"] >= from_age)
     )
     if two.any():
@@ -408,9 +427,9 @@ def _count(
         age, role = table["age"], table["family_role"]
         own = table["monthly_retirement"] + table["monthly_disability"]
         survivors = table["monthly_survivors"]
-        dependents = table["monthly_dependents"]
+        dependents = paid_as_a_dependent(table)
         every = table[AMOUNTS].sum(axis=1)
-        disabled = table["reports_disability"] | table["di_entitled"]
+        disabled = is_disabled(table) | table["di_entitled"]
         too_young = (age < 50) | ((age < 60) & ~disabled)
         lines = {
             "amounts from a source year before 2024": (
@@ -425,6 +444,7 @@ def _count(
                 for outcome in (
                     "waiting",
                     "partner_not_paid",
+                    "partner_unknown",
                     "no_full_benefit",
                     "no_link",
                 )
@@ -448,6 +468,10 @@ def _count(
                 & table["household_id"].isin(bereaved),
                 dependents,
             ),
+            "child_amount_not_followed": (
+                table["dependents_for_child"],
+                table["monthly_dependents"],
+            ),
             "own amounts under 18": ((age < 18) & (own > 0), own),
             "survivors' amounts of adult children": (
                 (role == "adult_child") & (survivors > 0),
@@ -462,7 +486,8 @@ def _count(
                 dependents,
             ),
             "two worker amounts": (
-                table["worker_type"] == "two_worker_amounts",
+                (table["worker_type"] == "two_worker_amounts")
+                & table["di_recovery_year"].isna(),
                 own,
             ),
         }

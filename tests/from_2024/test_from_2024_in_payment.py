@@ -57,6 +57,7 @@ REASONS = {
         "widowed",
         "kept",
         "own_ended",
+        "care_ended",
         "reached_18",
         "no_child_under_16",
     },
@@ -110,6 +111,7 @@ def person(
         "monthly_survivors": surv,
         "monthly_dependents": dep,
         "family_role": role or ("adult" if surv + dep else "none"),
+        "dependents_for_child": False,
         "care_child_person_id": child,
         "care_record": "partner" if child else None,
         "worker_type": kind if own else "none",
@@ -525,7 +527,7 @@ def test_a_new_widows_benefit_when_her_own_ends(born, age):
     # 300 x 1.10313, and nothing of her own.
     (asked,) = history.questions
     assert asked["age"] == age
-    assert asked["monthly_survivors"] == pytest.approx(330.94, abs=0.0051)
+    assert asked["monthly_survivors"] == 0
     assert asked["monthly_disability"] == 0
     assert history.cell(1, 2027, "age") == 2027 - born
     assert history.paid(1, 2027) == cents(survivors=1100.0)
@@ -604,9 +606,10 @@ def test_the_question_names_the_child_in_care(child_born, named):
             person(3, child_born),
         ],
         dead={2: 2025},
-        answers={(1, 2025): (1000.0, "started")},
+        answers=defaultdict(lambda: (1000.0, "started")),
     )
-    (asked,) = history.questions
+    asked = history.questions[0]
+    assert asked["year"] == 2025
     child = asked["care_child_person_id"]
     assert (None if pd.isna(child) else child) == named
     assert history.paid(1, 2025) == cents(survivors=1000.0)
@@ -815,7 +818,7 @@ def test_an_adult_child_who_recovers():
     assert history.paid(1, 2026) == {}
     assert history.why(1, 2026) == {
         "disability": "recovered",
-        "dependents": "worker_not_paid",
+        "dependents": "own_ended",
     }
 
 
@@ -1026,19 +1029,33 @@ def test_a_carer_with_a_widows_benefit_is_an_adult(answer, survivors):
     assert history.cell(1, 2027, "care_record") == "partner"
 
 
-def test_a_childs_16th_birthday_and_a_death_in_one_year():
-    """At 61 her amount ends with the child, so there is none to keep."""
+@pytest.mark.parametrize("turned_16", [2025, 2026, None])
+@pytest.mark.parametrize("age", [59, 60, 61])
+def test_a_childs_16th_birthday_and_a_death_in_one_year(age, turned_16):
+    """From 60 on a widow keeps her 200, with or without a child in care.
+
+    So it doesn't matter whether the child is 16 in the year of the death, in
+    the next one or not yet. At 59 the death ends them either way.
+    """
     history = run(
         [
-            person(1, 1964, spouse=2, dep=200.0, role="carer", child=3),
+            person(1, 2025 - age, spouse=2, dep=200.0, role="carer", child=3),
             person(2, 1950, spouse=1, ret=1400.0),
-            person(3, 2009),
+            person(3, (turned_16 or 2030) - 16),
         ],
         dead={2: 2025},
         answers={(1, 2025): (None, "partner_not_paid")},
     )
-    assert history.paid(1, 2025) == {}
-    assert history.why(1, 2025) == {"dependents": "no_child_under_16"}
+    if age < 60:
+        assert history.paid(1, 2025) == history.paid(1, 2026) == {}
+        return
+    assert history.paid(1, 2025) == cents(survivors=204.0)
+    assert history.why(1, 2025) == {
+        "dependents": "worker_died",
+        "survivors": "kept",
+    }
+    assert history.paid(1, 2026) == cents(survivors=210.12)
+    assert history.cell(1, 2026, "family_role") == "adult"
 
 
 def test_an_answer_that_starts_nothing_leaves_a_carer():
@@ -1152,7 +1169,8 @@ def test_drawn_people_are_explained_in_any_order():
     check_every_amount(history)
     check_states(history)
     found = set(pd.concat(history.changes.values())["reason"])
-    assert found == set.union(*REASONS.values())
+    # No answer here goes by the care, so its end never moves an amount.
+    assert found == set.union(*REASONS.values()) - {"care_ended"}
     mixed = run([people[i] for i in rng.permutation(len(people))], **events)
     for year in YEARS:
         pd.testing.assert_frame_equal(

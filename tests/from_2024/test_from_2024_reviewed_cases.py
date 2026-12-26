@@ -400,6 +400,7 @@ def test_a_living_husband_recorded_as_dead_is_refused(wrong, rule):
 def test_a_death_in_a_later_year_is_refused():
     widow = opening({"age": 70, "code": 4, "survivors": 900.0}, {"age": 30})
     cells(widow, 1, late_spouse_person_id=9, survivor_outcome="waiting")
+    cells(widow, 1, partner_claim_state="paid")
     check_table(cells(widow, 1, partner_died_year=2024))
     with pytest.raises(ValueError, match="death after this year"):
         check_table(cells(widow, 1, partner_died_year=2025))

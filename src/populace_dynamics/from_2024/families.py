@@ -99,6 +99,7 @@ def _cells(number: int, line: str) -> dict[str, object]:
         "no_link_reason": "separated" if status == "separated" else None,
         **{f"monthly_{kind}": amount for kind, amount in paid.items()},
         "family_role": role,
+        "dependents_for_child": False,
         "worker_type": worker,
         "full_benefit": own / factor if own else None,
         "claim_factor": factor if own else None,

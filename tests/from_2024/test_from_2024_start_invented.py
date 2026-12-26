@@ -37,6 +37,7 @@ def reader_rows(*rows: dict) -> pd.DataFrame:
         "spouse": pd.NA,
         "disabled": False,
         "source_year": 2024,
+        "reasons": (0, 0),
         **dict.fromkeys(YEARLY, 0.0),
     }
     made = pd.DataFrame([usual | row for row in rows])
@@ -54,8 +55,8 @@ def reader_rows(*rows: dict) -> pd.DataFrame:
             "employment_income": 100.0,
             "self_employment_income": [-250.0 * (n == 0) for n in made.index],
             **{YEARLY[kind]: 12.0 * made[kind] for kind in YEARLY},
-            "cps_ss_reason_1": 0,
-            "cps_ss_reason_2": 0,
+            "cps_ss_reason_1": made["reasons"].str[0],
+            "cps_ss_reason_2": made["reasons"].str[1],
             "is_disabled": made["disabled"],
             "person_weight": 2.0,
         }

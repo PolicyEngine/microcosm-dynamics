@@ -438,8 +438,9 @@ def test_dora_and_hilda():
         # 1,632 - (1,632 - 816) x 0.244286 = 1,432.66 is over 82.5 percent of
         # his 1,632, so she gets 1,346.40 in all.
         (1600.0, 0.75, {"dis": 800.0}, (530.40, "started")),
-        # As in the first case, less an own retirement benefit of 102.
-        (1500.0, 1.0, {"dis": 800.0, "ret": 100.0}, (437.58, "started")),
+        # Beside a retirement benefit of 102, too, the cut is on all of it,
+        # 402(q)(3)(E): 1,530 x 0.755714 - 918.
+        (1500.0, 1.0, {"dis": 800.0, "ret": 100.0}, (238.24, "started")),
         # Beside a retirement benefit the cut is on all of it, 402(q)(3)(E):
         # 1,530 x 0.755714 - 816.
         (1500.0, 1.0, {"ret": 800.0}, (340.24, "started")),

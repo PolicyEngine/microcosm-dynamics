@@ -1,59 +1,131 @@
 """Who has a child in care, and whether the child is known as the partner's.
 
-A widow(er)'s cut for age stops at three quarters of the full benefit in a
-month with a child of the late partner in care who is entitled to a child's
-benefit, 42 U.S.C. 402(q)(5)(D). That doesn't ask whether the widow(er) was
-paid anything before, so ``care_child_person_id`` is kept apart from the
-amounts. It names a child for each carer and for each adult with a linked
-spouse, if a child under 16 is at home.
+A widow(er)'s cut for age stops at a mother's or father's part, three quarters
+of the full benefit, in a month with a child of the late partner in care who
+is entitled to a child's benefit, 42 U.S.C. 402(q)(5)(D). One such child is
+enough. The law doesn't ask whether the widow(er) was paid anything before, so
+``care_child_person_id`` is kept apart from the amounts. It names a child for
+each carer and for each adult with a linked spouse, if a child under 16 is at
+home.
 
-The survey names no parents. ``care_record`` says what the table shows:
+The survey names no parents. ``care_record`` says what the table of 2024 shows
+of the children at home:
 
 * "partner": the carer is paid as a dependent, which takes a child of the
   partner in care, 402(b)(1). Or the child is paid as a dependent, the partner
   has a benefit of their own, and nobody else at home has one, apart from the
   carer. The child is then taken for the partner's.
-* "unknown": anything else. No amount rests on such a child, and the run
-  counts the widows and widowers concerned.
+* "unknown": anything else, such as an amount that the carer is paid for a
+  child: it doesn't say on whose record. No amount rests on such a child, and
+  the run counts the widows and widowers concerned.
 
-The words of 402(q)(5)(D) aren't in the repository and have not been read
-here. The reading is that of the outside review, and the agency's manual
-agrees with it (RS 00615.340, in ``tests/data/track_b``).
+If several children are at home, one who shows the partner's record is named.
+:func:`the_next_child` says who follows a child who has left.
+
+The words of 402(q) are in ``tests/data/track_b``, in
+``arf_recompute_sources/lii_usc_402q_415f_excerpts.txt``. The agency's manual
+has the same rule, with an example: ``gross_benefit_sources`` there holds
+RS 00615.340. Its ``lii_usc_402_415_excerpts.txt`` has the words of 402(s), on
+children of 16 and over. Those of 402(b)(1) and (g)(2) aren't there.
 """
 
 from __future__ import annotations
 
 import pandas as pd
 
-__all__ = ["IN_CARE_UNTIL", "care_records", "children_at_home", "with_care"]
+__all__ = [
+    "IN_CARE_UNTIL",
+    "care_records",
+    "children_at_home",
+    "is_disabled",
+    "paid_as_a_dependent",
+    "the_next_child",
+    "with_care",
+]
 
 #: A child counts as in care until this age, or while disabled, 402(s)(1).
 IN_CARE_UNTIL = 16
 _ADULT_FROM = 18
 
 
-def children_at_home(table: pd.DataFrame) -> pd.Series:
-    """The child under 16 of each row's home, or a missing number.
+def is_disabled(table: pd.DataFrame) -> pd.Series:
+    """Who reports a disability and hasn't recovered from it."""
+    return table["reports_disability"] & table["di_recovery_year"].isna()
 
-    One who is paid comes before one who isn't, then the youngest, and of two
+
+def paid_as_a_dependent(table: pd.DataFrame) -> pd.Series:
+    """Each row's own amount as a dependent, by the right in ``family_role``.
+
+    It's 0 where the file has the amount paid to an adult for a child.
+    """
+    amounts = table["monthly_dependents"]
+    return amounts.mask(table["dependents_for_child"], 0.0)
+
+
+def _paid_as_a_carer(table: pd.DataFrame) -> pd.Series:
+    """Who has a dependent's amount for a child of a partner's in care."""
+    if "family_role" not in table:
+        return pd.Series(False, index=table.index)
+    carer = table["family_role"].eq("carer")
+    return carer & paid_as_a_dependent(table).gt(0)
+
+
+def children_at_home(table: pd.DataFrame) -> pd.Series:
+    """The child under 16 whom each row has in care, or a missing number.
+
+    Of all the children under 16 at home, one who is paid as a dependent comes
+    first, because only such a child can show the partner's record. Then comes
+    one who is paid as a survivor, and then the others. For somebody who is
+    paid as a carer on the partner's record it's the other way round: a child
+    who is paid after somebody's death is the least likely to be the
+    partner's. Of children alike in this the youngest comes first, and of two
     of the same age the one with the lower number.
     """
     young = table[table["age"].lt(IN_CARE_UNTIL)]
-    paid = young["monthly_survivors"] + young["monthly_dependents"] > 0
-    first = (
-        young.assign(unpaid=~paid)
-        .sort_values(["unpaid", "age", "person_id"])
-        .drop_duplicates("household_id")
-        .set_index("household_id")["person_id"]
+    young = young.assign(
+        other=young["monthly_dependents"].eq(0),
+        survivor=young["monthly_survivors"].gt(0),
     )
-    return table["household_id"].map(first.astype("Int64")).astype("Int64")
+
+    def first(survivors_first: bool) -> pd.Series:
+        ordered = young.sort_values(
+            ["other", "survivor", "age", "person_id"],
+            ascending=[True, not survivors_first, True, True],
+        )
+        named = ordered.drop_duplicates("household_id")
+        named = named.set_index("household_id")["person_id"].astype("Int64")
+        return table["household_id"].map(named).astype("Int64")
+
+    return first(True).mask(_paid_as_a_carer(table), first(False))
+
+
+def the_next_child(table: pd.DataFrame) -> pd.DataFrame:
+    """Who follows a child who has left care, and what is known of the record.
+
+    The next child is known as the partner's if the last one was and the next
+    one is paid as a dependent, too: what showed the record in 2024 didn't
+    tell the two apart. So it doesn't matter who else at home has died or
+    stopped being paid since then, or in which order. A carer whose own amount
+    goes on shows nothing about a child without one, because it's the run that
+    lets it go on.
+    """
+    child = children_at_home(table)
+    amounts = table.set_index("person_id")["monthly_dependents"]
+    known = table["care_record"].eq("partner").fillna(False).astype(bool)
+    known &= child.map(amounts).astype("float64").gt(0)
+    records = pd.Series("unknown", index=table.index, dtype=object)
+    records = records.mask(known, "partner").where(child.notna(), None)
+    return pd.DataFrame(
+        {"care_child_person_id": child, "care_record": records}
+    )
 
 
 def care_records(table: pd.DataFrame, child: pd.Series) -> pd.Series:
-    """Whether each row's ``child`` is known as the partner's.
+    """Whether the first table shows each row's ``child`` as the partner's.
 
-    The partner is the linked spouse or, after a death in the run, the late
-    one, whose last record is on the row.
+    ``child`` is the one that :func:`children_at_home` names. The partner is
+    the linked spouse or, for somebody who was widowed, the late one, whose
+    last record is on the row.
     """
     people = table.set_index("person_id")
     own = people["monthly_retirement"] + people["monthly_disability"] > 0
@@ -76,9 +148,7 @@ def care_records(table: pd.DataFrame, child: pd.Series) -> pd.Series:
         )
     dependents = child.map(people["monthly_dependents"]).astype("float64")
     shown = dependents.gt(0) & partner_paid & others.eq(0)
-    shown |= table["family_role"].eq("carer") & table["monthly_dependents"].gt(
-        0
-    )
+    shown |= _paid_as_a_carer(table)
     records = pd.Series("unknown", index=table.index, dtype=object)
     return records.mask(shown, "partner").where(child.notna(), None)
 

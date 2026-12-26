@@ -438,6 +438,8 @@ def test_a_disabled_adult_child_near_50_is_refused(adult_child, age, refused):
         ({}, 2026),
         ({"age": 56, "birth_year": 1968}, 2027),
         ({"monthly_dependents": 0.0, "monthly_survivors": 100.0}, 2027),
+        # The 100 are for a child, and the 50 are a grown child's own.
+        ({"dependents_for_child": True, "monthly_survivors": 50.0}, 2027),
         ({"family_role": "adult"}, 2027),
     ],
 )
@@ -661,20 +663,28 @@ def test_a_disabled_person_moves_the_chances_of_lower_numbers():
 
 
 @pytest.mark.parametrize(
-    ("reports", "counted"), [(False, [0, 0, 1, 1]), (True, [0, 0, 0, 0])]
+    ("reports", "recovers", "counted"),
+    [
+        (False, True, [0, 0, 1, 1]),
+        (True, True, [0, 0, 1, 1]),
+        (True, False, [0, 0, 0, 0]),
+    ],
 )
-def test_a_disability_shows_that_a_widow_isnt_too_young(reports, counted):
+def test_a_disability_shows_that_a_widow_isnt_too_young(
+    reports, recovers, counted
+):
     """Dora, 55 to 58, has a disability benefit and recovers in 2026.
 
-    The file has 100 for her as a widow, so that goes on. From then on only
-    her own report can show a disability.
+    The file has 100 for her as a widow, so that goes on. What she reported
+    in 2024 shows no disability after that.
     """
     widow = {"monthly_survivors": 100.0, "family_role": "adult"}
     widow["reports_disability"] = reports
     first = younger(people("Dora"), "Dora", 1969, **widow)
     first["marital_status"], first["spouse_person_id"] = "widowed", pd.NA
     first["spouse_person_id"] = first["spouse_person_id"].astype("Int64")
-    done = project(first, di_rates=recovery_rates(women=[56]))
+    rates = recovery_rates(women=[56] if recovers else [])
+    done = project(first, di_rates=rates)
     counts = done.left_out.set_index(["line", "year"])["people"]
     too_young = counts["survivors' amounts of adults too young"]
     assert too_young.tolist() == counted
@@ -720,6 +730,8 @@ def test_what_the_run_leaves_out_is_counted_and_printed(capsys):
     put("Mike", monthly_survivors=10.0, family_role="adult")
     put("Edgar", worker_type="two_worker_amounts")
     put("Edgar", full_benefit=np.nan, claim_factor=np.nan)
+    # Edna has 150 for a child, whoever dies.
+    put("Edna", monthly_dependents=150.0, dependents_for_child=True)
     # Nora and Neil never married. Both are dependents, with 5 and 20. Neil
     # lives with Finn and has 70 as a survivor, too.
     put("Nora", marital_status="never_married", family_role="adult_child")
@@ -759,6 +771,7 @@ def test_what_the_run_leaves_out_is_counted_and_printed(capsys):
         ("survivors, waiting", 2026): (0, 0, 0),
         ("survivors, partner_not_paid", 2025): (1, 10, 600),
         ("survivors, partner_not_paid", 2026): (0, 0, 0),
+        ("survivors, partner_unknown", 2025): (0, 0, 0),
         ("survivors, no_full_benefit", 2024): (0, 0, 0),
         ("survivors, no_full_benefit", 2027): (1, 10, 0),
         ("survivors, no_link", 2025): (0, 0, 0),
@@ -769,6 +782,8 @@ def test_what_the_run_leaves_out_is_counted_and_printed(capsys):
         ("children whose home lost a paid worker", 2025): (0, 0, 0),
         ("children whose home lost a paid worker", 2026): (2, 11, 4020),
         ("children whose home lost a paid worker", 2027): (2, 11, 4020),
+        ("child_amount_not_followed", 2024): (1, 10, 1500),
+        ("child_amount_not_followed", 2027): (1, 10, 1500),
         ("own amounts under 18", 2025): (1, 10, 500),
         ("own amounts under 18", 2026): (0, 0, 0),
         ("survivors' amounts of adult children", 2026): (1, 1, 70),
@@ -805,17 +820,22 @@ def test_what_the_run_leaves_out_is_counted_and_printed(capsys):
         "pupils",
         "18 doesn't end then",
         "unless a recovery at home ends it",
+        "ends only with that adult's own death",
         "A recovery at home ends",
         "nothing shows that a parent died",
         "several times as much where the family maximum",
         "can keep a dependent's amount too long",
         "a disabled widow or widower under 60",
-        "ends if it started in the run",
+        "it ends if it started in the run, or if the last child leaves care",
+        "in the year of the recovery or later",
         "from 50 on without a disability benefit of their own",
         "With a disability benefit of their own that is from 50 on",
         "gets at least three quarters of the full benefit",
-        "The file doesn't name parents: the child is taken for the late",
-        "When the care ends, the three quarters stay",
+        "The file doesn't name parents: a child is taken for the late",
+        "When the care ends, the amount falls back to what the cut leaves",
+        "one child of the late partner's is enough",
+        "With partner_unknown nobody knows",
+        "keep both as recorded",
         "the cut for age is worked out again at 62",
         "by age, sex and disability benefits alone",
         "not an older disabled one",

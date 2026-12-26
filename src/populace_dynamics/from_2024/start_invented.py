@@ -25,7 +25,11 @@ from populace_dynamics.frame_start.reader import (
     _build_households,
     _build_persons,
 )
-from populace_dynamics.from_2024.care import children_at_home, with_care
+from populace_dynamics.from_2024.care import (
+    children_at_home,
+    paid_as_a_dependent,
+    with_care,
+)
 from populace_dynamics.from_2024.columns import AMOUNTS, as_table
 from populace_dynamics.ss.params import SSAParameters
 from populace_dynamics.starting_stock.assembly import (
@@ -54,6 +58,9 @@ _NO_LINK = {
     3: "spouse_absent",
     6: "separated",
 }
+#: Two of the survey's reasons for a benefit: as a spouse, and on behalf of a
+#: child who is a survivor, a dependent or disabled.
+_AS_A_SPOUSE, _FOR_A_CHILD = 4, 7
 #: Made-up shares: of the claims at each age, and of the single years of age
 #: behind the file's codes 80 and 85.
 _CLAIM_AGES = dict(
@@ -92,10 +99,26 @@ def to_2024_level(
     return persons.assign(**{name: persons[name] * factor for name in yearly})
 
 
+def _paid_for_a_child(persons: pd.DataFrame, table: pd.DataFrame) -> pd.Series:
+    """Which adults have a dependent's amount that belongs to a child.
+
+    The file gives up to two reasons for all of a person's benefits. One of
+    them has to be a child, and none the right of a spouse: then nothing says
+    that the amount is the adult's own.
+    """
+    reasons = persons[["cps_ss_reason_1", "cps_ss_reason_2"]]
+    child, spouse = (
+        reasons.eq(code).any(axis=1) for code in (_FOR_A_CHILD, _AS_A_SPOUSE)
+    )
+    adult = table["age"].ge(18) & table["monthly_dependents"].gt(0)
+    return child & ~spouse & adult
+
+
 def _family_roles(table: pd.DataFrame) -> np.ndarray:
     """By what right somebody is paid on another's record.
 
-    The file doesn't say it, so this is the first that fits. A child is under
+    An amount that's paid for a child gives its adult none. For the others the
+    file doesn't say it, so this is the first that fits. A child is under
     18, or 18 and not disabled, and so taken for a pupil, 42 U.S.C. 402(d)(1).
     Whoever never married can only be an adult child. An adult's benefit
     starts at 62 for a spouse, 402(b)(1), and for a survivor at 60, or at 50
@@ -107,7 +130,7 @@ def _family_roles(table: pd.DataFrame) -> np.ndarray:
     disabled = table["reports_disability"]
     survivor = (age >= 60) | ((age >= 50) & disabled)
     roles = {
-        "none": survivors + table["monthly_dependents"] == 0,
+        "none": survivors + paid_as_a_dependent(table) == 0,
         "child": (age < 18) | ((age == 18) & ~disabled),
         "adult_child": table["marital_status"] == "never_married",
         "adult": (age >= 62) | ((survivors > 0) & survivor),
@@ -194,6 +217,7 @@ def first_table(
         reports_disability=persons["is_disabled"],
         two_benefits_possible=found["limit_two_reasons"],
     )
+    cells["dependents_for_child"] = _paid_for_a_child(persons, cells)
     cells = with_care(cells.assign(family_role=_family_roles(cells)))
     return as_table(cells), int(dropped.sum()) // 2
 

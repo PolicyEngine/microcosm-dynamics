@@ -20,6 +20,8 @@ Sections are of 42 U.S.C.
   asks of a disabled widow(er), the five months of waiting included.
 * The child that a row names as in care is the late partner's if
   ``care_record`` says "partner", and entitled for as long as it's in care.
+* Somebody with a retirement and a disability amount keeps both, as recorded.
+  The law pays the larger one, 402(k)(4). The run counts these people.
 * A row holds the payment received in December, which is the benefit for
   November. The law pays a survivor from the month of the death on. So for a
   death in December the survivor's payment starts a month early here.
@@ -29,6 +31,10 @@ Sections are of 42 U.S.C.
 
 Nothing here raises an amount for the cost of living: every amount on a row
 is at that row's level already.
+
+The words of 402(q) are in ``tests/data/track_b``, in
+``arf_recompute_sources/lii_usc_402q_415f_excerpts.txt``, and those of
+402(k)(3)(A) and (k)(4) beside it, in ``gross_benefit_sources``.
 """
 
 from __future__ import annotations
@@ -42,6 +48,7 @@ import numpy as np
 import pandas as pd
 
 from populace_dynamics.engine.loop import MaritalStepResult, PeriodContext
+from populace_dynamics.from_2024.columns import CODES
 from populace_dynamics.from_2024.in_payment import DISABLED_WIDOW_FROM
 from populace_dynamics.household import survivor_months_early
 from populace_dynamics.ss.benefits import survivor_reduction
@@ -153,6 +160,16 @@ def marriage_step(
     return MaritalStepResult(sim_years=state, births=births)
 
 
+def _word(row: Mapping[str, Any] | pd.Series, column: str) -> str:
+    """The code in a column that the answer needs, or an error naming it."""
+    word = row[column]
+    if pd.isna(word) or word not in CODES[column]:
+        raise ValueError(
+            f"{column} has to be one of {CODES[column]}, not {word!r}"
+        )
+    return word
+
+
 def new_widow(
     row: Mapping[str, Any] | pd.Series, *, params: SSAParameters
 ) -> tuple[float, str]:
@@ -165,14 +182,15 @@ def new_widow(
     with the partner's credits for claiming late, 402(e)(2)(C). At 60 it's
     cut by 28.5 percent, and the cut shrinks evenly to nothing at the
     survivor's full retirement age, 402(q), which goes by the year of birth.
-    Beside an own disability benefit the cut is only on what the widow(er)'s
-    benefit has above it, 402(q)(3)(C), and beside an own retirement benefit
-    on all of it, 402(q)(3)(E). With the late partner's child in care, which
-    takes the ``care_record`` "partner", the cut stops at three quarters of the full benefit, 402(q)(5)(D). If the partner
-    claimed early, it can't be more than the partner's own benefit or 82.5
-    percent of the full one, whichever is larger, 402(e)(2)(D). The survivor's
-    own benefit is paid first, and only the rest comes on top of it,
-    402(k)(3)(A).
+    For somebody who has an own retirement benefit by then the cut is on all
+    of it, 402(q)(3)(E), whatever else is paid. Otherwise, beside an own
+    disability benefit, it's only on what the widow(er)'s benefit has above
+    that, (C). With the late partner's child in care, which takes the
+    ``care_record`` "partner", the cut stops at three quarters of the full
+    benefit, 402(q)(5)(D). If the partner claimed early, it can't be more than
+    the partner's own benefit or 82.5 percent of the full one, whichever is
+    larger, 402(e)(2)(D). The survivor's own benefit is paid first, and only
+    the rest comes on top of it, 402(k)(3)(A).
 
     The benefit starts in the first year in which the person is 60 or over,
     or 50 or over with an own disability benefit, 402(e)(1)(B), and it pays
@@ -183,11 +201,14 @@ def new_widow(
     "own_is_larger" or "earlier_is_larger", is to be asked again in the next
     year. Nothing is remembered: the answer goes by the row alone.
 
-    The other four outcomes are final. In three of them the law can pay, but
-    the row doesn't hold enough to say how much: "no_link" without
+    The other five outcomes are final. The law can pay in all of them, but the
+    row doesn't hold enough to say how much: "no_link" without
     ``late_spouse_person_id``, "partner_not_paid" if the partner was paid no
-    benefit of their own, and "no_full_benefit" without
-    ``partner_full_benefit`` or ``partner_claim_factor``.
+    benefit of their own, "partner_unknown" if ``partner_claim_state`` says
+    that nobody knows, and "no_full_benefit" without ``partner_full_benefit``
+    or ``partner_claim_factor``. A known late partner without a
+    ``partner_claim_state``, or a child in care without a ``care_record``, is
+    a ``ValueError``.
 
     Everybody's birthday is taken to be in July, and an age in months to be
     12 times ``age``.
@@ -195,12 +216,15 @@ def new_widow(
     paid = float(row["monthly_survivors"])
     if pd.isna(row["late_spouse_person_id"]):
         return paid, "no_link"
-    if row["partner_claim_state"] != "paid":
-        return paid, "partner_not_paid"
+    state = _word(row, "partner_claim_state")
+    if state != "paid":
+        unknown = state == "unknown"
+        return paid, "partner_unknown" if unknown else "partner_not_paid"
     full, factor = row["partner_full_benefit"], row["partner_claim_factor"]
     if pd.isna(full) or pd.isna(factor):
         return paid, "no_full_benefit"
     age, disability = int(row["age"]), float(row["monthly_disability"])
+    retirement = float(row["monthly_retirement"])
     first = params.survivor_earliest_claim_age
     if age < (DISABLED_WIDOW_FROM if disability > 0 else first):
         return paid, "waiting"
@@ -210,13 +234,14 @@ def new_widow(
     cut = survivor_reduction(survivor_months_early(12 * age, law), law)
     whole = law.survivor_pia_share * full * max(1.0, factor)
     # 20 CFR 404.411(e) asks for a "reduced" disability benefit, (C) for any.
-    benefit = whole - cut * (whole - disability)
+    spared = 0.0 if retirement > 0 else disability
+    benefit = whole - cut * (whole - spared)
     in_care = pd.notna(row.get("care_child_person_id"))
-    if in_care and row["care_record"] == "partner":
+    if in_care and _word(row, "care_record") == "partner":
         benefit = max(benefit, _MOTHERS_SHARE * full)
     if factor < 1:
         benefit = min(benefit, full * max(factor, law.rib_lim_pia_share))
-    more = benefit - float(row["monthly_retirement"]) - disability
+    more = benefit - retirement - disability
     if more < _CENT:
         return paid, "own_is_larger"
     if more - paid < _CENT:

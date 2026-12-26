@@ -17,6 +17,14 @@ def table() -> pd.DataFrame:
     jo = people["person_id"] == NUMBERS["Jo"]
     people.loc[jo, ["partner_died_year", "survivor_outcome"]] = 2024, "started"
     people.loc[jo, "survivor_started_year"] = 2024
+    people.loc[jo, ["late_spouse_person_id", "partner_claim_state"]] = (
+        99,
+        "paid",
+    )
+    people.loc[jo, ["partner_full_benefit", "partner_claim_factor"]] = (
+        1300.0,
+        1.0,
+    )
     return columns.copy_partners(people)
 
 
@@ -124,7 +132,10 @@ def test_a_flag_cannot_be_missing(table):
         ("the partner's worker_type", put("Ada", partner_worker_type="none")),
         ("the partner's full_benefit", put("Ada", partner_full_benefit=1.0)),
         ("the partner's claim_factor", put("Ada", partner_claim_factor=None)),
-        ("partner's first_paid_year", put("Ada", partner_first_paid_year=9)),
+        (
+            "partner's first_paid_year",
+            put("Ada", partner_first_paid_year=1999),
+        ),
         ("the partner's claim_state", put("Ada", partner_claim_state=None)),
     ],
 )
@@ -166,6 +177,7 @@ def two_years():
     after.loc[carl, "di_conversion_year"] = 2025
     hilda = after["person_id"] == NUMBERS["Hilda"]
     after.loc[hilda, "late_spouse_person_id"] = NUMBERS["Hugo"]
+    after.loc[hilda, "spouse_person_id"] = pd.NA
     changes = pd.DataFrame(
         {
             "person_id": NUMBERS["Carl"],
