@@ -8,7 +8,7 @@ independent answer from the amounts that the payment rules return.
 
 from __future__ import annotations
 
-from dataclasses import FrozenInstanceError
+from dataclasses import FrozenInstanceError, replace
 from fractions import Fraction as F
 from itertools import permutations
 
@@ -694,6 +694,58 @@ def test_table_keeps_everyone_with_their_weight():
         type_table(people, {"Al": 1, "Zed": 1})
     empty = type_table([], {})
     assert empty.empty and count_types(empty).empty
+
+
+def _marks(records):
+    """Each person's own amount and own-record mark in the exported table."""
+    people = household_types(PricedHousehold(records, JUNE, PARAMS))
+    table = type_table(people, {p.person_id: 1 for p in people})
+    columns = ("own_amount", "own_record_here")
+    return dict(
+        zip(
+            table["person_id"],
+            zip(*(table[name].tolist() for name in columns), strict=True),
+            strict=True,
+        )
+    )
+
+
+def test_an_own_benefit_from_elsewhere_has_no_record_here():
+    """It's declared on the worker's record, and no record here pays it."""
+    sue = g.Beneficiary(
+        "Sue",
+        g.Role.SPOUSE,
+        own_benefit=g.OwnBenefit(OLD_AGE, F(720)),
+        own_benefit_first=True,
+    )
+    records = {"pat": g.HouseholdRecord("Pat", _retired(1800, 3150), (sue,))}
+    assert _marks(records) == {"Pat": (1800.0, True), "Sue": (720.0, False)}
+
+
+def test_an_own_benefit_of_zero_can_have_its_record_here():
+    marks = _marks(_al_and_bea("0"))
+    assert marks == {"Al": (2000.0, True), "Bea": (0.0, True)}
+
+
+def test_refused_people_keep_the_mark_of_their_record():
+    records = _di_and_kit(1956, 2250)
+    state = replace(records["di"].state, conditions={OFFSET})
+    marks = _marks({"di": replace(records["di"], state=state)})
+    assert {name: mark for name, (_, mark) in marks.items()} == {
+        "Di": True,
+        "Kit": False,
+    }
+
+
+def test_people_whose_role_has_no_type_keep_the_mark(monkeypatch):
+    codes = dict(MINT8_CODES)
+    del codes["child"], codes["spouse"]
+    monkeypatch.setattr(bt, "MINT8_CODES", codes)
+    records = _al_and_bea(extra=(g.Beneficiary("Kit", g.Role.CHILD),))
+    people = _types(records)
+    assert people["Bea"].reason == people["Kit"].reason == "role_without_type"
+    marks = {name: mark for name, (_, mark) in _marks(records).items()}
+    assert marks == {"Al": True, "Bea": True, "Kit": False}
 
 
 def test_fractional_weights_stay_whole():

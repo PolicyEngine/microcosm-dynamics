@@ -87,7 +87,7 @@ _NO_TYPE = "role_without_type"
 
 
 class BeneficiaryTypeError(ValueError):
-    """Stop at a wrong input. The message counts people and names nobody."""
+    """Stop at a wrong input. The message names nobody."""
 
 
 @dataclass(frozen=True, slots=True)
