@@ -250,6 +250,7 @@
     "tests/open_population/test_schedule.py": {"unit": 13},
     "tests/open_population/test_stream_injection.py": {"unit": 497},
     "tests/open_population/test_streams.py": {"unit": 170},
+    "tests/psid_readers/test_completed_schooling.py": {"unit": 180},
     "tests/psid_readers/test_import_guard.py": {"unit": 3},
     "tests/psid_readers/test_reader_properties.py": {"unit": 11},
     "tests/psid_readers/test_readers.py": {"unit": 173},
