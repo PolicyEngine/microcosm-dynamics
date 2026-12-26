@@ -75,7 +75,7 @@ from __future__ import annotations
 
 import calendar
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, fields, replace
+from dataclasses import dataclass, field, fields, replace
 from datetime import date, timedelta
 from enum import Enum
 from fractions import Fraction
@@ -108,6 +108,7 @@ from populace_dynamics.track_b.gross_benefits import (
     FamilyConfigurationUnsupported,
     InvalidFamilyInput,
     _check_evaluation_inputs,
+    _check_fra_schedule,
 )
 
 VERSION = "track-b-insured-v1"
@@ -170,6 +171,7 @@ _CREDIT_ROUTE_CONDITIONS = frozenset(
 
 
 class InsuredUnsupportedReason(Enum):
+    EARLY_RETIREMENT_AGE = "full_retirement_age_moved_before_march_1981"
     UNKNOWN_EARNINGS = "unknown_earnings_years_decide_status"
     UNKNOWN_PERIODS = "unknown_prior_disability_periods_decide_status"
     UNKNOWN_CURRENT_PERIOD = "unknown_current_disability_period_decides_status"
@@ -256,8 +258,9 @@ def _historical_recovery_month(person):
     if end is None or end >= date(1981, 2, 1):
         return None
     ending_month = end.replace(day=1)
-    fra_end = _fra_date(person).replace(day=1) - timedelta(days=1)
-    if ending_month >= fra_end.replace(day=1):
+    # Paragraph (b) names age 65 even if the caller changes the FRA.
+    age_65 = _attain(person.birth_date, 65).replace(day=1)
+    if end >= age_65 - timedelta(days=1):
         return None
     if (
         person.death_date is not None
@@ -387,6 +390,10 @@ class Person:
     sspa211_applies: bool | None = None
     sspa211_provenance: EarningsProvenance = EarningsProvenance.UNKNOWN
     sspa211_convention_id: str | None = None
+    # Keep the ending and continuity fields together at the end.
+    fra_months_by_birth_year: tuple[tuple[int, int], ...] | None = field(
+        default=None, kw_only=True
+    )
     current_disability_period_end: date | None = None
     current_disability_period_end_provenance: EarningsProvenance = (
         EarningsProvenance.UNKNOWN
@@ -399,6 +406,16 @@ class Person:
     current_disability_period_continues_through_convention_id: str | None = (
         None
     )
+
+    def __repr__(self):
+        # Preserve the original representation unless the caller chose ages.
+        values = ", ".join(
+            f"{item.name}={getattr(self, item.name)!r}"
+            for item in fields(self)
+            if item.name != "fra_months_by_birth_year"
+            or self.fra_months_by_birth_year is not None
+        )
+        return f"Person({values})"
 
     def __post_init__(self):
         _fact_provenance(
@@ -477,6 +494,8 @@ class Person:
             and self.disability_onset > self.death_date
         ):
             raise InvalidFamilyInput("Disability onset follows death")
+        if self.fra_months_by_birth_year is not None:
+            _check_fra_schedule(self.fra_months_by_birth_year)
         fra = _fra_date(self)
         if (
             self.current_disability_period_end is not None
@@ -500,10 +519,10 @@ class Person:
             self.current_disability_period_end is not None
             and self.current_disability_period_end > fra_end
         ):
-            # 404.321(c)(1) ends a period by the month before FRA, and
-            # 404.321(b), for a disability that ended before December 1980,
-            # by the month before 65, which is FRA for anyone 65 by then. So
-            # no completion has a later end.
+            # 404.321(c)(1) ends a period by the month before FRA.
+            # Paragraph (b) names 65. Under a lowered age this input error
+            # comes first. The public calls refuse any other changed age
+            # that could put these limits in conflict.
             raise InvalidFamilyInput(
                 "Current period ends after its statutory FRA end"
             )
@@ -677,9 +696,11 @@ def _requirement(person, at, periods=(), *, onset=True, for_disability=False):
 def fully_insured_requirement(person: Person, month: date) -> int:
     """One QC per elapsed year, bounded by six and forty (214(a)).
 
-    It runs the person and query checks ``insured_status`` runs.
+    It runs the person and query checks ``insured_status`` runs, and refuses
+    the same changed full retirement ages.
     """
     _validate_person_at(person, month)
+    _check_early_retirement_age(person)
     if (
         person.prior_disability_periods_provenance
         is EarningsProvenance.UNKNOWN
@@ -988,7 +1009,9 @@ def _observable_coverage_paths(
     decisive path is refused without fabricating these filing facts.
     Direct QC declarations supply credited quarters, not raw wage totals.
     RS 00301.480 likewise reveals a possible pre1956 alternate disability
-    path from onset and earnings; its application facts remain unmodeled.
+    path from onset and earnings. The input holds no filing date, so A's
+    September 1960 condition and B.2's bar on some applications remain
+    unmodeled.
     """
     # A successful witness at or after FRA cannot resolve an earlier
     # alternate route requiring a freeze or DIB month before FRA. UNKNOWN
@@ -1044,7 +1067,14 @@ def _observable_coverage_paths(
 def _pre1956_alternate_possible(
     person, credits, month, exit_month, *, lower_credits=None
 ):
-    """RS00301.480 possibility, without guessing filing eligibility."""
+    """Whether RS00301.480 A's counts leave its route possible.
+
+    B.1 dates a start from July 1, 1952 through December 31, 1955. The
+    route also needs an application filed in or after September 1960 (A),
+    and B.2 bars some filed from July 3, 1962 through November 30, 1964.
+    The input holds no filing date, so this tests neither. True means only
+    that the route is possible.
+    """
     if person.disability_onset is None or person.disability_onset >= date(
         1956, 1, 1
     ):
@@ -1121,7 +1151,11 @@ def _twenty_of_forty_by(person, credits, first, last, exit_month):
 
 
 def _pre1956_counts(person, credits, quarter, exit_month):
-    """Whether RS00301.480 B.1's counts can hold at one start quarter."""
+    """Whether RS00301.480 A's counts can hold at one start quarter.
+
+    They are 20 QCs by the quarter's end (b), and every quarter from
+    1951Q1 up to that quarter a QC, with at least six (c).
+    """
     # RS00301.132 B.2/C.2: all prior periods are used or disregarded
     # for the continuous clock too; credited endpoints stay eligible.
     for use_periods in (
@@ -1555,8 +1589,7 @@ def _unknown_prior_history_is_empty(
     return True
 
 
-def _fra_date(person):
-    cohort = (person.birth_date - timedelta(days=1)).year
+def _todays_fra_months(cohort):
     months = 780
     if 1938 <= cohort <= 1942:
         months += (cohort - 1937) * 2
@@ -1566,10 +1599,50 @@ def _fra_date(person):
         months = 792 + (cohort - 1954) * 2
     elif cohort >= 1960:
         months = 804
-    index = person.birth_date.year * 12 + person.birth_date.month - 1 + months
+    return months
+
+
+def _fra_months(person):
+    cohort = (person.birth_date - timedelta(days=1)).year
+    if person.fra_months_by_birth_year is None:
+        return _todays_fra_months(cohort)
+    for year, months in reversed(person.fra_months_by_birth_year):
+        if year <= cohort:
+            return months
+    raise KeyError(f"No FRA bracket covers {cohort}.")
+
+
+def _age_date(birth, months):
+    index = birth.year * 12 + birth.month - 1 + months
     year, month = divmod(index, 12)
-    day = min(person.birth_date.day, calendar.monthrange(year, month + 1)[1])
+    day = min(birth.day, calendar.monthrange(year, month + 1)[1])
     return date(year, month + 1, day) - timedelta(days=1)
+
+
+def _fra_date(person):
+    return _age_date(person.birth_date, _fra_months(person))
+
+
+def _check_early_retirement_age(person):
+    """January 1981 is the last possible 404.321(b) period end."""
+    if person.fra_months_by_birth_year is None or (
+        person.disability_onset is None
+        and not person.prior_disability_periods
+        and person.prior_disability_periods_provenance
+        is not EarningsProvenance.UNKNOWN
+    ):
+        return
+    birth = person.birth_date
+    today = _todays_fra_months((birth - timedelta(days=1)).year)
+    scheduled = _fra_months(person)
+    if scheduled != today and _age_date(birth, min(today, scheduled)) < date(
+        1981, 3, 1
+    ):
+        _refuse(
+            InsuredUnsupportedReason.EARLY_RETIREMENT_AGE,
+            "A changed full retirement age may conflict with the age-65 "
+            "period end under 404.321(b)",
+        )
 
 
 def _fra_quarter(person):
@@ -1913,19 +1986,22 @@ def _prior_basis(person, lower, upper, index, month, exit_month, **options):
     the prior wherever a placement meets them.
 
     Past blindness supports a prior only from January 1973
-    (``_blind_basis``). RS00301.480 B.1 can begin a period from July 1952
-    through 1955 on its own counts, and a listed prior's establishment shows
-    its application conditions were met. Such a prior holds, and returns
-    None because placement can't move it, where B.1's counts hold at its
-    start on every completion and no completion has 20 of 40 in a quarter
-    from its start through September 1960, which RS00301.480 A would read
-    as excluding the route. Where only some completion or one reading of A
-    supports it, it refuses by that route's name. Where every completion
-    has 20 of 40 in a quarter the prior covers, both readings exclude the
-    route. Any other prior no placement supports rests on credits or facts
-    this record omits, and those could move other results, so the rule
-    refuses it by name. Upper credits bound every completion of an UNKNOWN
-    year. ``options`` reach every route test, so
+    (``_blind_basis``). RS00301.480 A can begin a period on its own counts,
+    from July 1, 1952 through December 31, 1955 (B.1). The input holds no
+    filing date. So for a listed prior on this route, the rule assumes an
+    application in or after September 1960 (A) that B.2's bar, on some filed
+    from July 3, 1962 through November 30, 1964, doesn't reach. That is this
+    module's reading of a listed prior, not SSA's rule. Such a prior holds,
+    and returns None because placement can't move it, where A's counts hold
+    at its start on every completion and no completion has 20 of 40 in a
+    quarter from its start through September 1960, which A's any-quarter
+    reading would take as excluding the route. Where only some completion or
+    one reading of A supports it, it refuses by that route's name. Where
+    every completion has 20 of 40 in a quarter the prior covers, both
+    readings exclude the route. Any other prior no placement supports rests
+    on credits or facts this record omits, and those could move other
+    results, so the rule refuses it by name. Upper credits bound every
+    completion of an UNKNOWN year. ``options`` reach every route test, so
     ``ignore_fully_insured`` asks whether the prior's counts alone hold.
     """
     if person.prior_disability_periods[index].special_insured:
@@ -2035,11 +2111,11 @@ def _refuse_undecided_priors(person, lower, upper, month, exit_month):
     that more credits only help, so lower credits speak for every completion.
     More credits by a prior's start can instead unseat a flagged prior, which
     needs 404.130(b) to fail there (``_flag_fits``), or an unflagged prior
-    from July 1952 through 1955 that rests on RS00301.480 B.1, a route that
+    from July 1952 through 1955 that rests on RS00301.480 A, a route that
     20 of 40 in a later quarter through September 1960 can exclude
     (RS00301.480 A). The rule checks those on every completion of the years
     open by the prior's start (``_completions``). Credits after its start
-    year move neither its first quarter's tests nor B.1's counts and only add
+    year move neither its first quarter's tests nor A's counts and only add
     to a later 20 of 40, so upper credits speak for every completion of those
     years.
     """
@@ -3214,6 +3290,8 @@ def insured_status(
     to an established historical period's ending under 404.321(b), and
     never establishes a period. Declare establishment, prior-period provenance,
     and section 214(c) applicability; UNKNOWN never silently means none.
+    A person can carry other full retirement ages. A changed age that could
+    meet the fixed 65 of 404.321(b) is refused before any other refusal.
     Declare an administrative ending with its provenance when known. An
     observed continues-through date instead excludes earlier endings and
     may be later than the query; it does not declare an endpoint. An
@@ -3280,6 +3358,7 @@ def insured_status(
     _validate_history(
         person, years, month, coverage_end_month, totalization_credits
     )
+    _check_early_retirement_age(person)
     options = person, month, test, coverage_end_month, totalization_credits
     # Once coverage has ended, the date last insured looks past the query.
     later = (
@@ -3980,6 +4059,8 @@ def _placed_status(
         )
         if identifier is not None
     }
+    if person.fra_months_by_birth_year is not None:
+        conventions["full_retirement_age"] = f"{_fra_months(person)} months"
     return _computed(
         InsuredStatus,
         VERSION,

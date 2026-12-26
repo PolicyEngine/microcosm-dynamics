@@ -204,7 +204,7 @@ FUNCTION_ARGUMENTS = {
         "eligibility_year",
         "payment_month",
     ),
-    "check_household_records": ("records",),
+    "check_household_records": ("records", "params"),
     "count_family_outcomes": ("outcomes",),
     "delayed_credit_window_months": ("birth_year", "params"),
     "disability_family_maximum": ("pia", "aime"),
@@ -263,8 +263,13 @@ FUNCTION_ARGUMENTS = {
         "params",
     ),
     "savings_clause_total": ("result",),
-    "spouse_age_reduced": ("amount", "reduction_months", "params"),
-    "spouse_reduction_fraction": ("months", "params"),
+    "spouse_age_reduced": (
+        "amount",
+        "reduction_months",
+        "params",
+        "birth_year",
+    ),
+    "spouse_reduction_fraction": ("months", "params", "birth_year"),
     "statutory_rates": ("params",),
     "survivor_reduction_fraction": (
         "months",
@@ -288,7 +293,7 @@ FUNCTION_ARGUMENTS = {
         "birth_year",
         "params",
     ),
-    "worker_reduction_fraction": ("months", "params"),
+    "worker_reduction_fraction": ("months", "params", "birth_year"),
 }
 READ_MEMBERS = {
     "YearMonth": {"as_tuple"},
@@ -330,6 +335,7 @@ INHERITED_METHOD_ARGUMENTS = {
             "ARFConfigurationUnsupported",
             "RecomputationConfigurationUnsupported",
             "OneTimePaymentUnsupported",
+            "InsuredConfigurationUnsupported",
         )
     },
     "PartialPaymentAllocation": {
@@ -434,6 +440,9 @@ def _argument_errors(function, argument):
         return (None, True, "outcome", (None,), (g.FamilyKind.RETIREMENT,))
     if argument == "records":
         return (None, [], {"record": None}, {1: None})
+    if argument == "params" and function == "check_household_records":
+        # Without parameters the limit on months early is 60.
+        return tuple(value for value in OBJECT if value is not None)
     if argument == "guards":
         return (None, [], {"record": None})
     if argument == "beneficiaries":

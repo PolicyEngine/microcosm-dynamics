@@ -154,6 +154,10 @@ def test_continuity_convention_is_reported_and_old_positional_fields_stay():
         current_disability_period_continues_through_convention_id="running-v1",
     )
     names = [field.name for field in fields(i.Person)]
+    assert names[20:22] == [
+        "fra_months_by_birth_year",
+        "current_disability_period_end",
+    ]
     assert names[-4] == "current_disability_period_end_convention_id"
     assert names[-3:] == [
         "current_disability_period_continues_through",

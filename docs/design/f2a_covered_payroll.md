@@ -36,8 +36,9 @@ The standard-library module `populace_dynamics.covered_payroll` exposes:
   default parameter exists, including for years whose statutory rates differ.
 - `PersonYear(person_id, year, weight, components, outcomes,
   odd_year_carry_affected)`: a nonempty string identifier, integer year,
-  positive rational weight, immutable component/outcome tuples and explicit
-  carry flag. `compute_person_year(person, parameters)` returns `PersonPayroll`.
+  rational weight of 0 or more, immutable component/outcome tuples and explicit
+  carry flag. A person of weight 0 keeps a row and adds nothing to a weighted
+  sum; `NoWeightError` refuses a year in which all weights are 0. `compute_person_year(person, parameters)` returns `PersonPayroll`.
 - `build_annual_payroll(people, parameters_by_year)`: returns an immutable tuple
   of `AnnualPayroll` rows sorted by year, rejects duplicate person-years and
   requires a parameter entry for every observed year. After checking each

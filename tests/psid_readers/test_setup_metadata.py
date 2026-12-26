@@ -5,9 +5,11 @@ PSID use follows the project's data-access record.
 For every registered wave, these tests open that wave's family setup
 file (``FAM<wave>ER.sps``) and no record file.  They check the file's
 SHA-256 and each registered item's label and columns, and that each
-label names exactly one variable.  The PSID folder is the
-``POPULACE_DYNAMICS_PSID_DIR`` environment variable, else the ``psid``
-module's default; each test skips when the folder holds no such file.
+label names exactly one variable.  They look only in the folder that the
+``POPULACE_DYNAMICS_PSID_SETUP_DIR`` environment variable names: without
+it they skip, and they fail when the folder holds no such file.  Neither
+``POPULACE_DYNAMICS_PSID_DIR`` nor the ``psid`` module's default folder
+makes them open a real file.
 """
 
 from __future__ import annotations
@@ -32,6 +34,7 @@ from populace_dynamics.data.psid_setup_verifier import (
 )
 from tests.psid_readers import invented
 
+SETUP_DIR = "POPULACE_DYNAMICS_PSID_SETUP_DIR"
 REGISTRIES = {
     "hours": (psid_work_hours_registry.REGISTRY, psid_work_hours),
     "worker_status": (
@@ -42,13 +45,12 @@ REGISTRIES = {
 
 
 def _setup_path(wave: int) -> Path:
-    folder = os.environ.get("POPULACE_DYNAMICS_PSID_DIR")
-    base = (
-        Path(folder).expanduser() if folder else psid._resolve_data_dir(None)
-    )
-    path = base / "family" / str(wave) / f"FAM{wave}ER.sps"
+    folder = os.environ.get(SETUP_DIR)
+    if not folder:
+        pytest.skip(f"{SETUP_DIR} names no folder")
+    path = Path(folder).expanduser() / f"family/{wave}/FAM{wave}ER.sps"
     if not path.is_file():
-        pytest.skip(f"no PSID {wave} family setup file in the PSID folder")
+        pytest.fail(f"{SETUP_DIR} names a folder without {path.name}")
     return path
 
 
@@ -171,3 +173,41 @@ def test_unchecked_declarations(tmp_path, layout, labels):
     _refuse_setup(
         tmp_path, f"DATA LIST /\n{layout}\n.\nVARIABLE LABELS\n{labels}\n.\n"
     )
+
+
+def _hold_setup(folder: Path) -> Path:
+    path = folder / "family/2023/FAM2023ER.sps"
+    path.parent.mkdir(parents=True)
+    path.write_text("invented")
+    return path
+
+
+@pytest.fixture
+def other_folders(tmp_path, monkeypatch):
+    """Put an invented setup file where the ``psid`` module looks."""
+    folder = tmp_path / "other"
+    _hold_setup(folder)
+    monkeypatch.setenv("POPULACE_DYNAMICS_PSID_DIR", str(folder))
+    monkeypatch.setattr(psid, "_DEFAULT_DATA_DIR", folder)
+
+
+@pytest.mark.parametrize("named", [None, ""], ids=["unset", "empty"])
+def test_other_folders_unread(other_folders, monkeypatch, named):
+    if named is None:
+        monkeypatch.delenv(SETUP_DIR, raising=False)
+    else:
+        monkeypatch.setenv(SETUP_DIR, named)
+    with pytest.raises(pytest.skip.Exception):
+        _setup_path(2023)
+
+
+def test_named_folder(other_folders, tmp_path, monkeypatch):
+    folder = tmp_path / "named"
+    monkeypatch.setenv(SETUP_DIR, str(folder))
+    # A bare skip here would pass unseen, so catch it and check the kind.
+    either = (pytest.fail.Exception, pytest.skip.Exception)
+    with pytest.raises(either, match="FAM2023ER.sps") as caught:
+        _setup_path(2023)
+    assert caught.type is pytest.fail.Exception
+    path = _hold_setup(folder)
+    assert _setup_path(2023) == path
