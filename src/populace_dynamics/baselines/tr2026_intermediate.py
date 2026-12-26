@@ -44,8 +44,10 @@ from populace_dynamics.baselines.asfr import (
 )
 from populace_dynamics.baselines.base import (
     AWI_FIRST_REPLACED_YEAR,
+    LAST_BIRTHDAY_CONVENTION,
     SEXES,
     BaselineYearAwareMortality,
+    last_birthday_chance,
     pad_to_max_age,
     replace_awi,
     splice_cola_percent,
@@ -143,7 +145,14 @@ class TR2026Intermediate(Vintage2026Inputs):
     def population_mortality(self, years: range) -> BaselineYearAwareMortality:
         return BaselineYearAwareMortality(
             baseline=self.name,
-            qx_by_year={int(year): self.qx(year) for year in years},
+            qx_by_year={
+                int(year): {
+                    sex: last_birthday_chance(q)
+                    for sex, q in self.qx(year).items()
+                }
+                for year in years
+            },
+            age_footing="last_birthday",
             provenance={
                 "basis": (
                     "OACT TR2026 DeathProbsE q by single age and sex: "
@@ -152,7 +161,7 @@ class TR2026Intermediate(Vintage2026Inputs):
                 ),
                 "accessor": "populace_dynamics.data.tr2026.death_probability",
                 "ages_above_table": "age 120 repeats age 119",
-                "age_convention": "start-of-year age (year - 1 - birth_year)",
+                "age_convention": LAST_BIRTHDAY_CONVENTION,
                 "years": [int(years.start), int(years.stop) - 1],
                 "files_verified_by": "data.tr2026.FILE_SHA256",
             },
