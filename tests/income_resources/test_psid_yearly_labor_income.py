@@ -1013,15 +1013,17 @@ def test_an_unused_field_never_changes_a_result(wave):
 
 @pytest.mark.parametrize("wave", ROWS)
 def test_an_amount_that_passes_has_its_own_accuracy_code(wave):
-    """One code at a time isn't zero, so another amount's would show."""
+    """One code at a time isn't zero, and then all of them at once."""
     record, fields = _record(wave), registry.wave_fields(wave).fields
     highest = {
         field.field: str(max(field.codes.listed))
         for field in fields.values()
         if field.use == "accuracy"
     }
-    for raised, role in product(highest, income.ROLES):
-        flags = dict.fromkeys(highest, "0") | {raised: highest[raised]}
+    for raised, role in product((*highest, None), income.ROLES):
+        flags = highest
+        if raised is not None:
+            flags = dict.fromkeys(highest, "0") | {raised: highest[raised]}
         for amount in income.person_year(wave, role, record | flags).amounts:
             (term,) = amount.terms
             flag = fields[term.field].accuracy
@@ -1541,13 +1543,13 @@ def test_the_other_fields_with_such_pay_pass_nothing():
         results = income.family_years(wave, [("a", record)])["a"]
         passed = {a.terms[0].field for r in results for a in r.amounts}
         assert not passed & set(tokens)
-        refused = {
-            name
-            for result in results
-            for row in result.refusals
-            for name in (row.terms[0].field, *row.inside)
-        }
-        assert refused & set(tokens) == (set() if wave == 1993 else {*tokens})
+        rows = [row for result in results for row in result.refusals]
+        inside = {name for row in rows for name in row.inside} & set(tokens)
+        alone = {row.terms[0].field for row in rows} & set(tokens)
+        # From 1970 to 1975 the total holds one of the brackets.
+        held = {"head_gardening_and_roomers_labor_bracket"}
+        assert inside == (held if 1970 <= wave <= 1975 else set())
+        assert alone == (set() if wave == 1993 else set(tokens) - inside)
 
 
 @pytest.mark.parametrize(
@@ -1575,12 +1577,13 @@ def test_a_refused_total_has_no_points_of_the_parts_inside_it():
     (total,) = income.person_year(1992, HEAD, record).refusals
     assert (total.reason, total.dollars) == (income.PARTS_EXCEED_TOTAL, 10)
     assert "head_bonus_overtime_commissions" in total.inside
-    assert point not in total.cautions
+    assert total.cautions == ()
     result = income.person_year(1992, HEAD, record | {"head_labor": "13"})
     (difference,) = result.refusals
     assert (difference.dollars, difference.inside) == (1, ())
     assert point in difference.cautions
-    assert any(point in amount.cautions for amount in result.amounts)
+    holders = [a.terms for a in result.amounts if point in a.cautions]
+    assert [term.variable for (term,) in holders] == ["V20431"]
 
 
 JOINT = ("V21734", "V21738", "V21810", "V21806", "V21814")
@@ -1784,7 +1787,7 @@ def test_the_lists_of_reasons_and_outcomes_are_fixed():
 
 
 def _in_many_orders(results):
-    """Return the list as it is, reversed, and shuffled in twenty ways."""
+    """Return the list as it is, reversed, and after twenty shuffles."""
     shuffled = [
         random.Random(seed).sample(results, len(results)) for seed in range(20)
     ]

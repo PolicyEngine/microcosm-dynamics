@@ -10,7 +10,7 @@ from dataclasses import (
     is_dataclass,
     replace,
 )
-from operator import setitem
+from operator import delitem, setitem
 
 import pytest
 
@@ -336,6 +336,8 @@ def check_read_only(value, place):
         elif isinstance(found, Mapping):
             for key in (*found, "invented"):
                 assert _refuses(setitem, found, key, found.get(key)), where
+            for key in tuple(found):
+                assert _refuses(delitem, found, key), where
         else:
             assert type(found) in PLAIN, where
 
@@ -356,10 +358,28 @@ def test_the_table_is_read_only():
     assert len(units) == 48
 
 
+class CanSet(dict):
+    """A map that a caller can write to, but not delete from."""
+
+    def __delitem__(self, key):
+        raise TypeError(key)
+
+
+class CanDelete(dict):
+    """A map that a caller can delete from, but not write to."""
+
+    def __setitem__(self, key, value):
+        raise TypeError(key)
+
+
 def test_control_a_table_with_a_part_that_can_be_changed():
     unit = registry.wave_fields(2003).fields["head_job_1_amount_unit"]
     check_read_only(unit, "unit")
-    for name, kind in (("units", dict), ("listed", list)):
+    for name, kind in (
+        ("units", CanSet),
+        ("units", CanDelete),
+        ("listed", list),
+    ):
         changed = kind(getattr(unit.codes, name))
         codes = replace(unit.codes, **{name: changed})
         with pytest.raises(AssertionError, match=f"unit, codes, {name}"):
