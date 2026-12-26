@@ -25,8 +25,9 @@ finiteness, accounting), not values.
   INVENTED open population from 2025 to 2035 under each 2026
   baseline's ASFR and population mortality: the population changes by
   exactly the logged births minus deaths, every expected-birth count is
-  the sum of the baseline's rates over the exposed women, every mother
-  is a woman aged 14-49 and total births lie within five Poisson
+  the sum over the exposed women of the mean of the baseline's rates at
+  the age before and the age reached, every mother
+  is a woman who reaches 14-50 that year and total births lie within five Poisson
   standard errors of the expected total.  The legacy baseline, which
   supplies no fertility, refuses rather than drawing zero births.
 """
@@ -48,7 +49,11 @@ from populace_dynamics.baselines import (
     project_track_a,
     track_a_config_for,
 )
-from populace_dynamics.baselines.fertility import AsfrFertilityStep
+from populace_dynamics.baselines.base import last_birthday_chance
+from populace_dynamics.baselines.fertility import (
+    AsfrFertilityStep,
+    rates_by_age_reached,
+)
 from populace_dynamics.cola_track_a import run_track_a
 from populace_dynamics.cola_track_a.config import TrackAConfig
 from populace_dynamics.engine.loop import (
@@ -143,6 +148,8 @@ def test_the_projection_uses_the_baselines_mortality(projected):
         frame = results[2011].slices[-1][["age", "sex"]]
         expected = np.minimum(frame["age"].to_numpy(), 120)
         qx = baseline.qx(year)
+        if baseline.name != "tr2008_intermediate":
+            qx = {sex: last_birthday_chance(q) for sex, q in qx.items()}
         observed = model.probabilities_for_year(frame, year)
         sexes = frame["sex"].to_numpy()
         assert np.array_equal(
@@ -253,7 +260,7 @@ def open_population_modules(baseline, births, expected, deaths):
 
     def marital(frame, context, rng):
         return MaritalStepResult(
-            sim_years=frame[["person_id"]].copy(),
+            sim_years=frame[["person_id", "year"]].copy(),
             births=pd.DataFrame(columns=["parent_person_id", "birth_year"]),
         )
 
@@ -265,7 +272,10 @@ def open_population_modules(baseline, births, expected, deaths):
         aging=advance_age,
         marital_core=marital,
         fertility=AsfrFertilityStep(
-            asfr=baseline.asfr, birth_log=births, expected_log=expected
+            rates_by="age_at_birth",
+            asfr=baseline.asfr,
+            birth_log=births,
+            expected_log=expected,
         ),
         disability=keep,
         earnings=keep,
@@ -307,11 +317,11 @@ def test_the_asfr_step_projects_an_open_population_to_2035(name):
         )
         mothers = before.loc[born["parent_person_id"]]
         assert (mothers["sex"] == "female").all()
-        assert mothers["age"].between(14, 49).all()
+        assert mothers["age"].between(14, 50).all()
         assert (born["age"] == 0).all() and born["person_id"].is_unique
-        rates = baseline.asfr(year)
+        rates = rates_by_age_reached(baseline.asfr(year), "age_at_birth")
         exposed = before[
-            (before["sex"] == "female") & before["age"].between(14, 49)
+            (before["sex"] == "female") & before["age"].between(14, 50)
         ]
         assert expected[year] == pytest.approx(
             sum(rates[int(age)] for age in exposed["age"]), rel=1e-12
