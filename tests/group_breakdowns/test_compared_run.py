@@ -1,4 +1,4 @@
-"""Invented cohorts and disclosure tests for the registered report."""
+"""Invented cohorts, and the rule for the public file, in tests."""
 
 # ruff: noqa: E402
 
@@ -9,7 +9,6 @@ import os
 import sys
 from collections import Counter
 from dataclasses import replace
-from itertools import combinations, product
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -49,11 +48,12 @@ from populace_dynamics.group_breakdowns import (
     compared_run as cr,
 )
 from populace_dynamics.scenario_benefits import COLAReform
+from populace_dynamics.ss.params import SSAParameters
 from populace_dynamics.uniform_cut_track_u import runner
 
 SEED = 319027073
 INPUT_SEED = SEED % 1000
-# Disclosure limits and the two halves of the registered split.
+# The least people and families, and the two halves of the registered split.
 PEOPLE, FAMILIES, EVENTS = 100, 50, 10
 HALVES = 2
 FIRST = 0
@@ -98,11 +98,21 @@ def projected(request, inputs):
     return config, parent, replay, pop
 
 
-def checked_document(results, register):
-    marks = cr.suppress(results)
-    document = cr.public_document(results, marks, register)
-    cr.check_public(document, results, register)
-    return document
+def finished(results, register):
+    """Read the finished file, after the checks that the script makes."""
+    document = cr.public_document(
+        results, register, registration=dict(pointer=POINTER, commit=COMMIT)
+    )
+    cr.recount(document, results)
+    text = cr.file_text(document)
+    cr.check_public(text, register)
+    return json.loads(text)
+
+
+def without_rows(test, register):
+    """A file's texts, before anybody is sorted into rows."""
+    results = cr.Results(cr.SETTINGS[test], [], None, (START,))
+    return cr.public_document(results, register)
 
 
 def test_projection_copies_and_new_fifths(projected, register):
@@ -111,13 +121,7 @@ def test_projection_copies_and_new_fifths(projected, register):
     cr.check_policy(settings, config)
     assert pop.frame.age.eq(END - pop.frame.birth_year).all()
     results = cr.tabulate(pop, settings, register)
-    assert {b.option for b in results.blocks} == {
-        cr.MAIN,
-        cr.POOLED,
-        cr.ALL,
-        cr.OWN_ONLY,
-    }
-    document = checked_document(results, register)
+    document = finished(results, register)
     assert set(document["tables"]) == {cr.FIG2, cr.FIG3}
     assert parent["rows"].keys() == replay.benefit_rows.keys()
     assert "timing" not in document
@@ -133,7 +137,7 @@ def test_projection_copies_and_new_fifths(projected, register):
             )
         else:
             assert "Ours first rises for people turning 62" in note
-    assert all(b.copied == (b.table == cr.FIG2) for b in results.blocks)
+    assert [b.table for b in results.blocks] == [cr.FIG2, cr.FIG3]
 
 
 def test_ranks_precede_recipient_selection(projected, register):
@@ -144,17 +148,16 @@ def test_ranks_precede_recipient_selection(projected, register):
     reduced = replace(pop, frame=pop.frame[pop.frame.person_id.isin(kept)])
     full = cr.Assignments(register, pop)
     subset = cr.Assignments(register, reduced)
-    for option in (cr.MAIN, cr.POOLED):
-        ranks = full.build(cr.SHARED, option).frame
-        assert set(ranks.person_id) == set(pop.pool.person_id)
-        assert ranks.equals(subset.build(cr.SHARED, option).frame)
-        a = full.assign(cr.FIG3, option)
-        b = subset.assign(cr.FIG3, option)
-        for row in register.groups[cr.SHARED].rows:
-            assert np.array_equal(
-                a.mask(cr.SHARED, row.key)[pop.frame.person_id.isin(kept)],
-                b.mask(cr.SHARED, row.key),
-            )
+    ranks = full.build(cr.SHARED).frame
+    assert set(ranks.person_id) == set(pop.pool.person_id)
+    assert ranks.equals(subset.build(cr.SHARED).frame)
+    a = full.assign(cr.FIG3)
+    b = subset.assign(cr.FIG3)
+    for row in register.groups[cr.SHARED].rows:
+        assert np.array_equal(
+            a.mask(cr.SHARED, row.key)[pop.frame.person_id.isin(kept)],
+            b.mask(cr.SHARED, row.key),
+        )
 
 
 def test_projection_reader(projected, inputs, register, monkeypatch):
@@ -258,13 +261,13 @@ def poverty(cut, cut_inputs, inputs, register):
     with pytest.MonkeyPatch.context() as patch, cr.guide_guard(ROOT):
         supply_attributes(patch, cut.members)
         pop = cr.people(cut, cut_inputs, params=inputs[0].params)
-        results = cr.tabulate(pop, cut_settings(), register)
+        results = cr.tabulate(pop, cr.SETTINGS["uniform_cut"], register)
     return pop, results
 
 
 def test_poverty_both_tables(poverty, register, cut):
     pop, results = poverty
-    doc = checked_document(results, register)
+    doc = finished(results, register)
     frame = ut.tabulation_rows(cut.members, cut.adjusted)
     pairs = ["stratum", "cluster"]
     clusters = pd.MultiIndex.from_frame(cut.design[pairs].drop_duplicates())
@@ -275,14 +278,12 @@ def test_poverty_both_tables(poverty, register, cut):
         (cr.T19, "poor_baseline", "poverty_rate_current_law"),
         (cr.T21, "poor_reform", "poverty_rate_proposal"),
     ):
-        blocks = [
-            b
-            for b in results.blocks
-            if b.table == table and b.option == cr.MAIN
-        ]
-        # The registration identifies 15 copied and 21 new rows.
-        assert sum(len(b.cells) for b in blocks if b.copied) == 15
-        assert sum(len(b.cells) for b in blocks if not b.copied) == 21
+        groups = cr._groups(register, table)
+        sizes = {g: len(cr._rows(register, g)) for g in groups}
+        # The program compares 15 rows with the finished test. The report
+        # has 21 others.
+        assert sum(n for g, n in sizes.items() if g in cr.COPIED) == 15
+        assert sum(n for g, n in sizes.items() if g not in cr.COPIED) == 21
         entry = doc["tables"][table]
         rate = cut_settings()["model"]["rate"] * PERCENT
         assert entry["timing"] == (
@@ -291,8 +292,10 @@ def test_poverty_both_tables(poverty, register, cut):
             "the year that their reported income is for. Those years run "
             f"from {years.min()} to {years.max()}."
         )
-        total = next(g for g in entry["groups"] if g["group"] == cr.TOTAL)
-        row = total["rows"][FIRST]
+        # The file doesn't print the total, but the program works it out.
+        assignment = cr.Assignments(register, pop).assign(table)
+        cell = cr._breakdown(pop, assignment, None).cell(cr.TOTAL, cr.TOTAL)
+        total = cr._estimate(cell.statistic(statistic))
 
         # The total is a weighted fraction. Sum the cluster residuals'
         # sample variances times the number of clusters in each stratum.
@@ -311,18 +314,11 @@ def test_poverty_both_tables(poverty, register, cut):
                 frame, "family_unit_id", fraction=1 / HALVES, seed=seed
             )
             gaps.append(abs(fraction(a) - fraction(b)))
-        assert row["people"] == round(len(frame) / ROUND_TO) * ROUND_TO
-        assert row["results"] == {
-            statistic: {
-                "percent": round(PERCENT * mean, 1),
-                "design_se": round(PERCENT * se, 2),
-                "half_sample_gap": round(PERCENT * np.mean(gaps), 2),
-            }
-        }
+        assert assignment.mask(cr.TOTAL, cr.TOTAL).sum() == len(frame)
+        assert [total.value, total.spread, total.gap] == pytest.approx(
+            [PERCENT * mean, PERCENT * se, PERCENT * np.mean(gaps)], rel=1e-9
+        )
     assert set(results.years) == set(pop.frame.income_year)
-    assert {cr.COLLEGE, cr.BOUNDS, cr.ALL, cr.OWN_ONLY} <= {
-        b.option for b in results.blocks
-    }
 
 
 def test_copied_cell_bit_change(poverty, register):
@@ -367,9 +363,7 @@ def test_copied_age_row_change(projected, register):
     refused(people)
 
 
-def test_unknown_sex_total_only(
-    cut, cut_inputs, inputs, register, monkeypatch
-):
+def test_unknown_sex_stops(cut, cut_inputs, inputs, register, monkeypatch):
     supply_attributes(monkeypatch, cut.members)
     members = cut.members.copy()
     i = random_stream(3).choice(members.index)
@@ -381,10 +375,13 @@ def test_unknown_sex_total_only(
         members.loc[i, "observation_id"]
     ).to_numpy()
     assert pop.frame.sex[pos].isna().all()
-    assignment = cr.Assignments(register, pop).assign(cr.T19, cr.MAIN)
+    assignment = cr.Assignments(register, pop).assign(cr.T19)
     assert assignment.mask(cr.TOTAL, cr.TOTAL)[pos].all()
-    for group in register.tables[cr.T19].groups:
-        assert assignment.unclassified_mask(group)[pos].all()
+    assert assignment.unclassified_mask(cr.GENDER)[pos].all()
+    # Even if every copied row is the finished test's own.
+    monkeypatch.setattr(cr, "_check_poverty", lambda *args: None)
+    with pytest.raises(common.GroupBreakdownRefusal, match="no age or sex"):
+        cr.tabulate(pop, cr.SETTINGS["uniform_cut"], register)
 
 
 def test_replay_before_attributes(
@@ -419,25 +416,32 @@ def minimum_parent():
 
 def test_option_by_number(minimum_parent, register):
     document = copy.deepcopy(minimum_parent.document)
-    cells = document["rows"]["MS0"]["tabulation"]["cells"]
+    settings = cr.SETTINGS["minimum_benefit"]
+    tabulation = document["rows"]["MS0"]["tabulation"]
+    cells = tabulation["cells"]
     rng = random_stream(5)
     for cell in cells:
-        if cell["defined"]:
-            cell["share_percent"] = rng.random() * PEOPLE
-    expected = {(c["option"], c["row"]): c.get("share_percent") for c in cells}
+        people = PEOPLE * (HALVES if cell["row"] == "all" else 1)
+        cell.update(
+            defined=True,
+            unweighted_n=people,
+            unweighted_receiving=people // HALVES,
+            share_percent=rng.random() * PEOPLE,
+            design_se=dict(se=rng.random()),
+        )
+        tabulation["n_column"][cell["row"]]["unweighted"] = people
+    expected = {(c["option"], c["row"]): c["share_percent"] for c in cells}
     rng.shuffle(cells)
-    blocks = cr.minimum_blocks(document, register)
-    for b in blocks:
-        for cell in b.cells:
-            key = "all" if cell.key == cr.TOTAL else cell.key
-            for e in cell.estimates:
-                assert (
-                    e.value
-                    == expected[int(e.statistic.removeprefix("option_")), key]
-                )
-    report = checked_document(
-        cr.Results(cr.SETTINGS["minimum_benefit"], blocks, None, {}), register
-    )
+    results = cr.minimum_results(document, settings)
+    (block,) = results.blocks
+    assert {
+        (int(e.statistic.removeprefix("option_")), cell.row.label.lower()): (
+            e.value
+        )
+        for cell in block.cells
+        for e in cell.estimates
+    } == {k: v for k, v in expected.items() if k[1] != "all"}
+    report = finished(results, register)
     assert "is not equivalent" in report["receiving"]
     income_year = cr.policy.SNAPSHOT_INCOME_YEAR
     assert report["tables"][cr.T6]["timing"] == (
@@ -446,10 +450,10 @@ def test_option_by_number(minimum_parent, register):
     )
     removed = cells.pop()
     with pytest.raises(common.GroupBreakdownRefusal):
-        cr.minimum_blocks(document, register)
+        cr.minimum_results(document, settings)
     cells.extend([removed, removed])
     with pytest.raises(common.GroupBreakdownRefusal):
-        cr.minimum_blocks(document, register)
+        cr.minimum_results(document, settings)
 
 
 # Invented registration labels have the SHA lengths required by preflight.
@@ -563,12 +567,25 @@ def test_guide_stays_shut(cut, cut_inputs, inputs, monkeypatch, capsys):
     supply_attributes(monkeypatch, cut.members)
     monkeypatch.setitem(cr.SETTINGS, "uniform_cut", cut_settings())
     monkeypatch.setattr(common, "preflight", lambda **kw: state())
-    written = []
+    written, checked = [], []
     monkeypatch.setattr(
         common,
         "write_artifact_pair",
         lambda **kw: written.append(kw["artifact"]),
     )
+
+    # Remember what the last two checks read before the file is written.
+    def remember(check):
+        def run(first, second):
+            assert not written
+            checked.append(first)
+            check(first, second)
+
+        return run
+
+    for name in ("recount", "check_public"):
+        monkeypatch.setattr(cr, name, remember(getattr(cr, name)))
+
     paths = []
     active = True
 
@@ -587,6 +604,9 @@ def test_guide_stays_shut(cut, cut_inputs, inputs, monkeypatch, capsys):
     assert code == 0, err
     assert written and out.splitlines()[-1] == "write"
     assert "weight_total" not in json.dumps(written)
+    # The public check has read exactly the text that the writer makes.
+    (artifact,) = written
+    assert checked == [artifact, json.dumps(artifact, indent=2) + "\n"]
     with pytest.raises(PermissionError), cr.guide_guard(ROOT):
         sys.audit(
             "open", os.fsencode(ROOT / cr.gb.MINT8_GUIDE_FILE), "r", FIRST
@@ -620,9 +640,10 @@ def test_minimum_reader(minimum_parent, monkeypatch, register):
     )
     monkeypatch.setattr(script, "check_environment", lambda *args: None)
     monkeypatch.setattr(common, "environment", lambda **kw: environment)
+    monkeypatch.setitem(cr.SETTINGS, "minimum_benefit", settings)
     results, _ = cli._minimum(settings, state(), register, lambda name: None)
     assert results.sample is None
-    checked_document(results, register)
+    finished(results, register)
 
 
 def test_blank_stops_before_preflight(monkeypatch, capsys):
@@ -761,222 +782,56 @@ def example_careers(params):
 
 def test_all_cases(inputs):
     args, known, _ = example_careers(inputs[0].params)
-    for option in (cr.MAIN, cr.ALL, cr.OWN_ONLY):
-        out = cr.averages(*args, option)
-        assert out[list(cr.CASES)].to_numpy().tolist() == (
-            np.eye(len(cr.CASES), dtype=bool).tolist()
-            + [[False] * len(cr.CASES)]
-        )
-        # Case numbers 3, 5 and 6 are retained under OWN_ONLY.
-        kept = {3, 5, 6} if option == cr.OWN_ONLY else set()
-        for case, blank in enumerate(out.shared.isna().iloc[:-1], start=1):
-            assert blank == (case not in kept)
-        assert out[out.person_id == known].shared.notna().all()
-        # Only cases 1 and 8 exclude an own average.
-        assert set(np.flatnonzero(out.own.isna()) + 1) == {1, 8}
-
-
-def test_all_ages_keeps_main_and_zeros_gaps(inputs, monkeypatch):
-    args, known, spouse = example_careers(inputs[0].params)
-    main = cr.averages(*args)
-    calls = []
-    measure = cr.lm.report_average_indexed_earnings_22_62
-
-    def inspect(*a, **kw):
-        calls.append(kw["conventions"])
-        return measure(*a, **kw)
-
-    monkeypatch.setattr(
-        cr.lm, "report_average_indexed_earnings_22_62", inspect
+    out = cr.averages(*args)
+    assert out[list(cr.CASES)].to_numpy().tolist() == (
+        np.eye(len(cr.CASES), dtype=bool).tolist() + [[False] * len(cr.CASES)]
     )
-    all_ages = cr.averages(*args, cr.ALL, main=main)
-    assert not calls
-    assert main.shared.isna().equals(all_ages.shared.isna())
-    # One covered year. Ignore the spouse's following year in the gap.
-    careers, persons, params, _ = args
-    year = careers.year.min()
-    amounts = careers[careers.year == year].set_index("person_id").earnings
-    index = persons.birth_year.min() + INDEX_AGE
-    factor = params.nawi[index] / params.nawi[year]
-    shared = (amounts[known] + amounts[spouse]) / HALVES
-    target = all_ages.person_id == known
-    assert all_ages.shared[target].item() == pytest.approx(
-        shared * factor / WINDOW, rel=1e-12
-    )
-    assert all_ages.own[target].item() == pytest.approx(
-        amounts[known] * factor / WINDOW, rel=1e-12
-    )
-    assert spouse not in set(main.person_id)
-
-
-def test_all_ages_extra_missing_index(inputs):
-    args, known, _ = example_careers(inputs[0].params)
-    careers, persons, params, marriages = args
-    # The spouse has the next year but the focal person does not.
-    year = careers.year.min() + 1
-    params = replace(
-        params, nawi={k: v for k, v in params.nawi.items() if k != year}
-    )
-    main = cr.averages(careers, persons, params, marriages)
-    extended = cr.averages(
-        careers, persons, params, marriages, cr.ALL, main=main
-    )
-    target = main.person_id == known
-    assert main.shared[target].notna().all()
-    assert extended.shared[target].notna().all()
-    assert not extended[cr.CASES[-1]][target].any()
-
-
-def test_separated_at_observation(inputs):
-    args, known, _ = example_careers(inputs[0].params)
-    episodes = args[-1][0].copy()
-    episodes.loc[episodes.person_id == known, "how_ended"] = "divorce"
-    episodes["separation_year"] = START
-    episodes["episode_end_year"] = WAVE
-    frame = pd.DataFrame(
-        dict(
-            person_id=[known, known],
-            income_year=[2009, START],
-            marital_status_4="married",
-        )
-    )
-    assert cr._separated(frame, episodes).tolist() == [False, True]
-
-
-def synthetic_group(register, rng):
-    keys = list(cr._rows(register, cr.COUPLE))
-    sizes = rng.integers(PEOPLE, PEOPLE + FAMILIES, size=len(keys))
-    ids = rng.permutation(sum(sizes))
-    masks = [
-        np.isin(ids, part)
-        for part in np.split(np.arange(len(ids)), sizes.cumsum()[:-1])
-    ]
-    frame = pd.DataFrame(
-        dict(person_id=ids, family_unit_id=ids, weight=rng.random(len(ids)))
-    )
-    domain = (np.ones(len(ids), dtype=bool),)
-    sample = cr.Sample(frame, domain, domain)
-    cells = [
-        cr.Cell(
-            key,
-            sample.counts(mask),
-            (
-                cr.Estimate(
-                    cr.gb.POVERTY_RATE_CURRENT_LAW,
-                    rng.random(),
-                    rng.random(),
-                    rng.random(),
-                ),
-            ),
-            mask,
-        )
-        for key, mask in zip(keys, masks, strict=True)
-    ]
-    return sample, cr.Block(cr.T19, cr.COUPLE, cr.MAIN, cells, {})
-
-
-def test_secondary_suppression(register):
-    rng = random_stream(10)
-    for _ in range(PEOPLE):
-        sample, block = synthetic_group(register, rng)
-        cells = block.cells
-        victim = rng.choice(cells)
-        # Force one failure of one of the three disclosure limits.
-        n = int(rng.integers(PEOPLE))
-        family = int(rng.integers(FAMILIES))
-        event = int(rng.integers(1, EVENTS))
-        victim.counts = (
-            rng.choice(
-                [
-                    cr.Counts(n, FAMILIES),
-                    cr.Counts(PEOPLE, family),
-                    cr.Counts(PEOPLE, FAMILIES, (event,)),
-                ]
-            ),
-        )
-        second = min((c for c in cells if c is not victim), key=lambda c: c.n)
-        assert cr.hide([block], sample)[FIRST] == {victim.key, second.key}
-        # More than half hidden closes the group.
-        for cell in cells[: len(cells) // HALVES + 1]:
-            cell.counts = victim.counts
-        assert cr.hide([block], sample)[FIRST] == {c.key for c in cells}
-
-
-def test_alternative_differences(register):
-    rng = random_stream(11)
-    sample, block = synthetic_group(register, rng)
-    for count in (FIRST, int(rng.integers(1, PEOPLE)), PEOPLE):
-        changed = copy.deepcopy(block)
-        changed.option = cr.ALL
-        row, second = changed.cells[:2]
-        idx = rng.choice(
-            np.flatnonzero(second.mask), size=count, replace=False
-        )
-        # They move there from the second row.
-        row.mask[idx] = True
-        second.mask[idx] = False
-        for cell in (row, second):
-            cell.counts = sample.counts(cell.mask)
-        marks = cr.suppress(cr.Results({}, [block, changed], sample, {}))
-        assert ((block.group, cr.ALL) in marks.dropped) == (
-            FIRST < count < PEOPLE
-        )
-
-
-def test_rank_rejects_reconstruction(register):
-    sample, block = synthetic_group(register, random_stream(12))
-    masks = [c.mask for c in block.cells]
-    first, *rest = masks
-    cr._check_span(rest, [first])
-    with pytest.raises(common.GroupBreakdownRefusal):
-        cr._check_span([*rest, *sample.domains], [first])
+    assert out.shared.isna().iloc[:-1].all()
+    assert out[out.person_id == known].shared.notna().all()
+    # Only cases 1 and 8 exclude an own average.
+    assert set(np.flatnonzero(out.own.isna()) + 1) == {1, 8}
 
 
 def test_every_row(poverty, register):
     _, results = poverty
-    doc = checked_document(results, register)
+    doc = finished(results, register)
     assert len(doc["closed"]) == len(register.not_covered)
     assert doc["other_tables"] == cr.CLOSED
     for table, data in doc["tables"].items():
-        expected = {
-            (g, k)
-            for g in cr._groups(register, table)
-            for k in cr._rows(register, g)
-        }
-        actual = {
-            (b["group"], r["key"])
+        assert [
+            b["group"]
             for b in data["groups"]
-            if b["option"] == cr.MAIN
-            for r in b["rows"]
-            if r.get("reason") or r.get("results")
-        }
-        assert actual == expected
+            if b.get("rows") or b.get("not_printed")
+        ] == [b.name for b in cr.BREAKDOWNS[table]]
     doc["tables"][cr.T19]["groups"].pop()
     with pytest.raises(common.GroupBreakdownRefusal):
-        cr.check_public(doc, results, register)
+        cr.check_public(cr.file_text(doc), register)
 
 
 def test_no_private_counts(minimum_parent, register, capsys, monkeypatch):
     rng = random_stream(13)
     planted = int(rng.integers(PEOPLE, PEOPLE * PEOPLE)) * FAMILIES + 1
     doc = copy.deepcopy(minimum_parent.document)
-    for cell in doc["rows"]["MS0"]["tabulation"]["cells"]:
-        if cell["defined"]:
-            cell.update(
-                unweighted_n=planted,
-                unweighted_receiving=planted // HALVES,
-                weighted_n=float(planted),
-            )
-    blocks = cr.minimum_blocks(doc, register)
-    results = cr.Results(cr.SETTINGS["minimum_benefit"], blocks, None, {})
-    public = checked_document(results, register)
+    tabulation = doc["rows"]["MS0"]["tabulation"]
+    for cell in tabulation["cells"]:
+        people = planted * (HALVES if cell["row"] == "all" else 1)
+        cell.update(
+            defined=True,
+            unweighted_n=people,
+            unweighted_receiving=planted // HALVES,
+            weighted_n=float(planted),
+            share_percent=rng.random(),
+        )
+        tabulation["n_column"][cell["row"]]["unweighted"] = people
+    results = cr.minimum_results(doc, cr.SETTINGS["minimum_benefit"])
+    public = finished(results, register)
     encoded = json.dumps(public)
     assert str(planted) not in encoded and "weighted_n" not in encoded
     public["tables"][cr.T6]["groups"][FIRST]["rows"][FIRST][
         "numerator"
     ] = planted
     with pytest.raises(common.GroupBreakdownRefusal):
-        cr.check_public(public, results, register)
+        cr.check_public(cr.file_text(public), register)
 
     def error(**kwargs):
         print(planted)
@@ -1004,43 +859,8 @@ def test_real_calculation_on_github(cut_inputs, inputs, register, monkeypatch):
         row = cr.checked_cut(cut_inputs, parameters, parent, cr.gb.INVENTED)
         supply_attributes(monkeypatch, row.members)
         pop = cr.people(row, cut_inputs, params=inputs[0].params)
-        results = cr.tabulate(pop, cut_settings(), register)
-        checked_document(results, register)
-
-
-def test_both_poverty_columns_and_draw_minimum(register):
-    rng = random_stream(14)
-    sample, block = synthetic_group(register, rng)
-    main, other = copy.deepcopy(block), copy.deepcopy(block)
-    other.table = cr.T21
-    below = int(rng.integers(1, EVENTS))
-    victim = rng.choice(other.cells)
-    victim.counts = (cr.Counts(victim.n, FAMILIES, (EVENTS, below)),)
-    marks = cr.suppress(cr.Results({}, [main, other], sample, {}))
-    assert victim.key in marks.hidden[block.group]
-    assert not cr.Counts(PEOPLE, FAMILIES, (FIRST, EVENTS)).small()
-    # One draw below either threshold suffices.
-    victim.counts = (
-        cr.Counts(PEOPLE, FAMILIES),
-        cr.Counts(PEOPLE, FAMILIES - 1),
-    )
-    assert victim.key in cr.hide([other], sample)[FIRST]
-
-
-def test_small_shares_and_few_fifths(register):
-    rng = random_stream(15)
-    sample, block = synthetic_group(register, rng)
-    mask = block.cells[FIRST].mask.copy()
-    selected = rng.choice(np.flatnonzero(mask), size=PEOPLE - 1, replace=False)
-    mask[:] = False
-    mask[selected] = True
-    assert sample.share(mask)[FIRST] == cr.FEW
-    assert sample.share(~mask)[FIRST] == round(
-        PEOPLE * sample.frame.weight[~mask].sum() / sample.frame.weight.sum()
-    )
-    assert "warning" in cr._public_block(
-        replace(block, low_coverage=True), set(), register
-    )
+        results = cr.tabulate(pop, cr.SETTINGS["uniform_cut"], register)
+        finished(results, register)
 
 
 def test_unexplained_missing_stops(inputs, monkeypatch):
@@ -1202,12 +1022,12 @@ def test_help(capsys):
 def test_final_check_before_write(monkeypatch, capsys):
     monkeypatch.setitem(cr.SETTINGS, "uniform_cut", cut_settings())
     monkeypatch.setattr(common, "preflight", lambda **kw: state())
-    # No main groups. Only the final coverage check can reject this file.
+    # No breakdowns. Only the recount and the final check can reject this.
     monkeypatch.setattr(
         cli,
         "_uniform_cut",
         lambda settings, *a: (
-            cr.Results(settings, [], None, {}, (START,)),
+            cr.Results(settings, [], None, (START,)),
             {},
         ),
     )
@@ -1222,7 +1042,7 @@ def test_final_check_before_write(monkeypatch, capsys):
 
 
 def test_interrupted_write(poverty, monkeypatch, capsys, tmp_path):
-    _, results = poverty
+    results = replace(poverty[1], settings=cut_settings())
     run = state()
     run.output_path = tmp_path / run.output_path
     monkeypatch.setitem(cr.SETTINGS, "uniform_cut", cut_settings())
@@ -1341,8 +1161,8 @@ def record_of(pop, person):
 
 def check_averages(pop, expected):
     """Compare own and shared averages, and the numbers of the cases."""
-    for person, option, own, shared, numbers in expected:
-        values = cr._averaged(pop, option, None).set_index("person_id")
+    values = cr._averaged(pop).set_index("person_id")
+    for person, own, shared, numbers in expected:
         row = values.loc[person]
         assert [row.own, row.shared] == pytest.approx(
             [own, shared], rel=1e-12, nan_ok=True
@@ -1362,17 +1182,13 @@ def test_person_never_asked_has_no_average(inputs, register):
         pop,
         [
             # Case 1 is a person without a record.
-            (spouse, cr.MAIN, none, none, {1}),
-            (spouse, cr.ALL, none, none, {1}),
-            (spouse, cr.OWN_ONLY, none, none, {1}),
-            # Case 5 is a spouse without one. OWN_ONLY then takes own pay.
-            (person, cr.MAIN, own, none, {5}),
-            (person, cr.ALL, own / WINDOW, none, {5}),
-            (person, cr.OWN_ONLY, own, own, {5}),
+            (spouse, none, none, {1}),
+            # Case 5 is a spouse without one.
+            (person, own, none, {5}),
         ],
     )
     assert spouse not in set(pop.careers.person_id)
-    ranks = cr.Assignments(register, pop).build(cr.SHARED, cr.MAIN).frame
+    ranks = cr.Assignments(register, pop).build(cr.SHARED).frame
     fifth = register.groups[cr.SHARED].inputs[FIRST]
     assert ranks.set_index("person_id")[fifth].isna()[spouse]
 
@@ -1384,14 +1200,7 @@ def test_years_without_an_answer_are_no_zeros(inputs):
     pay = {1985: rng.random(), 1990: 0.0, 1995: rng.random()}
     pop = survey(inputs, {person: pay})
     total = adjusted_pay(inputs, person, pay.items()).sum()
-    check_averages(
-        pop,
-        [
-            (person, cr.MAIN, total / 3, total / 3, set()),
-            (person, cr.ALL, total / WINDOW, total / WINDOW, set()),
-            (person, cr.OWN_ONLY, total / 3, total / 3, set()),
-        ],
-    )
+    check_averages(pop, [(person, total / 3, total / 3, set())])
     assert record_of(pop, person) == pay
 
 
@@ -1409,9 +1218,6 @@ def test_married_year_with_only_the_spouse_unknown(inputs):
         },
     )
     own = adjusted_pay(inputs, person, zip(years, pay[0], strict=True))
-    # The spouse gave no answer for the last year, so half of own pay stays.
-    half = np.array([*theirs, 0]) + pay[0]
-    half = adjusted_pay(inputs, person, zip(years, half, strict=True)) / 2
     other = adjusted_pay(inputs, spouse, zip(years, theirs, strict=False))
     both = pay.sum(axis=0)[:-1] / HALVES
     both = adjusted_pay(inputs, spouse, zip(years, both, strict=False))
@@ -1420,13 +1226,9 @@ def test_married_year_with_only_the_spouse_unknown(inputs):
         pop,
         [
             # Case 6 is a married year missing from the spouse's record.
-            (person, cr.MAIN, own.mean(), none, {6}),
-            (person, cr.ALL, own.sum() / WINDOW, none, {6}),
-            (person, cr.OWN_ONLY, own.mean(), half.mean(), {6}),
+            (person, own.mean(), none, {6}),
             # The spouse's own record lacks that year, so it can't matter.
-            (spouse, cr.MAIN, other.mean(), both.mean(), set()),
-            (spouse, cr.ALL, other.sum() / WINDOW, both.sum() / WINDOW, set()),
-            (spouse, cr.OWN_ONLY, other.mean(), both.mean(), set()),
+            (spouse, other.mean(), both.mean(), set()),
         ],
     )
 
@@ -1446,7 +1248,7 @@ def test_skipped_survey_years_take_their_neighbors_pay(inputs):
         2009: e,
     }
     mean = adjusted_pay(inputs, person, record.items()).mean()
-    check_averages(pop, [(person, cr.MAIN, mean, mean, set())])
+    check_averages(pop, [(person, mean, mean, set())])
     assert record_of(pop, person) == record
 
 
@@ -1492,8 +1294,7 @@ def test_reading_people_changes_no_input(inputs):
 
 @pytest.mark.parametrize("test", (*cr.PROJECTIONS, "uniform_cut"))
 def test_file_says_which_years_are_on_record(test, register):
-    results = cr.Results(cr.SETTINGS[test], [], None, {}, (START,))
-    document = cr.public_document(results, cr.Marks({}, {}), register)
+    document = without_rows(test, register)
     for sentence in (
         "A record starts no earlier than 1968 and age 22.",
         "A year is on it if our survey data give the person's pay for that "
@@ -1501,7 +1302,7 @@ def test_file_says_which_years_are_on_record(test, register):
         "From 1997 on, the survey skips every other year.",
         "A skipped year gets the average of the pay in the year before and "
         "the year after it, or the pay of the one that we have.",
-        "No other year is on record, so the main option leaves it out and "
+        "No other year is on record, so the average leaves it out and "
         "doesn't take it for zero pay.",
         "A spouse's record works the same way.",
     ):
@@ -1510,43 +1311,40 @@ def test_file_says_which_years_are_on_record(test, register):
 
 
 @pytest.mark.parametrize("test", (*cr.PROJECTIONS, "uniform_cut"))
-def test_only_a_filled_in_year_can_raise_the_average(test, register):
-    _, block = synthetic_group(register, random_stream(46))
-    table, group = cr.FIG3, cr.SHARED
-    if test == "uniform_cut":
-        table, group = cr.T19, cr.COUPLE
-    block = replace(block, table=table, group=group, option=cr.ALL)
-    results = cr.Results(cr.SETTINGS[test], [block], None, {}, (START,))
-    marks = cr.Marks({group: set()}, {})
-    text = cr.public_document(results, marks, register)["earnings"]
-    below = "So a person with gaps can come out below their true average, "
-    above = f"{below}or above it if a filled-in year is too high. The people "
-    never = f"{below}but never above it. The people "
-    # Test 2 reads the survey's answers, with no skipped year filled in.
-    assert (above in text) == (test in cr.PROJECTIONS)
-    assert (never in text) == (test not in cr.PROJECTIONS)
-
-
-@pytest.mark.parametrize("test", (*cr.PROJECTIONS, "uniform_cut"))
 @pytest.mark.parametrize(
-    "sentence",
+    "sentence, tests",
     (
-        "Pay for 1993 and later years, and for wives also 1992, leaves out "
-        "what people earn from their own unincorporated business or farm.",
-        "We take marital status from the dates of a person's marriages. A "
-        "marriage without a reported end goes on, also after the person's "
-        "last report. Between marriages, the person is widowed or divorced. "
-        "If a marriage lacks a date, or nobody knows how it ended, the status "
-        "can be unknown in years that no dated marriage covers.",
-        "Case shares overlap, but a missing wage index counts only people "
-        "whom no other case leaves out in that option.",
+        (
+            "Pay for 1993 and later years, and for wives also 1992, leaves out "
+            "what people earn from their own unincorporated business or farm.",
+            (*cr.PROJECTIONS, "uniform_cut"),
+        ),
+        # Test 2 prints no shared earnings.
+        (
+            "For shared earnings, we take marital status from the dates of a "
+            "person's marriages. A "
+            "marriage without a reported end goes on, also after the person's "
+            "last report. Between marriages, the person is widowed or divorced. "
+            "If a marriage lacks a date, or nobody knows how it ended, the status "
+            "can be unknown in years that no dated marriage covers.",
+            cr.PROJECTIONS,
+        ),
+        # The reasons for having no fifth, in words alone.
+        (
+            "Somebody can lack a fifth for these reasons: no own record at ages "
+            "22–62; no marriage history; unknown marital status; multiple "
+            "marriages in force; spouse unknown or without a career; spouse year "
+            "missing; spouse record disagrees; wage index missing.",
+            cr.PROJECTIONS,
+        ),
     ),
-    ids=("business", "marriages", "index"),
+    ids=("business", "marriages", "reasons"),
 )
-def test_file_says_what_the_survey_leaves_open(test, sentence, register):
-    results = cr.Results(cr.SETTINGS[test], [], None, {}, (START,))
-    document = cr.public_document(results, cr.Marks({}, {}), register)
-    assert sentence in document["earnings"]
+def test_file_says_what_the_survey_leaves_open(
+    test, sentence, tests, register
+):
+    document = without_rows(test, register)
+    assert (sentence in document["earnings"]) == (test in tests)
 
 
 def test_last_known_marital_status_lasts(inputs):
@@ -1573,13 +1371,13 @@ def test_last_known_marital_status_lasts(inputs):
             adjusted_pay(inputs, who, zip(years, v, strict=True)).mean()
             for v in (own, shared)
         ]
-        expected.append((who, cr.MAIN, *means, set()))
+        expected.append((who, *means, set()))
     check_averages(pop, expected)
 
 
 def test_future_spouse_record(inputs):
     # The 1936 cohort's income year is at age 67. A spouse seen only
-    # later has no record as of that income year, so own pay counts in full.
+    # later has no record as of that income year, so there's no average.
     args, person, spouse = example_careers(inputs[0].params)
     careers, persons, params, marriages = args
     pool = persons[persons.person_id == person].copy()
@@ -1590,10 +1388,11 @@ def test_future_spouse_record(inputs):
     pop = cr.Population(
         pool, pool, pd.concat([careers, future]), marriages, params, {}
     )
-    values = cr._averaged(pop, cr.OWN_ONLY, None)
+    values = cr._averaged(pop)
     base = params.nawi[pool.birth_year.item() + INDEX_AGE]
     pay = careers.earnings.item() * base / params.nawi[careers.year.item()]
-    assert values.shared.item() == pytest.approx(pay)
+    assert values.own.item() == pytest.approx(pay)
+    assert values.shared.isna().item()
     assert values["spouse unknown or without a career"].item()
     assert not values["spouse year missing"].item()
 
@@ -1618,16 +1417,13 @@ def test_unindexed_gap_before_first_record(inputs):
     )
     args = careers, people, params, (history, {person})
     assert birth + FIRST_AGE not in params.nawi
-    for option, divisor in ((cr.MAIN, len(years)), (cr.ALL, WINDOW)):
-        values = cr.averages(*args, option)
-        assert not values[list(cr.CASES)].any().any()
-        # At and after age 60 pay is already in the index year's units.
-        assert values.own.item() == pytest.approx(
-            own.sum() / divisor, rel=1e-12
-        )
-        assert values.shared.item() == pytest.approx(
-            (own + partner).sum() / HALVES / divisor, rel=1e-12
-        )
+    values = cr.averages(*args)
+    assert not values[list(cr.CASES)].any().any()
+    # At and after age 60 pay is already in the index year's units.
+    assert values.own.item() == pytest.approx(own.mean(), rel=1e-12)
+    assert values.shared.item() == pytest.approx(
+        (own + partner).mean() / HALVES, rel=1e-12
+    )
 
 
 def test_weighted_fifths_and_pools(register):
@@ -1658,17 +1454,16 @@ def test_weighted_fifths_and_pools(register):
             answer.append(1 + fifths * below // weights.sum())
         return answer
 
-    for group, option, column, within in (
-        (cr.OWN, cr.MAIN, "own", False),
-        (cr.COUPLE, cr.MAIN, "shared", False),
-        (cr.SHARED, cr.MAIN, "shared", True),
-        (cr.SHARED, cr.POOLED, "shared", False),
+    for group, column, within in (
+        (cr.OWN, "own", False),
+        (cr.COUPLE, "shared", False),
+        (cr.SHARED, "shared", True),
     ):
         config = projection.TrackAConfig() if group == cr.SHARED else None
         pop = cr.Population(frame, frame, None, (), None, {}, config=config)
         builder = cr.Assignments(register, pop)
-        builder.pools[cr.MAIN] = frame
-        built = builder.build(group, option)
+        builder.averaged = frame
+        built = builder.build(group)
         key = register.groups[group].inputs[FIRST]
         assert built.frame[key].tolist() == expected(column, within)
 
@@ -1676,16 +1471,12 @@ def test_weighted_fifths_and_pools(register):
 def test_some_college(poverty, register):
     pop, _ = poverty
     rng = random_stream(19)
-    # Both options agree below 13 and from 16. The register moves 13–15.
+    # Some college without a degree counts with high school.
     frame = pop.frame.assign(
         education_years=rng.integers(13, 16, len(pop.frame))
     )
     builder = cr.Assignments(register, replace(pop, frame=frame))
-    for option, key in ((cr.MAIN, "high_school"), (cr.COLLEGE, "college")):
-        assignment = builder.assign(cr.T19, option)
-        np.testing.assert_array_equal(
-            assignment.mask(cr.EDUCATION, key), frame.sex.notna()
-        )
+    assert builder.assign(cr.T19).mask(cr.EDUCATION, "high_school").all()
 
 
 def test_half_of_labor_years(register):
@@ -1712,62 +1503,24 @@ def test_half_of_labor_years(register):
     pop = cr.Population(people, people, history, (), None, {})
     builder = cr.Assignments(register, pop)
     low, high = register.groups[cr.LABOR].inputs
-    observed = builder.build(cr.LABOR, cr.MAIN).frame
-    bounds = builder.build(cr.LABOR, cr.BOUNDS).frame
+    observed = builder.build(cr.LABOR).frame
     for field in (low, high):
         assert pd.isna(observed[field].iloc[FIRST])
         assert observed[field].iloc[-1] == WINDOW
-    assert bounds[low].tolist() == list(sizes)
-    assert bounds[high].tolist() == [WINDOW] * len(sizes)
 
 
-def test_shared_coverage_and_own_only(register):
-    rng = random_stream(21)
-    sample, block = synthetic_group(register, rng)
-    frame = sample.frame.assign(
-        observation_id=sample.frame.person_id, sex="male"
-    )
-    sample = replace(sample, frame=frame)
-    pop = cr.Population(frame, frame, None, (), None, {})
-    builder = cr.Assignments(register, pop)
-    missing = np.logical_or.reduce([c.mask for c in block.cells[:-HALVES]])
-    # Only cases 3, 5 and 6 are retained, even though their flags remain set.
-    kept = {3, 5, 6}
-    for number, case in enumerate(cr.CASES, start=1):
-        frame[case] = ~missing if number in kept else missing
-    builder.pools[cr.OWN_ONLY] = frame
-    assignment = SimpleNamespace(unclassified_mask=lambda group: missing)
-    shares, low = cr._coverage(
-        cr.COUPLE, assignment, builder, cr.OWN_ONLY, sample
-    )
-    fraction = frame.weight[missing].sum() / frame.weight.sum()
-    assert 1 / HALVES < fraction < (EVENTS - 1) / EVENTS
-    assert low
-    assert shares["all left out"] == round(PERCENT * fraction)
-    for number, case in enumerate(cr.CASES, start=1):
-        assert shares[case] == (
-            FIRST if number in kept else round(PERCENT * fraction)
-        )
-    item = cr._public_block(
-        replace(block, left_out=shares, low_coverage=low, option=cr.OWN_ONLY),
-        set(),
-        register,
-    )
-    assert "Under half" in item["warning"]
-    assert item["left_out_percent"] == shares
-
-
-def figures(register, sample, masks, estimates):
+def figures(sample, masks, estimates):
+    """The first step's rows of both figures, with these masks."""
     blocks = []
-    for table, group in ((cr.FIG2, cr.AGE), (cr.FIG3, cr.SHARED)):
+    for table in (cr.FIG2, cr.FIG3):
+        (breakdown,) = cr.BREAKDOWNS[table]
+        first = next(breakdown.rows())
         cells = [
-            cr.Cell(row.key, sample.counts(mask), estimates, mask)
-            for row, mask in zip(
-                register.groups[group].rows, masks, strict=True
-            )
+            cr.Cell(row, sample.counts(mask), estimates, mask)
+            for row, mask in zip(first, masks, strict=True)
         ]
-        blocks.append(cr.Block(table, group, cr.MAIN, cells, {}))
-    return cr.Results(cr.SETTINGS["fra68"], blocks, sample, {})
+        blocks.append(cr.Block(table, breakdown, cells))
+    return cr.Results(cr.SETTINGS["fra68"], blocks, sample)
 
 
 def test_projection_public_cells(register):
@@ -1814,7 +1567,7 @@ def test_projection_public_cells(register):
     )
     masks = [(frame.person_id // full == i).to_numpy() for i in range(groups)]
     # Check every contributing count, including the individual-change mask.
-    assert all(domain.sum() == len(ids) for domain in sample.recipients)
+    assert all(domain.sum() == len(ids) for domain in sample.counted)
     assert [c.people for c in sample.counts(masks[FIRST])] == [
         full - 1,
         full,
@@ -1840,34 +1593,27 @@ def test_projection_public_cells(register):
             draw_sd=round(sd, 2),
             half_sample_gap=round(gap, 2),
         )
-    results = figures(register, sample, masks, tuple(estimates))
-    results.blocks.append(replace(results.blocks[-1], option=cr.ALL))
-    doc = checked_document(results, register)
+    results = figures(sample, masks, tuple(estimates))
+    doc = finished(results, register)
     assert (
         "smallest count in any draw and under either policy" in doc["people"]
     )
-    assert "Every year after 2010 counts as zero." in doc["earnings"]
-    assert "times the years on record, divided by 41." in doc["earnings"]
-    for table, labels in (
-        (cr.FIG2, ["from the blind test"]),
-        (cr.FIG3, list(common.POST_HOC_LABELS)),
+    for table, source in (
+        (cr.FIG2, "from the blind test"),
+        (cr.FIG3, "post hoc"),
     ):
-        block = doc["tables"][table]["groups"][FIRST]
-        assert block["labels"] == labels
-        row = block["rows"][FIRST]
+        row = doc["tables"][table]["groups"][FIRST]["rows"][FIRST]
+        assert row["source"] == source
         assert row["people"] == PEOPLE + ROUND_TO
         assert row["results"] == expected
-    assert (
-        doc["tables"][cr.FIG3]["groups"][-1]["missing_spouse"]
-        == "NOT_COMPUTED"
-    )
 
 
-def test_minimum_public_cells_and_complement(minimum_parent, register):
+def test_minimum_public_cells_and_everybody(minimum_parent, register):
     rng = random_stream(23)
     document = copy.deepcopy(minimum_parent.document)
     expected = {}
-    cells = document["rows"]["MS0"]["tabulation"]["cells"]
+    tabulation = document["rows"]["MS0"]["tabulation"]
+    cells = tabulation["cells"]
     n = int(rng.integers(PEOPLE, PEOPLE + ROUND_TO))
     for item in cells:
         size = n * HALVES if item["row"] == "all" else n
@@ -1880,225 +1626,49 @@ def test_minimum_public_cells_and_complement(minimum_parent, register):
             design_se=dict(se=error),
             floor=dict(mean=gap),
         )
-        if item["row"] == "all":
-            expected[f"option_{item['option']}"] = dict(
+        tabulation["n_column"][item["row"]]["unweighted"] = size
+        expected.setdefault(item["row"], {})[f"option_{item['option']}"] = (
+            dict(
                 percent=round(share, 1),
                 design_se=round(error, 2),
                 half_sample_gap=round(gap, 2),
             )
+        )
 
     def report():
-        blocks = cr.minimum_blocks(document, register)
-        results = cr.Results(cr.SETTINGS["minimum_benefit"], blocks, None, {})
-        return checked_document(results, register)["tables"][cr.T6]["groups"]
+        results = cr.minimum_results(document, cr.SETTINGS["minimum_benefit"])
+        (sexes,) = finished(results, register)["tables"][cr.T6]["groups"]
+        return {row["label"]: row["results"] for row in sexes["rows"]}
 
-    total, sexes = report()
-    assert total["rows"][FIRST]["results"] == expected
-    assert all("people" in r for r in sexes["rows"])
+    assert report() == dict(Men=expected["men"], Women=expected["women"])
     victim = next(c for c in cells if c["row"] != "all")
     victim["unweighted_receiving"] = n - int(rng.integers(1, EVENTS))
-    _, hidden = report()
-    assert all("reason" in r for r in hidden["rows"])
-
-
-def change_members(cell, mask, sample):
-    cell.mask = mask
-    cell.counts = sample.counts(mask)
-
-
-def test_rank_checks_small_neighbors_and_copied_rows(register):
-    rng = random_stream(24)
-    sample, block = synthetic_group(register, rng)
-    masks = [c.mask for c in block.cells]
-    estimates = tuple(
-        cr.Estimate(s, *rng.random(3)) for s in cr.PROJECTION_STATS
-    )
-    # Both partitions have the same small first row. Though hidden here,
-    # the copied age row reveals the new fifth exactly.
-    first, second, *rest = masks
-    small = first & (sample.frame.person_id.to_numpy() < EVENTS)
-    assert small.sum() == EVENTS
-    masks = [small, second | (first & ~small), *rest]
-    results = figures(register, sample, masks, estimates)
-    with pytest.raises(common.GroupBreakdownRefusal, match="reconstructible"):
-        checked_document(results, register)
-
-    # Empty first fifth. The secondary row alone can be reconstructed
-    # from the copied age partition but meets all the limits.
-    results = figures(register, sample, [first, second, *rest], estimates)
-    cells = results.blocks[-1].cells
-    change_members(cells[FIRST], np.zeros_like(first), sample)
-    change_members(cells[-1], first | cells[-1].mask, sample)
-    doc = checked_document(results, register)
-    rows = doc["tables"][cr.FIG3]["groups"][FIRST]["rows"]
-    assert sum("reason" in r for r in rows) == HALVES
-
-
-def test_dropped_option_releases_only_notice(register):
-    rng = random_stream(25)
-    sample, block = synthetic_group(register, rng)
-    estimates = tuple(
-        cr.Estimate(s, *rng.random(3)) for s in cr.PROJECTION_STATS
-    )
-    results = figures(
-        register, sample, [c.mask for c in block.cells], estimates
-    )
-    changed = copy.deepcopy(results.blocks[-1])
-    changed.option = cr.ALL
-    row = changed.cells[FIRST]
-    # Only leavers. Leave just under 100 people and remove fewer than 100.
-    retained = rng.choice(
-        np.flatnonzero(row.mask), size=PEOPLE - 1, replace=False
-    )
-    mask = np.zeros_like(row.mask)
-    mask[retained] = True
-    change_members(row, mask, sample)
-    changed.left_out = {"all left out": cr.FEW}
-    results.blocks.append(changed)
-    doc = checked_document(results, register)
-    entry = doc["tables"][cr.FIG3]
-    assert [b["option"] for b in entry["groups"]] == [cr.MAIN]
-    assert all("results" in r for r in entry["groups"][FIRST]["rows"])
-    assert entry["not_printed"] == {
-        cr.SHARED: {
-            cr.ALL: (
-                "Not printed: beside the other results, this option could show "
-                "something about a small group."
-            )
-        }
-    }
-    assert (
-        "An alternative that isn't printed hides no row."
-        in doc["small_groups"]
-    )
-    entry["not_printed"][cr.SHARED][cr.ALL] = dict(
-        left_out_percent=changed.left_out
-    )
-    with pytest.raises(common.GroupBreakdownRefusal):
-        cr.check_public(doc, results, register)
-
-
-def test_compare_each_kept_option_per_group(register):
-    rng = random_stream(26)
-    sample, main = synthetic_group(register, rng)
-    early, late = copy.deepcopy(main), copy.deepcopy(main)
-    early.option, late.option = cr.ALL, cr.OWN_ONLY
-    # Both lose at least 100 relative to main, but differ by one person.
-    row = max(main.cells, key=lambda c: c.n)
-    idx = rng.permutation(np.flatnonzero(row.mask))
-    for option, count in ((early, PEOPLE), (late, PEOPLE + 1)):
-        mask = row.mask.copy()
-        mask[idx[:count]] = False
-        cell = next(c for c in option.cells if c.key == row.key)
-        change_members(cell, mask, sample)
-    # Reverse input order. The plan settles ALL_AGES first in both tables.
-    blocks = [late, main, early]
-    blocks += [replace(b, table=cr.T21) for b in blocks]
-    # A separate group may drop ALL_AGES without affecting shared fifths.
-    own = replace(main, group=cr.OWN)
-    changed = copy.deepcopy(own)
-    changed.option = cr.ALL
-    cell = changed.cells[FIRST]
-    mask = cell.mask.copy()
-    mask[rng.choice(np.flatnonzero(mask))] = False
-    change_members(cell, mask, sample)
-    results = cr.Results({}, [*blocks, own, changed], sample, {})
-    marks = cr.suppress(results)
-    assert set(marks.dropped) == {(cr.COUPLE, cr.OWN_ONLY), (cr.OWN, cr.ALL)}
-    assert row.key in marks.hidden[cr.COUPLE]
-
-
-def test_few_nonpoor_in_either_direction(register):
-    rng = random_stream(27)
-    sample, main = synthetic_group(register, rng)
-    row = main.cells[FIRST]
-    for column in ("poor_baseline", "poor_reform"):
-        # Start with everyone poor. Exactly 1–9 of the 100 movers are
-        # nonpoor, so the change fails even though both size limits pass.
-        movers = rng.choice(
-            np.flatnonzero(row.mask), size=PEOPLE, replace=False
-        )
-        few = rng.choice(movers, size=rng.integers(1, EVENTS), replace=False)
-        sample.frame[column] = True
-        sample.frame.loc[few, column] = False
-        change_members(row, row.mask, sample)
-        assert row.key in cr.hide([main], sample)[FIRST]
-        changed = copy.deepcopy(main)
-        mask = row.mask.copy()
-        mask[movers] = False
-        change_members(changed.cells[FIRST], mask, sample)
-        for before, after in ((main, changed), (changed, main)):
-            _, dropped = cr.hide(
-                [before, replace(after, option=cr.ALL)], sample
-            )
-            assert cr.ALL in dropped
-        sample.frame[column] = True
-    for value in (FIRST, EVENTS, PEOPLE - EVENTS, PEOPLE):
-        assert not cr.Counts(PEOPLE, FAMILIES, (value,)).small()
-    for value in (EVENTS - 1, PEOPLE - EVENTS + 1):
-        assert cr.Counts(PEOPLE, FAMILIES, (value,)).small()
-
-
-def test_half_hidden_uses_smallest_draw(register):
-    rng = random_stream(28)
-    sample, block = synthetic_group(register, rng)
-    # Four rows, one too small. The second row has the smallest minimum
-    # and largest maximum. Exactly half the rows must remain visible.
-    block.cells = block.cells[: len(register.groups[cr.LABOR].rows)]
-    a, b, c, d = block.cells
-    low, middle, high = sorted(
-        rng.choice(np.arange(PEOPLE, PEOPLE + ROUND_TO), size=3, replace=False)
-    )
-    for cell, sizes in (
-        (a, (PEOPLE - 1, PEOPLE - 1)),
-        (b, (high, low)),
-        (c, (middle, middle)),
-        (d, (high, high)),
-    ):
-        cell.counts = tuple(cr.Counts(n, FAMILIES) for n in sizes)
-    assert cr.hide([block], sample)[FIRST] == {a.key, b.key}
-
-
-def test_next_hidden_across_options(register):
-    rng = random_stream(29)
-    sample, main = synthetic_group(register, rng)
-    # Use disjoint rows of increasing sizes. The smallest is just below
-    # the limit. Swap the second and last rows in a safe alternative.
-    sizes = [
-        PEOPLE - 1,
-        *sorted(
-            rng.choice(
-                np.arange(PEOPLE, PEOPLE + EVENTS),
-                size=len(main.cells) - 1,
-                replace=False,
-            )
-        ),
-    ]
-    ids = sample.frame.person_id.to_numpy()
-    assert sum(sizes) <= len(ids)
-    start = FIRST
-    for cell, size in zip(main.cells, sizes, strict=True):
-        change_members(cell, (start <= ids) & (ids < start + size), sample)
-        start += size
-    changed = copy.deepcopy(main)
-    changed.option = cr.ALL
-    first, second, *rest = main.cells
-    change_members(changed.cells[1], rest[-1].mask, sample)
-    change_members(changed.cells[-1], second.mask, sample)
-    # The second and last tie on minimum, so the earlier row wins.
-    # Their maxima both exceed the third row's count.
-    hidden, dropped = cr.hide([main, changed], sample)
-    assert not dropped
-    assert hidden == {first.key, second.key}
+    assert report() == dict(All=expected["all"])
 
 
 AMOUNTS = ("own", "shared")
 
 
-def print_all(results, register):
-    """The file's tables with every row shown, however small."""
-    marks = cr.Marks({b.group: set() for b in results.blocks}, {})
-    return cr.public_document(results, marks, register)["tables"]
+def every_row(patch):
+    """Take the first step's rows, however small. Nobody gets a row apart."""
+
+    def choose(breakdown, counts):
+        tables = [t for t, b in cr.BREAKDOWNS.items() if breakdown in b]
+        return tables, next(breakdown.rows())
+
+    patch.setattr(cr, "choose", choose)
+
+
+def printed_rows(rows, table):
+    """The first step's rows as the file has them, by their labels."""
+    found = {}
+    for breakdown in cr.BREAKDOWNS[table]:
+        masks = list(rows[breakdown.group].values())
+        nowhere = ~np.logical_or.reduce(masks)
+        for i, row in enumerate(next(breakdown.rows())):
+            joined = nowhere if i == breakdown.joins else False
+            found[breakdown.name, row.label] = masks[i] | joined
+    return found
 
 
 def fifths(pool, amount, within=False):
@@ -2113,8 +1683,8 @@ def fifths(pool, amount, within=False):
 
 
 def average_pay(pop):
-    """Each option's averages, without the program's choice between them."""
-    found = {cr.MAIN: [], cr.OWN_ONLY: []}
+    """Everybody's averages, without the program's own way of joining them."""
+    parts = []
     years = [None] if pop.projection else pop.pool.income_year.unique()
     for year in years:
         part, records = pop.pool, pop.careers
@@ -2122,26 +1692,13 @@ def average_pay(pop):
             part = part[part.income_year == year]
             records = records[records.year <= year]
         people = part[["person_id", "birth_year"]]
-        for option, parts in found.items():
-            # The averages of each person have their own tests above.
-            pay = cr.averages(
-                records, people, pop.params, pop.marriages, option
-            )
-            parts.append(part.merge(pay, on="person_id"))
-    pools = {k: pd.concat(v, ignore_index=True) for k, v in found.items()}
-    main = pools[cr.MAIN]
-    # OWN_ONLY has an average for some people whom the main option leaves out.
-    assert (main.shared.isna() & pools[cr.OWN_ONLY].shared.notna()).any()
-    # A year without a record counts as zero.
-    pools[cr.ALL] = main.assign(
-        **{k: main[k] * main.n_ages_covered / WINDOW for k in AMOUNTS}
-    )
-    # The pooled option changes the ranking alone.
-    pools[cr.POOLED] = main
-    return pools
+        # The averages of each person have their own tests above.
+        pay = cr.averages(records, people, pop.params, pop.marriages)
+        parts.append(part.merge(pay, on="person_id"))
+    return pd.concat(parts, ignore_index=True)
 
 
-def poverty_rows(pop, pools):
+def poverty_rows(pop, pool):
     """Who belongs in each row, from the people's own fields."""
     frame = pop.frame
     sexes = {s: frame.sex.isin([s]) for s in ("female", "male")}
@@ -2160,13 +1717,11 @@ def poverty_rows(pop, pools):
     }
     years = frame.education_years.to_numpy(float, na_value=np.nan)
 
-    def school(college):
-        return dict(
-            dropout=years < 12,
-            high_school=(years >= 12) & (years < college),
-            college=years >= college,
-        )
-
+    school = dict(
+        dropout=years < 12,
+        high_school=(years >= 12) & (years < 16),
+        college=years >= 16,
+    )
     pay = pop.careers[pop.careers.person_id.isin(frame.person_id)]
     births = pay.person_id.map(frame.set_index("person_id").birth_year)
     pay = pay[(pay.year - births).between(FIRST_AGE, LAST_AGE)]
@@ -2177,57 +1732,44 @@ def poverty_rows(pop, pools):
 
     seen = count(pay[pay.earnings.notna()])
     worked = count(pay[pay.earnings > 0])
-    # Fewer than half the years give no row, except in the bounds.
+    # Fewer than half the years give no row.
     enough = HALVES * seen >= WINDOW
     scaled = np.where(enough, WINDOW * worked // np.maximum(seen, 1), -1)
 
-    def labor(low, high):
-        return {
-            key: (low >= a) & (high <= b)
-            for key, a, b in (
-                ("years_under_20", 0, 19),
-                ("years_20_29", 20, 29),
-                ("years_30_34", 30, 34),
-                ("years_35_plus", 35, WINDOW),
-            )
-        }
+    labor = {
+        key: (scaled >= a) & (scaled <= b)
+        for key, a, b in (
+            ("years_under_20", 0, 19),
+            ("years_20_29", 20, 29),
+            ("years_30_34", 30, 34),
+            ("years_35_plus", 35, WINDOW),
+        )
+    }
 
-    def fifth(option, amount):
-        rank = frame.person_id.map(fifths(pools[option], amount))
+    def fifth(amount):
+        rank = frame.person_id.map(fifths(pool, amount))
         return {f"fifth_{i}": rank.eq(i) for i in range(1, 6)}
 
-    main = {
-        "boomers_race": race,
-        cr.EDUCATION: school(16),
-        cr.LABOR: labor(scaled, scaled),
-        cr.OWN: fifth(cr.MAIN, "own"),
-        cr.COUPLE: fifth(cr.MAIN, "shared"),
-    }
-    together = main | {
+    rows = {
+        cr.TOTAL: {cr.TOTAL: np.ones(len(frame), dtype=bool)},
         "boomers_gender": sexes,
         "boomers_marital": marital,
         "boomers_gender_marital": {
             f"{s}_{m}": sexes[s] & marital[m] for s in sexes for m in marital
         },
+        "boomers_race": race,
+        cr.EDUCATION: school,
+        cr.LABOR: labor,
+        cr.OWN: fifth("own"),
+        cr.COUPLE: fifth("shared"),
     }
-    rows = {(group, cr.MAIN): row for group, row in together.items()}
-    for group, row in together.items():
-        rows[group, cr.APART] = {k: m & ~pop.separated for k, m in row.items()}
-    rows[cr.EDUCATION, cr.COLLEGE] = school(13)
-    rows[cr.LABOR, cr.BOUNDS] = labor(worked, worked + WINDOW - seen)
-    rows[cr.OWN, cr.ALL] = fifth(cr.ALL, "own")
-    rows[cr.COUPLE, cr.ALL] = fifth(cr.ALL, "shared")
-    rows[cr.COUPLE, cr.OWN_ONLY] = fifth(cr.OWN_ONLY, "shared")
-    # Unknown sex counts in Total only.
-    known = frame.sex.notna().to_numpy()
-    everyone = {cr.TOTAL: np.ones(len(frame), dtype=bool)}
-    return {(cr.TOTAL, cr.MAIN): everyone} | {
-        name: {k: np.asarray(m, dtype=bool) & known for k, m in row.items()}
-        for name, row in rows.items()
+    return {
+        group: {k: np.asarray(m, dtype=bool) for k, m in row.items()}
+        for group, row in rows.items()
     }
 
 
-def figure_rows(pop, pools):
+def figure_rows(pop, pool):
     """Who belongs in each age group and fifth, from the people's own ages."""
     frame = pop.frame
     ages = dict(
@@ -2237,19 +1779,14 @@ def figure_rows(pop, pools):
         age_70_79=(70, 79),
         age_80_plus=(80, np.inf),
     )
-    rows = {
-        (cr.AGE, cr.MAIN): {
+    place = frame.person_id.map(fifths(pool, "shared", within=True))
+    return {
+        cr.AGE: {
             key: frame.age.between(*limits).to_numpy()
             for key, limits in ages.items()
-        }
+        },
+        cr.SHARED: {f"fifth_{i}": place.eq(i).to_numpy() for i in range(1, 6)},
     }
-    for option, pool in pools.items():
-        rank = fifths(pool, "shared", within=option != cr.POOLED)
-        place = frame.person_id.map(rank)
-        rows[cr.SHARED, option] = {
-            f"fifth_{i}": place.eq(i).to_numpy() for i in range(1, 6)
-        }
-    return rows
 
 
 def with_amounts(pop):
@@ -2278,46 +1815,45 @@ def recipients(pop, frame):
     ]
 
 
-def check_people(results, tables, frame, rows, domains):
+def check_people(pop, results, register, rows, domains):
     """Compare each row's numbers with a count of its own members."""
+    frame = pop.frame
     poor = [f for f in ("poor_baseline", "poor_reform") if f in frame]
-    frame = frame[["person_id", "family_unit_id", *poor]]
+    fields = frame[["person_id", "family_unit_id", *poor]]
+    builder = cr.Assignments(register, pop)
+    for table in results.settings["tables"]:
+        assignment = builder.assign(table)
+        # Every row of the report, those that the file leaves out included.
+        for group in cr._groups(register, table):
+            for key in cr._rows(register, group):
+                assert np.array_equal(
+                    assignment.mask(group, key), rows[group][key]
+                )
 
     def count(mask):
-        part = frame[mask]
+        part = fields[mask]
+        before, after = (
+            (set(part.person_id[part[flag]]) for flag in poor)
+            if poor
+            else (set(), set())
+        )
         return (
             part.person_id.nunique(),
             part.family_unit_id.nunique(),
-            tuple(part.person_id[part[flag]].nunique() for flag in poor),
+            (len(before), len(after)) if poor else (),
+            (len(after - before), len(before - after)) if poor else (),
         )
 
-    counts = {
-        (*name, key): [count(mask & domain) for domain in domains]
-        for name, row in rows.items()
-        for key, mask in row.items()
-    }
-    expected = {
-        (b.table, b.group, b.option, key): counts[b.group, b.option, key]
-        for b in results.blocks
-        for key in rows[b.group, b.option]
-    }
-    # These numbers decide which rows are hidden.
-    assert expected == {
-        (b.table, b.group, b.option, cell.key): [
-            (n.people, n.families, n.events) for n in cell.counts
-        ]
-        for b in results.blocks
-        for cell in b.cells
-    }
-    assert {
-        place: round(min(n for n, *_ in numbers) / ROUND_TO) * ROUND_TO
-        for place, numbers in expected.items()
-    } == {
-        (table, b["group"], b["option"], row["key"]): row["people"]
-        for table, entry in tables.items()
-        for b in entry["groups"]
-        for row in b["rows"]
-    }
+    counted = np.logical_or.reduce(domains)
+    for block in results.blocks:
+        expected = printed_rows(rows, block.table)
+        for cell in block.cells:
+            mask = expected[block.breakdown.name, cell.row.label]
+            # These numbers decide which rows are printed.
+            assert [
+                (n.people, n.families, n.events, n.moves) for n in cell.counts
+            ] == [count(mask & domain) for domain in domains]
+            assert np.array_equal(cell.mask, mask & counted)
 
 
 def fuller_careers(pop, rng):
@@ -2343,14 +1879,10 @@ def fuller_careers(pop, rng):
 
 
 def fuller_people(pop):
-    """Half of the married are separated, so that every option has rows."""
-    rng = random_stream(30)
-    apart = rng.choice([True, False], len(pop.frame))
-    apart &= pop.frame.marital_status.isin(["married"]).to_numpy(bool)
-    return replace(pop, separated=apart, careers=fuller_careers(pop, rng))
+    return replace(pop, careers=fuller_careers(pop, random_stream(30)))
 
 
-def repeat_people(pop, pools, rows, domains, patch, rng):
+def repeat_people(pop, averaged_pay, rows, domains, patch, rng):
     """Repeat people so that each row of a group has its own number of them.
 
     Each copy is another person with the same fields and averages, and two
@@ -2359,14 +1891,10 @@ def repeat_people(pop, pools, rows, domains, patch, rng):
     """
     people = pd.Index(pop.pool.person_id)
     who = people.get_indexer(pop.frame.person_id)
-    names = [name for name, row in rows.items() for _ in row]
-    members = np.array(
-        [
-            [m & d for d in domains]
-            for row in rows.values()
-            for m in row.values()
-        ]
-    )
+    table = cr.FIG3 if pop.projection else cr.T19
+    shown_rows = printed_rows(rows, table)
+    names = [name for name, _ in shown_rows]
+    members = np.array([[m & d for d in domains] for m in shown_rows.values()])
     # A row that is empty in some draw prints zero, however many copies.
     filled = members.any(axis=2).all(axis=1)
     members = members.astype(float)
@@ -2409,9 +1937,9 @@ def repeat_people(pop, pools, rows, domains, patch, rng):
     careers = pop.careers.rename(columns=dict(person_id="original"))
     careers = careers.merge(ids, on="original").drop(columns="original")
 
-    def averaged(_, option, main):
-        fields = [*AMOUNTS, "n_ages_covered", *cr.CASES]
-        pay = pools[option].set_index("person_id")[fields]
+    def averaged(_):
+        fields = [*AMOUNTS, *cr.CASES]
+        pay = averaged_pay.set_index("person_id")[fields]
         pay = pay.loc[people[original]].reset_index(drop=True)
         return pd.concat([pool, pay], axis=1)
 
@@ -2422,69 +1950,53 @@ def repeat_people(pop, pools, rows, domains, patch, rng):
         frame=frame,
         pool=pool,
         careers=careers,
-        separated=None if pop.separated is None else pop.separated[source],
     )
     again = {n: {k: m[source] for k, m in r.items()} for n, r in rows.items()}
     return many, again, [domain[source] for domain in domains]
 
 
-def test_new_poverty_rows_print_their_own_shares(poverty, register):
+def test_poverty_rows_print_their_own_shares(poverty, register, monkeypatch):
     pop = fuller_people(poverty[0])
     frame = pop.frame
-    results = cr.tabulate(pop, cut_settings(), register)
-    tables = print_all(results, register)
-    members = poverty_rows(pop, average_pay(pop))
-    check_people(results, tables, frame, members, [np.ones(len(frame), bool)])
+    every_row(monkeypatch)
+    results = cr.tabulate(pop, cr.SETTINGS["uniform_cut"], register)
+    rows = poverty_rows(pop, average_pay(pop))
+    everyone = [np.ones(len(frame), bool)]
+    check_people(pop, results, register, rows, everyone)
 
     def share(flag, mask):
         part = frame[mask]
         if not part.weight.sum():
             return None
-        return round(PERCENT * np.average(part[flag], weights=part.weight), 1)
+        return PERCENT * np.average(part[flag], weights=part.weight)
 
-    for table, flag, statistic in (
-        (cr.T19, "poor_baseline", "poverty_rate_current_law"),
-        (cr.T21, "poor_reform", "poverty_rate_proposal"),
-    ):
-        printed = {
-            (b["group"], b["option"]): {
-                r["key"]: r["results"][statistic]["percent"] for r in b["rows"]
-            }
-            for b in tables[table]["groups"]
-        }
-        assert printed == {
-            name: {key: share(flag, mask) for key, mask in row.items()}
-            for name, row in members.items()
-        }
-        copied = {
-            (b["group"], b["option"])
-            for b in tables[table]["groups"]
-            if b["labels"] == ["from the blind test"]
-        }
-        marital = ("boomers_marital", "boomers_gender_marital")
-        assert copied == {
-            (group, cr.MAIN)
-            for group in (cr.TOTAL, "boomers_gender", *marital)
-        }
-        # Every group has rows that print different numbers.
-        assert all(
-            len({*r.values()} - {None}) > 1
-            for (group, _), r in printed.items()
-            if group != cr.TOTAL
-        )
-        # Other averages change some number in each group that they rank.
-        for group, option in printed:
-            if option in (cr.ALL, cr.OWN_ONLY):
-                assert printed[group, option] != printed[group, cr.MAIN]
+    shown = Counter()
+    for block in results.blocks:
+        flag = {cr.T19: "poor_baseline", cr.T21: "poor_reform"}[block.table]
+        expected = [
+            share(flag, mask)
+            for (name, _), mask in printed_rows(rows, block.table).items()
+            if name == block.breakdown.name
+        ]
+        # A percent that can't be worked out closes the breakdown.
+        if None in expected:
+            assert not block.cells
+            continue
+        values = [cell.estimates[FIRST].value for cell in block.cells]
+        assert values == pytest.approx(expected, rel=1e-9)
+        # The rows have different numbers.
+        assert len({round(v, 1) for v in values}) > 1
+        shown[block.table] += 1
+    assert shown[cr.T19] == shown[cr.T21] >= 3
 
 
-def test_new_figure_rows_print_their_own_means(projected, register):
+def test_figure_rows_print_their_own_means(projected, register, monkeypatch):
     *_, replay, pop = projected
+    every_row(monkeypatch)
     results = cr.tabulate(pop, cr.SETTINGS[replay.exercise], register)
-    tables = print_all(results, register)
     frame = with_amounts(pop)
     rows = figure_rows(pop, average_pay(pop))
-    check_people(results, tables, frame, rows, recipients(pop, frame))
+    check_people(pop, results, register, rows, recipients(pop, frame))
 
     def changes(part):
         """The change in the mean benefit, and the mean of own changes."""
@@ -2495,31 +2007,26 @@ def test_new_figure_rows_print_their_own_means(projected, register):
         own = np.average(both.reform / both.base, weights=both.weight)
         return after / before - 1, own - 1
 
+    shared = results.blocks[-1]
+    assert shared.breakdown.group == cr.SHARED
     expected = {}
-    for option in (cr.MAIN, cr.POOLED, cr.ALL, cr.OWN_ONLY):
-        for key, mask in rows[cr.SHARED, option].items():
-            draws = [changes(p) for _, p in frame[mask].groupby("draw")]
-            assert len(draws) == len(pop.config.draw_indices)
-            means = np.mean(draws, axis=0)
-            expected[option, key] = [round(PERCENT * m, 1) for m in means]
-    statistics = ("ratio_of_scenario_means", "mean_of_individual_ratios")
-    assert expected == {
-        (b["option"], r["key"]): [
-            r["results"][s]["percent"] for s in statistics
+    for (name, label), mask in printed_rows(rows, cr.FIG3).items():
+        assert name == "Shared earnings"
+        draws = [changes(p) for _, p in frame[mask].groupby("draw")]
+        assert len(draws) == len(pop.config.draw_indices)
+        expected[label] = [PERCENT * m for m in np.mean(draws, axis=0)]
+    assert {cell.row.label for cell in shared.cells} == expected.keys()
+    for cell in shared.cells:
+        assert [e.statistic for e in cell.estimates] == [
+            "ratio_of_scenario_means",
+            "mean_of_individual_ratios",
         ]
-        for b in tables[cr.FIG3]["groups"]
-        for r in b["rows"]
-    }
-    # Each option changes some number.
-    for option in (cr.POOLED, cr.ALL, cr.OWN_ONLY):
-        assert any(
-            expected[option, key] != numbers
-            for (other, key), numbers in expected.items()
-            if other == cr.MAIN
+        assert [e.value for e in cell.estimates] == pytest.approx(
+            expected[cell.row.label], rel=1e-9
         )
 
 
-def test_each_option_has_its_own_averages(inputs, register):
+def test_everybody_has_their_own_averages(inputs, register):
     args, known, spouse = example_careers(inputs[0].params)
     careers, persons, params, marriages = args
     year = careers.year.min()
@@ -2536,20 +2043,7 @@ def test_each_option_has_its_own_averages(inputs, register):
     )
     own = pay[pay.index.isin(persons.person_id)].dropna(how="all")
     couple = (pay.loc[known] + pay.loc[spouse]) / HALVES
-    # Cases 3, 5 and 6: status unknown, spouse unknown, spouse's year missing.
-    unknown, unavailable, gap = persons.person_id.iloc[[2, 4, 5]]
-    main = {known: couple.mean()}
-    kept = {
-        unknown: pay[year][unknown],
-        unavailable: pay[year][unavailable],
-        gap: pay[year][gap] / HALVES,
-    }
-    expected = {
-        cr.MAIN: (own.mean(axis=1), main),
-        cr.POOLED: (own.mean(axis=1), main),
-        cr.ALL: (own.sum(axis=1) / WINDOW, {known: couple.sum() / WINDOW}),
-        cr.OWN_ONLY: (own.mean(axis=1), main | kept),
-    }
+    expected = own.mean(axis=1), {known: couple.mean()}
     # Poverty takes each income year alone, and a projection everyone at once.
     pool = persons.assign(income_year=careers.year.max())
     for config in (None, projection.TrackAConfig()):
@@ -2557,12 +2051,11 @@ def test_each_option_has_its_own_averages(inputs, register):
             pool, pool, careers, marriages, params, {}, config=config
         )
         builder = cr.Assignments(register, pop)
-        for option, averages in expected.items():
-            chosen = builder.pool(option).set_index("person_id")
-            for amount, answer in zip(AMOUNTS, averages, strict=True):
-                assert chosen[amount].dropna().to_dict() == pytest.approx(
-                    dict(answer), rel=1e-12
-                )
+        chosen = builder.pool().set_index("person_id")
+        for amount, answer in zip(AMOUNTS, expected, strict=True):
+            assert chosen[amount].dropna().to_dict() == pytest.approx(
+                dict(answer), rel=1e-12
+            )
 
 
 def print_invented_results(pop, rows, domains, settings, register, patch, rng):
@@ -2570,18 +2063,17 @@ def print_invented_results(pop, rows, domains, settings, register, patch, rng):
     # The whole parts all differ, so the rounded numbers do too.
     count = PEOPLE * EVENTS
     numbers = iter(rng.permutation(count) + rng.random(count) / HALVES)
-    asked, made = [], {}
-    assign = cr.Assignments.assign
+    made = {}
+    assign_rows = cr._assign_rows
 
-    def remember(builder, table, option):
-        asked[:] = table, option
-        return assign(builder, table, option)
+    def remember(*args):
+        # Only then does the program work out what it prints.
+        made.clear()
+        return assign_rows(*args)
 
     def tabulate(*args, **kwargs):
-        table, option = asked
-
         def statistic(group, key, name):
-            row = table, option, group, key, name
+            row = group, key, name
             if row not in made:
                 made[row] = [next(numbers) for _ in range(3)]
             value, spread, gap = made[row]
@@ -2602,189 +2094,79 @@ def print_invented_results(pop, rows, domains, settings, register, patch, rng):
             )
         )
 
-    patch.setattr(cr.Assignments, "assign", remember)
+    every_row(patch)
+    patch.setattr(cr, "_assign_rows", remember)
     patch.setattr(cr.gb, "tabulate_projection_breakdown", tabulate)
     patch.setattr(cr.gb, "tabulate_poverty_breakdown", tabulate)
     # Invented numbers can't equal the blind test's in the copied rows.
     patch.setattr(cr, "_check_age", lambda *args: None)
     patch.setattr(cr, "_check_poverty", lambda *args: None)
     results = cr.tabulate(pop, settings, register)
-    tables = print_all(results, register)
-    check_people(results, tables, pop.frame, rows, domains)
-    for entry in tables.values():
-        for block in entry["groups"]:
-            if block["group"] != cr.TOTAL:
-                assert [(r["key"], r["label"]) for r in block["rows"]] == [
-                    (r.key, r.label)
-                    for r in register.groups[block["group"]].rows
-                ]
+    tables = cr.public_document(results, register)["tables"]
+    check_people(pop, results, register, rows, domains)
     spread = "draw_sd" if pop.projection else "design_se"
-    printed = {
-        (table, block["option"], block["group"], row["key"], name): (
-            numbers["percent"],
-            numbers[spread],
-            numbers["half_sample_gap"],
-        )
-        for table, entry in tables.items()
-        for block in entry["groups"]
-        for row in block["rows"]
-        for name, numbers in row["results"].items()
-    }
+    printed = {}
+    for table, data in tables.items():
+        people = {
+            place: half_up(min((mask & d).sum() for d in domains))
+            for place, mask in printed_rows(rows, table).items()
+        }
+        assert people == {
+            (item["group"], row["label"]): row["people"]
+            for item in data["groups"]
+            for row in item["rows"]
+        }
+        for breakdown, item in zip(
+            cr.BREAKDOWNS[table], data["groups"], strict=True
+        ):
+            for i, row in enumerate(item["rows"]):
+                for name, shown in row["results"].items():
+                    printed[breakdown.group, f"row_{i}", name] = (
+                        shown["percent"],
+                        shown[spread],
+                        shown["half_sample_gap"],
+                    )
     assert printed == {
         row: (round(value, 1), round(spread, 2), round(gap, 2))
         for row, (value, spread, gap) in made.items()
     }
-    return Counter((table, name) for table, *_, name in printed)
+    return Counter(name for *_, name in printed)
 
 
 def test_poverty_rows_print_invented_results(poverty, register, monkeypatch):
     pop, rng = fuller_people(poverty[0]), random_stream(39)
-    pools = average_pay(pop)
+    pool = average_pay(pop)
     many = repeat_people(
         pop,
-        pools,
-        poverty_rows(pop, pools),
+        pool,
+        poverty_rows(pop, pool),
         [np.ones(len(pop.frame), dtype=bool)],
         monkeypatch,
         rng,
     )
-    shown = print_invented_results(
-        *many, cut_settings(), register, monkeypatch, rng
-    )
-    # 15 copied rows, 21 new ones and 57 under the other options.
-    assert shown == {
-        (cr.T19, "poverty_rate_current_law"): 15 + 21 + 57,
-        (cr.T21, "poverty_rate_proposal"): 15 + 21 + 57,
-    }
+    settings = cr.SETTINGS["uniform_cut"]
+    shown = print_invented_results(*many, settings, register, monkeypatch, rng)
+    # Six breakdowns in the first step: 2, 4, 4, 3, 4 and 5 rows.
+    assert shown == dict(poverty_rate_current_law=22, poverty_rate_proposal=22)
 
 
 def test_figure_rows_print_invented_results(projected, register, monkeypatch):
     *_, replay, pop = projected
     settings, rng = cr.SETTINGS[replay.exercise], random_stream(40)
-    pools = average_pay(pop)
+    pool = average_pay(pop)
     many = repeat_people(
         pop,
-        pools,
-        figure_rows(pop, pools),
+        pool,
+        figure_rows(pop, pool),
         recipients(pop, with_amounts(pop)),
         monkeypatch,
         rng,
     )
     shown = print_invented_results(*many, settings, register, monkeypatch, rng)
-    # Five copied rows by age. Five fifths, in the main and three options.
-    assert shown == {
-        (table, statistic): count
-        for table, count in ((cr.FIG2, 5), (cr.FIG3, 5 + 3 * 5))
-        for statistic in (
-            "ratio_of_scenario_means",
-            "mean_of_individual_ratios",
-        )
-    }
-
-
-def test_swaps_count_each_side_alone(register):
-    rng = random_stream(31)
-    sample, main = synthetic_group(register, rng)
-    first, second, *_ = (c.mask for c in main.cells)
-    # Two rows swap people. 60 join and 60 leave: each side is too few,
-    # though 120 move. 100 on each side are enough.
-    for count, dropped in ((60, {cr.ALL}), (PEOPLE, set())):
-        out, into = np.zeros_like(first), np.zeros_like(first)
-        for moved, row in ((out, first), (into, second)):
-            moved[rng.choice(np.flatnonzero(row), count, replace=False)] = True
-        changed = copy.deepcopy(main)
-        changed.option = cr.ALL
-        change_members(changed.cells[0], (first & ~out) | into, sample)
-        change_members(changed.cells[1], (second & ~into) | out, sample)
-        assert cr.hide([main, changed], sample)[1].keys() == dropped
-
-
-def test_one_failing_draw_drops_an_option(register):
-    rng = random_stream(32)
-    sample, main = synthetic_group(register, rng)
-    everyone = sample.domains[FIRST]
-    row = main.cells[FIRST].mask
-    movers = rng.choice(np.flatnonzero(row), PEOPLE, replace=False)
-    changed = copy.deepcopy(main)
-    changed.option = cr.ALL
-    left = row.copy()
-    left[movers] = False
-    change_members(changed.cells[FIRST], left, sample)
-    # In one of the draws, one of the 100 people who leave is missing.
-    fewer = everyone.copy()
-    fewer[movers[FIRST]] = False
-    for draws, dropped in (
-        ((everyone, everyone), set()),
-        ((everyone, fewer), {cr.ALL}),
-        ((fewer, everyone), {cr.ALL}),
-    ):
-        both = replace(sample, domains=draws)
-        assert cr.hide([main, changed], both)[1].keys() == dropped
-
-
-def one_leaves(block, sample, rng):
-    """An ALL_AGES copy of a block without one person of its first row."""
-    changed = copy.deepcopy(block)
-    changed.option = cr.ALL
-    mask = changed.cells[FIRST].mask.copy()
-    mask[rng.choice(np.flatnonzero(mask))] = False
-    change_members(changed.cells[FIRST], mask, sample)
-    return changed
-
-
-def test_option_dropped_in_one_group_stays_in_another(register):
-    rng = random_stream(33)
-    sample, couple = synthetic_group(register, rng)
-    own = replace(couple, group=cr.OWN)
-    blocks = [couple, replace(couple, option=cr.ALL)]
-    blocks += [own, one_leaves(own, sample, rng)]
-    blocks += [replace(b, table=cr.T21) for b in blocks]
-    results = cr.Results(cut_settings(), blocks, sample, {}, (START,))
-    document = cr.public_document(results, cr.suppress(results), register)
-    for table in (cr.T19, cr.T21):
-        entry = document["tables"][table]
-        assert [(b["group"], b["option"]) for b in entry["groups"]] == [
-            (cr.COUPLE, cr.MAIN),
-            (cr.COUPLE, cr.ALL),
-            (cr.OWN, cr.MAIN),
-        ]
-        withheld = {g: set(names) for g, names in entry["not_printed"].items()}
-        assert withheld == {cr.OWN: {cr.ALL}}
-
-
-def test_dropped_move_equal_to_a_copied_row_stops(register):
-    rng = random_stream(34)
-    sample, block = synthetic_group(register, rng)
-    estimates = tuple(
-        cr.Estimate(s, *rng.random(3)) for s in cr.PROJECTION_STATS
+    # Five ages and five fifths.
+    assert shown == dict(
+        ratio_of_scenario_means=10, mean_of_individual_ratios=10
     )
-    masks = [c.mask for c in block.cells]
-    first, second, *_ = masks
-    movers = rng.choice(np.flatnonzero(first), 61, replace=False)
-    youngest, others = np.zeros_like(first), np.zeros_like(first)
-    youngest[movers[:-1]] = True
-    others[movers[1:]] = True
-    for moved, stops in ((youngest, True), (others, False)):
-        results = figures(register, sample, masks, estimates)
-        # The finished test's first age row is 60 of the first fifth.
-        ages = results.blocks[FIRST].cells
-        change_members(ages[0], youngest, sample)
-        change_members(ages[1], second | (first & ~youngest), sample)
-        # In the other option, 60 people move up one fifth: the same 60,
-        # or 59 of them and somebody else.
-        changed = copy.deepcopy(results.blocks[-1])
-        changed.option = cr.ALL
-        change_members(changed.cells[0], first & ~moved, sample)
-        change_members(changed.cells[1], second | moved, sample)
-        results.blocks.append(changed)
-        assert cr.suppress(results).dropped.keys() == {(cr.SHARED, cr.ALL)}
-        if stops:
-            with pytest.raises(
-                common.GroupBreakdownRefusal, match="reconstructible"
-            ):
-                checked_document(results, register)
-        else:
-            checked_document(results, register)
 
 
 def test_other_payment_dates_are_refused(inputs, monkeypatch):
@@ -2810,25 +2192,6 @@ def test_other_payment_dates_are_refused(inputs, monkeypatch):
         read()
 
 
-def test_own_pay_is_explained_only_if_printed(register):
-    rng = random_stream(35)
-    sample, block = synthetic_group(register, rng)
-    estimates = tuple(
-        cr.Estimate(s, *rng.random(3)) for s in cr.PROJECTION_STATS
-    )
-    main = figures(register, sample, [c.mask for c in block.cells], estimates)
-    fifth = main.blocks[-1]
-    dropped = replace(one_leaves(fifth, sample, rng), option=cr.OWN_ONLY)
-    for option, explained in (
-        ([], False),
-        ([replace(fifth, option=cr.OWN_ONLY)], True),
-        ([dropped], False),
-    ):
-        results = replace(main, blocks=main.blocks + option)
-        document = checked_document(results, register)
-        assert ("OWN_ONLY keeps own pay" in document["earnings"]) == explained
-
-
 def test_cut_note_gives_both_sizes():
     settings = cut_settings()
     settings["model"]["rate"] = 0.2
@@ -2843,156 +2206,13 @@ def test_file_shows_both_settings_without_start_years(test, register):
     # Give each of our values a size that the report doesn't have.
     for name in settings["model"]:
         settings["model"][name] += 1
-    results = cr.Results(settings, [], None, {}, (START,))
-    document = cr.public_document(results, cr.Marks({}, {}), register)
+    results = cr.Results(settings, [], None, (START,))
+    document = cr.public_document(results, register)
     for block in ("report", "model"):
         expected = dict(settings[block])
         # Only the note says what kind of year this is.
         del expected["start_year"]
         assert document[block] == expected
-
-
-SEX_AND_MARITAL = "boomers_gender_marital"
-
-
-def separation_tables(register, sizes, apart):
-    """People in the eight sex and marital rows, some of them separated."""
-    rng = random_stream(36)
-    place = np.repeat(np.arange(len(sizes)), sizes)
-    ids = np.arange(len(place))
-    frame = pd.DataFrame(dict(person_id=ids, family_unit_id=ids, weight=1.0))
-    everyone = (np.ones(len(ids), dtype=bool),)
-    sample = cr.Sample(frame, everyone, everyone)
-    # Married women are the first row and married men the fifth.
-    separated = np.zeros(len(ids), dtype=bool)
-    for row, count in zip((0, 4), apart, strict=True):
-        separated[np.flatnonzero(place == row)[:count]] = True
-    rows = {
-        group: rng.integers(len(cr._rows(register, group)), size=len(ids))
-        for group in cr._groups(register, cr.T19)
-    }
-    changed = {
-        "boomers_gender": place // 4,
-        "boomers_marital": place % 4,
-        SEX_AND_MARITAL: place,
-    }
-    rows.update(changed)
-    blocks = []
-    for table, (statistic, _) in cr.POVERTY_STATS.items():
-        estimates = (cr.Estimate(statistic, *rng.random(3)),)
-        for option in (cr.MAIN, cr.APART):
-            for group in rows if option == cr.MAIN else changed:
-                cells = []
-                for i, key in enumerate(cr._rows(register, group)):
-                    mask = rows[group] == i
-                    if option == cr.APART:
-                        mask &= ~separated
-                    cells.append(
-                        cr.Cell(key, sample.counts(mask), estimates, mask)
-                    )
-                blocks.append(cr.Block(table, group, option, cells, {}))
-    return cr.Results(cut_settings(), blocks, sample, {}, (START,))
-
-
-@pytest.mark.parametrize(
-    "women, men, apart, hidden, dropped, stops",
-    [
-        # 40 men never married. Leaving out the separated doesn't change
-        # that row, and the finished test's file already has it.
-        (
-            (900, 300, 300, 150),
-            (900, 200, 200, 40),
-            (150, 150),
-            {"female_never_married", "male_never_married"},
-            False,
-            False,
-        ),
-        # 150 men never married, so no row is small.
-        (
-            (900, 300, 300, 150),
-            (900, 200, 200, 150),
-            (150, 150),
-            set(),
-            False,
-            False,
-        ),
-        # Too few are separated, so the option is dropped.
-        (
-            (900, 300, 300, 150),
-            (900, 200, 200, 40),
-            (40, 30),
-            {"female_never_married", "male_never_married"},
-            True,
-            False,
-        ),
-        # 60 married women aren't separated. All women who aren't, less
-        # the three rows in the finished test's file, leave those 60.
-        (
-            (360, 300, 300, 150),
-            (900, 200, 200, 150),
-            (300, 150),
-            {"female_married", "female_never_married"},
-            False,
-            True,
-        ),
-    ],
-    ids=("copied_row", "no_small_row", "dropped", "worked_out"),
-)
-def test_separated_option_and_copied_rows(
-    women, men, apart, hidden, dropped, stops, register
-):
-    results = separation_tables(register, women + men, apart)
-    marks = cr.suppress(results)
-    assert marks.hidden[SEX_AND_MARITAL] == hidden
-    assert ((SEX_AND_MARITAL, cr.APART) in marks.dropped) == dropped
-    if stops:
-        with pytest.raises(
-            common.GroupBreakdownRefusal, match="reconstructible"
-        ):
-            checked_document(results, register)
-    else:
-        checked_document(results, register)
-
-
-def test_small_row_is_checked_in_its_own_draws(register):
-    rng = random_stream(37)
-    estimates = tuple(
-        cr.Estimate(s, *rng.random(3)) for s in cr.PROJECTION_STATS
-    )
-    # The last fifth is small in the first draw only. In the first case,
-    # the fourth is empty in the second draw, so that the printed rows
-    # give the last one there, but it has 106 people. In the second case,
-    # the last age row in the finished test's file is those 48 people.
-    for fourth, stops in ((0, False), (152, True)):
-        sizes = ((300, 300, 300, 152, 48), (300, 300, 300, fourth, 106))
-        fifth = np.concatenate([np.repeat(np.arange(5), s) for s in sizes])
-        draw = np.repeat(np.arange(HALVES), [sum(s) for s in sizes])
-        ids = np.concatenate([np.arange(sum(s)) for s in sizes])
-        frame = pd.DataFrame(
-            dict(person_id=ids, family_unit_id=ids, weight=1.0)
-        )
-        draws = tuple(draw == d for d in range(HALVES))
-        sample = cr.Sample(frame, draws, draws)
-        age = rng.integers(5, size=len(ids))
-        if stops:
-            small = fifth[draws[0]] == 4
-            age[draws[0]] = np.where(
-                small, 4, rng.integers(4, size=len(small))
-            )
-        results = figures(
-            register, sample, [fifth == i for i in range(5)], estimates
-        )
-        for i, cell in enumerate(results.blocks[FIRST].cells):
-            change_members(cell, age == i, sample)
-        marks = cr.suppress(results)
-        assert marks.hidden[cr.SHARED] == {"fifth_4", "fifth_5"}
-        if stops:
-            with pytest.raises(
-                common.GroupBreakdownRefusal, match="reconstructible"
-            ):
-                checked_document(results, register)
-        else:
-            checked_document(results, register)
 
 
 def marry(inputs, person, spouse, start, **fields):
@@ -3063,7 +2283,7 @@ def check_outsider(inputs, linked, person, spouse, pay, expected, register):
     ours = pop.careers[pop.careers.person_id != spouse]
     assert ours.equals(alone.careers)
     assert set(ours.person_id) <= set(pop.pool.person_id)
-    ranks = cr.Assignments(register, pop).build(cr.SHARED, cr.MAIN).frame
+    ranks = cr.Assignments(register, pop).build(cr.SHARED).frame
     assert set(ranks.person_id) == set(pop.pool.person_id)
     return pop
 
@@ -3094,9 +2314,7 @@ def test_late_spouse_outside_the_cohort_shares_pay(inputs, register):
         spouse,
         dict(zip(years, pay, strict=True)),
         [
-            (cr.MAIN, own.mean(), both.mean(), set()),
-            (cr.ALL, own.sum() / WINDOW, both.sum() / WINDOW, set()),
-            (cr.OWN_ONLY, own.mean(), both.mean(), set()),
+            (own.mean(), both.mean(), set()),
         ],
         register,
     )
@@ -3123,7 +2341,7 @@ def test_young_spouse_outside_the_cohort_shares_pay(inputs, register):
         person,
         spouse,
         {2008: a, START: b},
-        [(cr.MAIN, own.mean(), both.mean(), set())],
+        [(own.mean(), both.mean(), set())],
         register,
     )
     assert record_of(pop, spouse) == dict(zip(years, theirs, strict=True))
@@ -3153,21 +2371,13 @@ def test_outsider_without_a_record(inputs, register, born, ages, year, case):
     pop = survey(linked, {person: pay})
     record = record_of(pop, person)
     own = adjusted_pay(inputs, person, record.items())
-    shared = own.mean()
-    if case == 6:
-        halves = pay[1986] + theirs, pay[1990]
-        halves = adjusted_pay(inputs, person, zip(years, halves, strict=True))
-        shared = halves.mean() / HALVES
     check_outsider(
         inputs,
         linked,
         person,
         spouse,
         pay,
-        [
-            (cr.MAIN, own.mean(), np.nan, {case}),
-            (cr.OWN_ONLY, own.mean(), shared, {case}),
-        ],
+        [(own.mean(), np.nan, {case})],
         register,
     )
     assert record_of(pop, spouse) == ({year: theirs} if case == 6 else {})
@@ -3210,20 +2420,14 @@ def test_age_in_the_wave_gives_a_spouse_a_record(
         adjusted_pay(inputs, person, [(y, v) for y in (2007, 2008, 2009)])
         for v in (pay, (pay + theirs) / HALVES)
     )
-    if known:
-        cases, main, kept = set(), both.mean(), both.mean()
-    else:
-        cases, main, kept = {5}, np.nan, own.mean()
+    cases, shared = (set(), both.mean()) if known else ({5}, np.nan)
     pop = check_outsider(
         inputs,
         linked,
         person,
         spouse,
         {2008: pay},
-        [
-            (cr.MAIN, own.mean(), main, cases),
-            (cr.OWN_ONLY, own.mean(), kept, cases),
-        ],
+        [(own.mean(), shared, cases)],
         register,
     )
     assert set(record_of(pop, spouse).values()) == (
@@ -3258,7 +2462,7 @@ def test_two_birth_years_give_a_spouse_no_record(inputs, register):
         person,
         spouse,
         {1990: pay},
-        [(cr.MAIN, own, np.nan, {5}), (cr.OWN_ONLY, own, own, {5})],
+        [(own, np.nan, {5})],
         register,
     )
 
@@ -3289,11 +2493,7 @@ def test_loss_of_an_outsider_is_a_year_without_pay(
         person,
         spouse,
         {1990: 100},
-        [
-            (cr.MAIN, own, both, set()),
-            (cr.ALL, own / WINDOW, both / WINDOW, set()),
-            (cr.OWN_ONLY, own, both, set()),
-        ],
+        [(own, both, set())],
         register,
     )
     # The year stays on record, as one with zero pay.
@@ -3315,7 +2515,7 @@ def test_loss_beside_skipped_years(inputs):
         adjusted_pay(inputs, person, zip(theirs, pay, strict=True)).mean()
         for pay in ([100, 100, 100, 100], [50, 50, 125, 200])
     )
-    check_averages(pop, [(person, cr.MAIN, own, both, set())])
+    check_averages(pop, [(person, own, both, set())])
 
 
 def test_loss_in_the_cohort_stops(inputs, monkeypatch):
@@ -3339,7 +2539,7 @@ def test_loss_in_the_cohort_stops(inputs, monkeypatch):
     assert record_of(pop, person) == answers[person]
     assert record_of(pop, spouse) == {1990: 0}
     with pytest.raises(ValueError, match="finite and non-negative"):
-        cr._averaged(pop, cr.MAIN, None)
+        cr._averaged(pop)
 
 
 @pytest.mark.parametrize("amount", (np.nan, np.inf, -np.inf))
@@ -3353,16 +2553,10 @@ def test_missing_or_infinite_pay_of_an_outsider_is_no_zero(inputs, amount):
     if np.isnan(amount):
         assert record_of(pop, spouse) == {1985: 300}
         own = adjusted_pay(inputs, person, [(1990, 100)]).item()
-        check_averages(
-            pop,
-            [
-                (person, cr.MAIN, own, np.nan, {6}),
-                (person, cr.OWN_ONLY, own, own / HALVES, {6}),
-            ],
-        )
+        check_averages(pop, [(person, own, np.nan, {6})])
     else:
         with pytest.raises(ValueError, match="finite and non-negative"):
-            cr._averaged(pop, cr.MAIN, None)
+            cr._averaged(pop)
 
 
 def survey_couple(cut, cut_inputs, params, monkeypatch, pay, theirs):
@@ -3418,20 +2612,14 @@ def test_loss_in_the_survey_file_is_a_year_without_pay(
     index = pop.pool.birth_year[row].item() + INDEX_AGE
     factor = params.nawi[index] / params.nawi[1990]
     own, both = max(pay[1990], 0) * factor, shared * factor
-    check_averages(
-        pop,
-        [
-            (person, cr.MAIN, own, both, set()),
-            (person, cr.ALL, own / WINDOW, both / WINDOW, set()),
-            (person, cr.OWN_ONLY, own, both, set()),
-        ],
+    check_averages(pop, [(person, own, both, set())])
+    # One year of 41 is known, and that's too short a record for a row.
+    years = cr.Assignments(register, pop).build(cr.LABOR).frame
+    assert (
+        years.loc[row, list(register.groups[cr.LABOR].inputs)]
+        .isna()
+        .all(axis=None)
     )
-    # One year of 41 is known. After a loss, it's a year without work.
-    years = cr.Assignments(register, pop).build(cr.LABOR, cr.BOUNDS).frame
-    bounds = years.loc[row, list(register.groups[cr.LABOR].inputs)]
-    low, high = bounds.iloc[FIRST]
-    worked = int(pay[1990] > 0)
-    assert (low, high) == (worked, worked + WINDOW - 1)
 
 
 @pytest.mark.parametrize("amount", (np.nan, np.inf, -np.inf))
@@ -3447,18 +2635,26 @@ def test_missing_or_infinite_pay_in_the_survey_file_stops(
         {1985: 300, 1990: amount},
     )
     with pytest.raises(ValueError, match="finite and non-negative"):
-        cr._averaged(pop, cr.MAIN, None)
+        cr._averaged(pop)
 
 
 @pytest.mark.parametrize("test", cr.SETTINGS)
 def test_file_says_once_what_a_loss_counts_as(test, register):
-    results = cr.Results(cr.SETTINGS[test], [], None, {}, (START,))
-    document = cr.public_document(results, cr.Marks({}, {}), register)
+    document = without_rows(test, register)
     rule = "A year with a loss counts as a year without pay."
     # Test 4 uses nobody's lifetime pay.
     assert str(document).count(rule) == (test != "minimum_benefit")
-    pay = f"from their own unincorporated business or farm. {rule} We take"
+    pay = f"from their own unincorporated business or farm. {rule}"
     assert (pay in document.get("earnings", "")) == (rule in str(document))
+    # In tests 1 and 3, a loss in the starting cohort is another matter.
+    exceptions = (
+        f"{rule} This concerns spouses outside the starting cohort. A loss "
+        "on the record of somebody in the cohort stops the program. If "
+        "somebody in the cohort had a loss at 21, right before a year that "
+        "the survey skipped, the skipped year's pay is the average with the "
+        "loss."
+    )
+    assert (exceptions in str(document)) == (test in cr.PROJECTIONS)
 
 
 @pytest.mark.parametrize("record", ("single", "other", "nobody", "same", None))
@@ -3494,20 +2690,10 @@ def test_spouse_record_that_disagrees(inputs, record, paid):
         for v in (pay, (pay + theirs) / HALVES)
     )
     cases = set() if paid else {5}
-    main, kept = (both, both) if paid else (np.nan, own)
     # No record at all doesn't disagree.
     if record in ("single", "other", "nobody"):
         cases.add(7)
-        main = kept = np.nan
-    ages = [v / WINDOW for v in (own, main)]
-    check_averages(
-        pop,
-        [
-            (person, cr.MAIN, own, main, cases),
-            (person, cr.ALL, *ages, cases),
-            (person, cr.OWN_ONLY, own, kept, cases),
-        ],
-    )
+    check_averages(pop, [(person, own, np.nan if cases else both, cases)])
 
 
 def test_single_spouse_of_the_cohort_disagrees(inputs):
@@ -3523,15 +2709,14 @@ def test_single_spouse_of_the_cohort_disagrees(inputs):
         adjusted_pay(inputs, who, [(1990, v)]).item()
         for who, v in ((person, pay[0]), (spouse, pay[1]))
     )
-    for option, years in ((cr.MAIN, 1), (cr.ALL, WINDOW), (cr.OWN_ONLY, 1)):
-        check_averages(
-            pop,
-            [
-                (person, option, own / years, np.nan, {7}),
-                # By their own record, the spouse is single.
-                (spouse, option, theirs / years, theirs / years, set()),
-            ],
-        )
+    check_averages(
+        pop,
+        [
+            (person, own, np.nan, {7}),
+            # By their own record, the spouse is single.
+            (spouse, theirs, theirs, set()),
+        ],
+    )
 
 
 def test_missing_index_counts_nobody_whom_another_case_leaves_out(inputs):
@@ -3549,902 +2734,30 @@ def test_missing_index_counts_nobody_whom_another_case_leaves_out(inputs):
     # One person for each case in turn, and somebody whom no other case has.
     others = np.eye(len(cr.CASES), dtype=bool)[:-1].tolist()
     others += [[False] * len(cr.CASES)] * HALVES
-    for option in (cr.MAIN, cr.ALL, cr.OWN_ONLY):
-        out = cr.averages(careers, persons, params, marriages, option)
-        # OWN_ONLY keeps the people of cases 3, 5 and 6, until this one.
-        kept = {3, 5, 6} if option == cr.OWN_ONLY else set()
-        expected = [
-            row[:-1] + [case in kept or case >= len(cr.CASES)]
-            for case, row in enumerate(others, start=1)
-        ]
-        assert out[list(cr.CASES)].to_numpy().tolist() == expected
-        assert out.shared.isna().all()
-
-
-def move_along(register, count, families, rest=0):
-    """Each row gives 100 people to the next, and ``count`` others join.
-
-    After them come ``rest`` people without a row, before or after.
-    """
-    rng = random_stream(52)
-    rows = len(register.groups[cr.SHARED].rows)
-    size = 3 * PEOPLE
-    place = np.repeat(np.arange(rows), size)
-    order = np.tile(np.arange(size), rows)
-    nowhere = np.full(rest, -1)
-    before = np.concatenate([place, np.full(count, -1), nowhere])
-    after = np.where(order < PEOPLE, (place + 1) % rows, place)
-    after = np.concatenate([after, np.zeros(count, dtype=int), nowhere])
-    ids = np.arange(len(before))
-    family = ids.copy()
-    joining = slice(len(place), len(place) + count)
-    family[joining] = len(ids) + np.arange(count) % families
-    frame = pd.DataFrame(
-        dict(person_id=ids, family_unit_id=family, weight=rng.random(len(ids)))
-    )
-    everyone = (np.ones(len(ids), dtype=bool),)
-    estimates = tuple(
-        cr.Estimate(s, *rng.random(3)) for s in cr.PROJECTION_STATS
-    )
-
-    def masks(places):
-        return [places == row for row in range(rows)]
-
-    # Every row has enough people who join and enough who leave.
-    for old, new in zip(masks(before), masks(after), strict=True):
-        assert min((old & ~new).sum(), (new & ~old).sum()) >= PEOPLE
-    sample = cr.Sample(frame, everyone, everyone)
-    return sample, masks(before), masks(after), estimates
-
-
-NOT_PRINTED = (
-    "Not printed: beside the other results, this option could show something "
-    "about a small group."
-)
-
-
-@pytest.mark.parametrize("side", ("gain", "lose"))
-@pytest.mark.parametrize(
-    "count, families, dropped",
-    [
-        (0, 1, False),
-        (1, 1, True),
-        (PEOPLE - 1, PEOPLE - 1, True),
-        (PEOPLE, FAMILIES - 1, True),
-        (PEOPLE, FAMILIES, False),
-    ],
-)
-def test_few_who_gain_or_lose_any_row_drop_an_option(
-    register, count, families, dropped, side
-):
-    sample, *rows, estimates = move_along(register, count, families)
-    main, option = rows if side == "gain" else rows[::-1]
-    results = figures(register, sample, main, estimates)
-    block = figures(register, sample, option, estimates).blocks[-1]
-    results.blocks.append(replace(block, option=cr.OWN_ONLY))
-    entry = checked_document(results, register)["tables"][cr.FIG3]
-    kept = [cr.MAIN] if dropped else [cr.MAIN, cr.OWN_ONLY]
-    assert [b["option"] for b in entry["groups"]] == kept
-    notice = {cr.SHARED: {cr.OWN_ONLY: NOT_PRINTED}} if dropped else {}
-    assert entry["not_printed"] == notice
-
-
-def smallest_unsafe_set(moves):
-    """The fewest rows that 1 to 99 people leave or join, or 0.
-
-    ``moves`` has the number of people from each row to each other row. The
-    last line and column are for no row.
-    """
-    rows = len(moves) - 1
-    for size in range(1, rows + 1):
-        for some in combinations(range(rows), size):
-            rest = [i for i in range(rows + 1) if i not in some]
-            leave = moves[np.ix_(some, rest)].sum()
-            join = moves[np.ix_(rest, some)].sum()
-            if 0 < leave < PEOPLE or 0 < join < PEOPLE:
-                return size
-    return 0
-
-
-def print_moves(register, moves):
-    """Results of a main option and an alternative with these moves."""
-    rng = random_stream(61)
-    rows = len(moves) - 1
-    before, after = np.indices(moves.shape).reshape(HALVES, -1)
-    before, after = (np.repeat(p, moves.ravel()) for p in (before, after))
-    ids = rng.permutation(len(before))
-    frame = pd.DataFrame(
-        dict(person_id=ids, family_unit_id=ids, weight=rng.random(len(ids)))
-    )
-    everyone = (np.ones(len(ids), dtype=bool),)
-    sample = cr.Sample(frame, everyone, everyone)
-    estimates = tuple(
-        cr.Estimate(s, *rng.random(3)) for s in cr.PROJECTION_STATS
-    )
-    main, option = (
-        figures(register, sample, [p == i for i in range(rows)], estimates)
-        for p in (before, after)
-    )
-    block = replace(option.blocks[-1], option=cr.OWN_ONLY)
-    main.blocks.append(block)
-    return main
-
-
-@pytest.mark.parametrize("few", (FAMILIES, PEOPLE - 1, PEOPLE))
-def test_few_who_move_between_two_pairs_of_fifths_drop_an_option(
-    register, few
-):
-    # Fifths 1 and 2 swap 110 people, and so do 4 and 5. Fifth 3 swaps a few
-    # with 2 and as many with 4. So each fifth alone has at least 100 on each
-    # side, and nobody loses their fifth. But only a few leave 1 and 2.
-    moves = np.diag([3 * PEOPLE] * 5 + [0])
-    swaps = [(0, 1, 110), (1, 2, few), (2, 3, few), (3, 4, 110)]
-    for one, other, count in swaps:
-        moves[one, other] = moves[other, one] = count
-    results = print_moves(register, moves)
-    entry = checked_document(results, register)["tables"][cr.FIG3]
-    kept = [cr.MAIN, cr.OWN_ONLY] if few == PEOPLE else [cr.MAIN]
-    assert [b["option"] for b in entry["groups"]] == kept
-    notice = {} if few == PEOPLE else {cr.SHARED: {cr.OWN_ONLY: NOT_PRINTED}}
-    assert entry["not_printed"] == notice
-
-
-def test_few_who_move_between_any_sets_of_rows_drop_an_option(register):
-    rng = random_stream(62)
-    seen = Counter()
-    # Two examples for each size of the smallest set that shows a few, and
-    # two without any such set.
-    while len(seen) < 6 or min(seen.values()) < HALVES:
-        moves = rng.choice([0, 50, PEOPLE], (6, 6), p=[0.5, 0.4, 0.1])
-        np.fill_diagonal(moves, 0)
-        size = smallest_unsafe_set(moves)
-        seen[size] += 1
-        if seen[size] > HALVES:
-            continue
-        np.fill_diagonal(moves, 3 * PEOPLE)
-        dropped = cr.suppress(print_moves(register, moves)).dropped
-        assert list(dropped) == ([(cr.SHARED, cr.OWN_ONLY)] if size else [])
-
-
-def test_the_later_of_two_alternatives_is_dropped(register):
-    # Beside the main option, 100 more people have a fifth in the first
-    # alternative, and the same 100 and one more in the second.
-    count = PEOPLE + 1
-    sample, main, last, estimates = move_along(register, count, FAMILIES)
-    ids = sample.frame.person_id.to_numpy()
-    order = ids % (3 * PEOPLE)
-    joining = ids >= len(ids) - count
-    # The first one moves the next 100 people of each fifth.
-    moving = (order >= PEOPLE) & (order < 2 * PEOPLE) & ~joining
-    first = [
-        (here & ~moving) | (before & moving)
-        for here, before in zip(main, [main[-1], *main[:-1]], strict=True)
+    out = cr.averages(careers, persons, params, marriages)
+    expected = [
+        row[:-1] + [case >= len(cr.CASES)]
+        for case, row in enumerate(others, start=1)
     ]
-    first[FIRST] = first[FIRST] | (joining & (ids != ids.max()))
-    for old, new in zip(first, last, strict=True):
-        assert min((old & ~new).sum(), (new & ~old).sum()) >= PEOPLE
-    results = figures(register, sample, main, estimates)
-    for option, masks in ((cr.OWN_ONLY, last), (cr.ALL, first)):
-        block = figures(register, sample, masks, estimates).blocks[-1]
-        results.blocks.append(replace(block, option=option))
-    assert cr.suppress(results).dropped.keys() == {(cr.SHARED, cr.OWN_ONLY)}
+    assert out[list(cr.CASES)].to_numpy().tolist() == expected
+    assert out.shared.isna().all()
 
 
-LEFT = "all left out"
-SHARE_WITHHELD = (
-    "Not printed: beside the other results, this share could show something "
-    "about a small group."
-)
-
-
-@pytest.mark.parametrize("dropped", (False, True))
-@pytest.mark.parametrize("test", ("cola", "fra68", "uniform_cut"))
-def test_shares_of_two_options_show_a_small_group(register, test, dropped):
-    # 200 people are out by case 2, 150 by case 5, and OWN_ONLY keeps 100 of
-    # the 150. Its share shows them, and so the other 50 beside case 5.
-    second, fifth = 200, FAMILIES
-    sample, main, option, _ = move_along(
-        register, PEOPLE, FAMILIES, second + fifth
-    )
-    if dropped:
-        # One person loses their fifth, so OWN_ONLY isn't printed.
-        option[FIRST] = option[FIRST].copy()
-        option[FIRST][np.flatnonzero(option[FIRST])[FIRST]] = False
-    table, group = cr.FIG3, cr.SHARED
-    if test == "uniform_cut":
-        table, group = cr.T19, cr.COUPLE
-    ids = sample.frame.person_id.to_numpy()
-    out = {
-        name: ~np.logical_or.reduce(rows)
-        for name, rows in ((cr.MAIN, main), (cr.OWN_ONLY, option))
-    }
-    in_second = ids >= len(ids) - second
-    lines = {
-        cr.MAIN: {
-            cr.CASES[1]: in_second,
-            cr.CASES[4]: out[cr.MAIN] & ~in_second,
-            LEFT: out[cr.MAIN],
-        },
-        cr.OWN_ONLY: {cr.CASES[1]: in_second, LEFT: out[cr.OWN_ONLY]},
-    }
-    blocks = []
-    for name, rows in ((cr.MAIN, main), (cr.OWN_ONLY, option)):
-        cells = [
-            cr.Cell(key, sample.counts(mask), (), mask)
-            for key, mask in zip(cr._rows(register, group), rows, strict=True)
-        ]
-        shares = {n: sample.share(m)[FIRST] for n, m in lines[name].items()}
-        blocks.append(cr.Block(table, group, name, cells, shares))
-        blocks[-1].lines = lines[name]
-    settings = cr.SETTINGS[test]
-    results = cr.Results(settings, blocks, sample, {}, (START,))
-    document = cr.public_document(results, cr.suppress(results), register)
-    printed = {
-        (b["option"], name): share == SHARE_WITHHELD
-        for b in document["tables"][table]["groups"]
-        for name, share in b["left_out_percent"].items()
-    }
-    # The two projections have the same people, and the other file may print
-    # OWN_ONLY. No other file has the people of the uniform cut.
-    withheld = not dropped or test != "uniform_cut"
-    expected = {
-        (cr.MAIN, cr.CASES[1]): withheld,
-        (cr.MAIN, cr.CASES[4]): withheld,
-        (cr.MAIN, LEFT): False,
-    }
-    if not dropped:
-        expected |= {
-            (cr.OWN_ONLY, cr.CASES[1]): True,
-            (cr.OWN_ONLY, LEFT): False,
-        }
-    assert printed == expected
-
-
-def print_shares(register, sizes, groups, absent=0):
-    """Print the shares of people in blocks of these sizes.
-
-    ``groups`` gives the numbers of the blocks behind each line of a group.
-    Five more people are behind every line, but they get no benefit. If
-    ``absent`` isn't zero, that many people of the last block aren't there
-    in a second draw.
-    """
-    rng = random_stream(53)
-    place = np.repeat(np.arange(len(sizes) + 1), [*sizes, 5])
-    unpaid = place == len(sizes)
-    ids = np.arange(len(place))
-    frame = pd.DataFrame(
-        dict(person_id=ids, family_unit_id=ids, weight=rng.random(len(ids)))
-    )
-    everyone = (~unpaid,)
-    if absent:
-        everyone += (ids < sum(sizes) - absent,)
-    sample = cr.Sample(frame, everyone, everyone)
-    blocks = []
-    for group, lines in groups.items():
-        masks = {n: np.isin(place, of) | unpaid for n, of in lines.items()}
-        shares = {n: sample.share(m)[FIRST] for n, m in masks.items()}
-        rows = [
-            cr.Cell(key, sample.counts(everyone[0]), (), everyone[0])
-            for key in cr._rows(register, group)
-        ]
-        blocks.append(cr.Block(cr.T19, group, cr.MAIN, rows, shares))
-        blocks[-1].lines = masks
-    results = cr.Results(cut_settings(), blocks, sample, {}, (START,))
-    document = cr.public_document(results, cr.suppress(results), register)
-    printed = {
-        (b["group"], name): share
-        for b in document["tables"][cr.T19]["groups"]
-        for name, share in b["left_out_percent"].items()
-    }
-    weights = np.bincount(place, frame.weight)[:-1]
-    return printed, weights / weights.sum()
-
-
-@pytest.mark.parametrize(
-    "sizes, groups, withheld",
-    [
-        # Case 2 has 500 of the 502 people left out.
-        (
-            [1000, 500, 2],
-            {cr.COUPLE: {2: [1], 5: [2], LEFT: [1, 2]}},
-            {(cr.COUPLE, 2)},
-        ),
-        ([1000, 500, 100], {cr.COUPLE: {2: [1], 5: [2], LEFT: [1, 2]}}, set()),
-        # Cases 1 and 2 have all but 30 of them.
-        (
-            [1000, 150, 200, 30],
-            {cr.COUPLE: {1: [1], 2: [2], 5: [3], LEFT: [1, 2, 3]}},
-            {(cr.COUPLE, 2)},
-        ),
-        # Both shares together exceed that of all left out by 40 people's.
-        (
-            [1000, 300, 40, 300],
-            {cr.COUPLE: {5: [1, 2], 6: [2, 3], LEFT: [1, 2, 3]}},
-            {(cr.COUPLE, 6)},
-        ),
-        # Three cases share 20 people two by two. Added up, they exceed the
-        # share of all left out by those 60.
-        (
-            [1000, 100, 150, 120, 20, 20, 20],
-            {
-                cr.COUPLE: {
-                    3: [1, 4, 6],
-                    5: [2, 4, 5],
-                    6: [3, 5, 6],
-                    LEFT: [1, 2, 3, 4, 5, 6],
-                }
-            },
-            {(cr.COUPLE, 6)},
-        ),
-        # Here it's by 100 people.
-        (
-            [1000, 100, 150, 120, 34, 33, 33],
-            {
-                cr.COUPLE: {
-                    3: [1, 4, 6],
-                    5: [2, 4, 5],
-                    6: [3, 5, 6],
-                    LEFT: [1, 2, 3, 4, 5, 6],
-                }
-            },
-            set(),
-        ),
-        # 40 people meet all three cases, so the sum counts them twice too
-        # often. That's 80 people, and with 60 of them it's 120.
-        (
-            [1000, 150, 150, 150, 40],
-            {
-                cr.COUPLE: {
-                    3: [1, 4],
-                    5: [2, 4],
-                    6: [3, 4],
-                    LEFT: [1, 2, 3, 4],
-                }
-            },
-            {(cr.COUPLE, 6)},
-        ),
-        (
-            [1000, 150, 150, 150, 60],
-            {
-                cr.COUPLE: {
-                    3: [1, 4],
-                    5: [2, 4],
-                    6: [3, 4],
-                    LEFT: [1, 2, 3, 4],
-                }
-            },
-            set(),
-        ),
-        # Nobody has a case that OWN_ONLY keeps, so the last one goes.
-        (
-            [1000, 100, 150, 120, 20, 20, 20],
-            {
-                cr.COUPLE: {
-                    2: [1, 4, 6],
-                    4: [2, 4, 5],
-                    7: [3, 5, 6],
-                    LEFT: [1, 2, 3, 4, 5, 6],
-                }
-            },
-            {(cr.COUPLE, 7)},
-        ),
-        # Another 100 people are left out without a case, such as separated
-        # people. So 150 people with two cases make the sum only 50 too high,
-        # and that's no group.
-        (
-            [1000, 100, 150, 120, 50, 50, 50, 100],
-            {
-                cr.COUPLE: {
-                    3: [1, 4, 6],
-                    5: [2, 4, 5],
-                    6: [3, 5, 6],
-                    LEFT: [1, 2, 3, 4, 5, 6, 7],
-                }
-            },
-            set(),
-        ),
-        # Case 4 has no number, so the sum tells nothing.
-        (
-            [1000, 100, 150, 120, 20, 20, 20, 60],
-            {
-                cr.COUPLE: {
-                    3: [1, 4, 6],
-                    4: [7],
-                    5: [2, 4, 5],
-                    6: [3, 5, 6],
-                    LEFT: [1, 2, 3, 4, 5, 6, 7],
-                }
-            },
-            set(),
-        ),
-        # With 99 people there, the 529 left out are 39 more than the other
-        # cases add up to. So case 4 would have at least 39.
-        (
-            [1000, 100, 150, 120, 20, 20, 20, 99],
-            {
-                cr.COUPLE: {
-                    3: [1, 4, 6],
-                    4: [7],
-                    5: [2, 4, 5],
-                    6: [3, 5, 6],
-                    LEFT: [1, 2, 3, 4, 5, 6, 7],
-                }
-            },
-            {(cr.COUPLE, LEFT)},
-        ),
-        # One person meets cases 5 and 6, which have 140 and 130 people. So
-        # case 7 would have at least 359 - 270 = 89.
-        (
-            [1000, 139, 129, 1, 90],
-            {cr.COUPLE: {5: [1, 3], 6: [2, 3], 7: [4], LEFT: [1, 2, 3, 4]}},
-            {(cr.COUPLE, LEFT)},
-        ),
-        # Here it's at least 271 - 270 = 1, and "fewer" says that too.
-        (
-            [1000, 139, 129, 1, 2],
-            {cr.COUPLE: {5: [1, 3], 6: [2, 3], 7: [4], LEFT: [1, 2, 3, 4]}},
-            set(),
-        ),
-        # Cases 3 and 7 have 101 people together, so each at least 2.
-        (
-            [1000, 310, 99, 2],
-            {cr.COUPLE: {5: [1], 3: [2], 7: [3], LEFT: [1, 2, 3]}},
-            {(cr.COUPLE, LEFT)},
-        ),
-        (
-            [1000, 310, 99, 1],
-            {cr.COUPLE: {5: [1], 3: [2], 7: [3], LEFT: [1, 2, 3]}},
-            set(),
-        ),
-        # Case 6 is withheld, so it has at least 100 of the 119. Then only 1
-        # to 19 people would be left out for other reasons alone.
-        (
-            [364, 8, 104, 5, 2],
-            {cr.COUPLE: {5: [1], 6: [2, 4], 7: [3, 4], LEFT: [1, 2, 3, 4]}},
-            {(cr.COUPLE, 6), (cr.COUPLE, LEFT)},
-        ),
-        # Here it can be 99, and that's all that "fewer" says.
-        (
-            [1000, 150, 49],
-            {cr.COUPLE: {2: [1], 5: [2], LEFT: [1, 2]}},
-            {(cr.COUPLE, 2)},
-        ),
-        # Everybody left out is few too, and the file says "fewer" twice.
-        ([1000, 60], {cr.COUPLE: {5: [1], LEFT: [1]}}, set()),
-        # OWN_ONLY may print case 7 as well, so case 5 goes.
-        (
-            [1000, 100, 150, 120, 20, 20, 20],
-            {
-                cr.COUPLE: {
-                    3: [1, 4, 6],
-                    5: [2, 4, 5],
-                    7: [3, 5, 6],
-                    LEFT: [1, 2, 3, 4, 5, 6],
-                }
-            },
-            {(cr.COUPLE, 5)},
-        ),
-        # Only 60 people have a row.
-        ([60, 900], {cr.EDUCATION: {LEFT: [1]}}, {(cr.EDUCATION, LEFT)}),
-        # 50 people have an average of their own pay, but no shared one.
-        (
-            [1000, 120, 50],
-            {cr.OWN: {LEFT: [1]}, cr.COUPLE: {LEFT: [1, 2]}},
-            {(cr.COUPLE, LEFT)},
-        ),
-    ],
-    ids=(
-        "case",
-        "enough",
-        "cases",
-        "overlap",
-        "several",
-        "several_enough",
-        "three_cases",
-        "three_cases_enough",
-        "several_own",
-        "several_and_others",
-        "several_few",
-        "several_few_more",
-        "few",
-        "few_enough",
-        "two_few",
-        "two_few_enough",
-        "not_printed",
-        "not_printed_enough",
-        "all_few",
-        "several_other_option",
-        "nearly_all",
-        "two_groups",
-    ),
-)
-def test_share_that_shows_a_small_group_is_withheld(
-    register, sizes, groups, withheld
-):
-    named = {
-        group: {
-            name if name == LEFT else cr.CASES[name - 1]: blocks
-            for name, blocks in lines.items()
-        }
-        for group, lines in groups.items()
-    }
-    printed, weights = print_shares(register, sizes, named)
-    expected = {}
-    for group, lines in groups.items():
-        for name, blocks in lines.items():
-            case = name if name == LEFT else cr.CASES[name - 1]
-            share = round(PERCENT * weights[blocks].sum())
-            if sum(sizes[i] for i in blocks) < PEOPLE:
-                share = "fewer than 100 people"
-            if (group, name) in withheld:
-                share = SHARE_WITHHELD
-            expected[group, case] = share
-    assert printed == expected
-
-
-def test_people_of_several_cases_show_beside_another_option():
-    # In both options, 120 people meet cases 4 and 7. In the main one, 60 more
-    # meet another two of the four cases, 12 for each pair. So the cases add
-    # up to 180 people too many there and to 120 in OWN_ONLY.
-    sizes = [1000, 120, 100, 100, 150, 150, 12, 12, 12, 12, 12]
-    behind = {
-        3: [4, 6, 7, 8],
-        4: [1, 2, 7, 9],
-        5: [5, 6, 9, 10],
-        7: [1, 3, 8, 10],
-    }
-    place = np.repeat(np.arange(len(sizes)), sizes)
-    ids = np.arange(len(place))
-    everyone = (np.ones(len(ids), dtype=bool),)
-    frame = pd.DataFrame(dict(person_id=ids, family_unit_id=ids, weight=1.0))
-    sample = cr.Sample(frame, everyone, everyone)
-    blocks = []
-    for option, numbers, more in (
-        (cr.MAIN, (3, 4, 5, 7), 180),
-        (cr.OWN_ONLY, (4, 7), 120),
-    ):
-        # The other cases are nobody's.
-        lines = {
-            case: np.isin(place, behind[n] if n in numbers else [])
-            for n, case in enumerate(cr.CASES, start=1)
-        }
-        out = np.logical_or.reduce(list(lines.values()))
-        assert sum(mask.sum() for mask in lines.values()) == out.sum() + more
-        lines[LEFT] = out
-        blocks.append(cr.Block(cr.T19, cr.COUPLE, option, [], {}, lines=lines))
-    # OWN_ONLY prints cases 4 and 7 itself.
-    withheld = {(cr.COUPLE, cr.MAIN, cr.CASES[4])}
-    assert cr._withhold(blocks, sample) == withheld
-
-
-@pytest.mark.parametrize(
-    "group, sizes, zero, others, families, poor, hidden",
-    [
-        # 45 of the 60 people without a fifth are poor.
-        ("OWN", None, False, 60, 60, 45, 1),
-        ("COUPLE", None, False, 60, 60, 45, 1),
-        # 120 people without a fifth, and 4 of them poor, or all but 4.
-        ("OWN", None, False, 120, 120, 4, 1),
-        ("OWN", None, False, 120, 120, 116, 1),
-        ("OWN", None, False, PEOPLE, FAMILIES - 1, 50, 1),
-        ("OWN", None, False, PEOPLE, FAMILIES, 50, 0),
-        ("OWN", None, False, 0, 1, 0, 0),
-        # The smallest fifth has nobody poor. So with it, the 5 poor people
-        # without a fifth would still show.
-        ("OWN", None, True, 60, 60, 5, 2),
-        # A small fifth never goes alone, and two that are small together
-        # don't pass because of the people without a fifth.
-        ("OWN", (205, 204, 203, 202, 95), False, 60, 60, 45, 2),
-        ("OWN", (205, 204, 203, 50, 45), False, 60, 60, 45, 5),
-        # The file doesn't give the weight of these rows.
-        ("EDUCATION", (205, 204, 203), False, 60, 60, 45, 0),
-    ],
-)
-def test_few_without_a_fifth_hide_a_fifth(
-    register, group, sizes, zero, others, families, poor, hidden
-):
-    group = getattr(cr, group)
-    sizes = sizes or (205, 204, 203, 202, 201)
-    place = np.repeat(np.arange(len(sizes) + 1), [*sizes, others])
-    without = place == len(sizes)
-    ids = np.arange(len(place))
-    order = ids - np.searchsorted(place, place)
-    # Every row has 20 poor people, or the last one none.
-    count = np.array([20] * (len(sizes) - 1) + [0 if zero else 20, poor])
-    poverty = order < count[place]
-    frame = pd.DataFrame(
-        dict(
-            person_id=ids,
-            family_unit_id=np.where(without, -1 - order % families, ids),
-            weight=1.0,
-            poor_baseline=poverty,
-            poor_reform=poverty,
-        )
-    )
-    everyone = (np.ones(len(ids), dtype=bool),)
-    sample = cr.Sample(frame, everyone, everyone)
-    blocks = []
-    for table, (statistic, _) in cr.POVERTY_STATS.items():
-        cells = [
-            cr.Cell(
-                key,
-                sample.counts(place == i),
-                (cr.Estimate(statistic, 0.5, 0.5, 0.5),),
-                place == i,
-            )
-            for i, key in enumerate(cr._rows(register, group))
-        ]
-        blocks.append(cr.Block(table, group, cr.MAIN, cells, {}))
-    results = cr.Results(cut_settings(), blocks, sample, {}, (START,))
-    document = cr.public_document(results, cr.suppress(results), register)
-    # The rows are in order of their size, and the smallest ones go.
-    keys = list(cr._rows(register, group))
-    for table in document["tables"].values():
-        (block,) = table["groups"]
-        shown = [row["key"] for row in block["rows"] if "results" in row]
-        assert shown == keys[: len(keys) - hidden]
-
-
-def test_few_without_a_fifth_in_one_option_hide_it_in_all(register):
-    # 160 people have no fifth. OWN_ONLY gives 100 of them the first one.
-    place = np.repeat(np.arange(7), [205, 204, 203, 202, 201, PEOPLE, 60])
-    ids = np.arange(len(place))
-    poverty = ids % 4 == 0
-    frame = pd.DataFrame(
-        dict(
-            person_id=ids,
-            family_unit_id=ids,
-            weight=1.0,
-            poor_baseline=poverty,
-            poor_reform=poverty,
-        )
-    )
-    everyone = (np.ones(len(ids), dtype=bool),)
-    sample = cr.Sample(frame, everyone, everyone)
-    keys = list(cr._rows(register, cr.COUPLE))
-    blocks = []
-    for option, first in ((cr.MAIN, (0,)), (cr.OWN_ONLY, (0, 5))):
-        cells = []
-        for i, key in enumerate(keys):
-            mask = np.isin(place, first) if i == 0 else place == i
-            estimate = cr.Estimate(cr.gb.POVERTY_RATE_PROPOSAL, 0.5, 0.5, 0.5)
-            cells.append(cr.Cell(key, sample.counts(mask), (estimate,), mask))
-        blocks.append(cr.Block(cr.T21, cr.COUPLE, option, cells, {}))
-    assert cr.hide(blocks[:1], sample) == (set(), {})
-    assert cr.hide(blocks, sample) == ({keys[-1]}, {})
-
-
-@pytest.mark.parametrize("absent", (0, 1))
-def test_small_group_in_one_draw_withholds_a_share(register, absent):
-    # 100 people are left out by case 5 alone, or 99 in the second draw.
-    lines = {cr.CASES[1]: [1], cr.CASES[4]: [2], LEFT: [1, 2]}
-    sizes = [1000, 500, PEOPLE]
-    printed, _ = print_shares(register, sizes, {cr.COUPLE: lines}, absent)
-    second, fifth, everybody = printed.values()
-    assert (second == SHARE_WITHHELD) == bool(absent)
-    assert (fifth == "fewer than 100 people") == bool(absent)
-    assert isinstance(everybody, int)
-
-
-@pytest.mark.parametrize(
-    "sizes, lines, absent, printed",
-    [
-        # Case 2 is withheld. 199 people are left out, or 198 in one draw.
-        ([1000, 150, 49], {2: [1], 5: [2]}, 0, True),
-        ([1000, 150, 49], {2: [1], 5: [2]}, 1, False),
-        # Case 7 has at least 2 people, or at least 1 in one draw.
-        ([1000, 139, 129, 1, 3], {5: [1, 3], 6: [2, 3], 7: [4]}, 0, False),
-        ([1000, 139, 129, 1, 3], {5: [1, 3], 6: [2, 3], 7: [4]}, 1, False),
-    ],
-)
-def test_one_draw_withholds_everybody_left_out(
-    register, sizes, lines, absent, printed
-):
-    named = {cr.CASES[n - 1]: blocks for n, blocks in lines.items()}
-    named[LEFT] = list(range(1, len(sizes)))
-    shares, _ = print_shares(register, sizes, {cr.COUPLE: named}, absent)
-    share = shares[cr.COUPLE, LEFT]
-    assert isinstance(share, int) if printed else share == SHARE_WITHHELD
-
-
-def test_everybody_left_out_goes_in_one_option_alone():
-    # OWN_ONLY has cases 1, 4 and 7, with 90, 140 and 130 people. One person
-    # meets 4 and 7, so case 1 would have at least 89. In the main option,
-    # everybody left out meets case 5, so the share says nothing of case 1.
-    place = np.repeat(np.arange(6), [1000, 139, 129, 1, 90, 200])
-    behind = {1: [4], 4: [1, 3], 7: [2, 3], 5: [1, 2, 3, 4, 5]}
-    ids = np.arange(len(place))
-    everyone = (np.ones(len(ids), dtype=bool),)
-    frame = pd.DataFrame(dict(person_id=ids, family_unit_id=ids, weight=1.0))
-    blocks = []
-    for option, numbers in ((cr.MAIN, (1, 4, 5, 7)), (cr.OWN_ONLY, (1, 4, 7))):
-        lines = {cr.CASES[n - 1]: np.isin(place, behind[n]) for n in numbers}
-        lines[LEFT] = np.logical_or.reduce(list(lines.values()))
-        blocks.append(cr.Block(cr.T19, cr.COUPLE, option, [], {}, lines=lines))
-    sample = cr.Sample(frame, everyone, everyone)
-    withheld = {(cr.COUPLE, cr.OWN_ONLY, LEFT)}
-    assert cr._withhold(blocks, sample) == withheld
-
-
-@pytest.mark.parametrize(
-    "option, stops", ((cr.MAIN, False), (cr.OWN_ONLY, True))
-)
-def test_left_out_without_a_case_that_excludes_stops(register, option, stops):
-    sample, block = synthetic_group(register, random_stream(59))
-    missing = block.cells[FIRST].mask
-    frame = sample.frame.assign(
-        observation_id=sample.frame.person_id, sex="male"
-    )
-    # Case 5 leaves people out of the main option alone.
-    for number, case in enumerate(cr.CASES, start=1):
-        frame[case] = missing & (number == 5)
+@pytest.mark.parametrize("case", range(1, 9))
+def test_no_fifth_without_a_reason_stops(register, case):
+    ids = np.arange(PEOPLE)
+    missing = ids < EVENTS
+    frame = pd.DataFrame(dict(person_id=ids, observation_id=ids))
+    for number, name in enumerate(cr.CASES, start=1):
+        frame[name] = missing & (number == case)
     builder = cr.Assignments(
         register, cr.Population(frame, frame, None, (), None, {})
     )
-    builder.pools[option] = frame
-    about = (
-        cr.COUPLE,
-        SimpleNamespace(unclassified_mask=lambda group: missing),
-        builder,
-        option,
-        replace(sample, frame=frame),
-    )
-    if stops:
-        with pytest.raises(common.GroupBreakdownRefusal, match="unexplained"):
-            cr._coverage(*about)
-    else:
-        shares, _ = cr._coverage(*about)
-        assert shares[cr.CASES[4]] == shares[LEFT] > FIRST
-
-
-def show_small_group(lines, sizes):
-    """Whether sums and differences of these shares give 1 to 99 people."""
-    known = np.array([np.ones(len(sizes)), *lines], dtype=int)
-    # A block without people tells nothing.
-    known = np.unique(known[:, sizes > 0], axis=0)
-    sizes = sizes[sizes > 0]
-    times = np.array(list(product(range(-2, 3), repeat=len(known))))
-    sums = times @ known
-    people = sums[np.isin(sums, (0, 1)).all(axis=1)] @ sizes
-    return ((people > 0) & (people < PEOPLE)).any()
-
-
-def say_too_much(shares, sizes):
-    """Whether all left out narrows down a case without a number.
-
-    ``sizes`` has the people behind each share. "Fewer" says 1 to 99, and
-    the other notice 100 or more.
-    """
-    cases = shares.keys() - {LEFT}
-    whole, most = sizes[LEFT], PEOPLE - 1
-    if any(shares[n] == SHARE_WITHHELD for n in cases):
-        # That case has 100 people or more. So how many others can there be?
-        return not any(whole - n >= most for n in range(PEOPLE, whole + 1))
-    few = sum(shares[n] == "fewer than 100 people" for n in cases)
-    rest = whole - sum(sizes[n] for n in cases if isinstance(shares[n], int))
-    # Which sizes can one of the few have, if the others have up to 99 each?
-    fits = [n for n in range(1, PEOPLE) if n + (few - 1) * most >= rest]
-    return few > 0 and len(fits) < most
-
-
-def test_printed_shares_never_show_a_small_group(register):
-    rng = random_stream(54)
-    counts = Counter()
-    narrowed = 0
-    for _ in range(PEOPLE):
-        # Four cases that can overlap, and some people whom none leaves out.
-        cases = rng.integers(2, size=(4, 6))
-        cases[:, FIRST] = 0
-        sizes = rng.choice([0, 1, 60, 99, 100, 250, 600], 6)
-        sizes[FIRST] = rng.choice([50, 500])
-        names = [*rng.choice(cr.CASES, 4, replace=False), LEFT]
-        lines = dict(zip(names, [*cases, cases.any(axis=0)], strict=True))
-        groups = {n: np.flatnonzero(line) for n, line in lines.items()}
-        shares, _ = print_shares(register, sizes, {cr.COUPLE: groups})
-        shares = {name: share for (_, name), share in shares.items()}
-        shown = [lines[n] for n in names if isinstance(shares[n], int)]
-        assert not show_small_group(shown, sizes)
-        people = {n: lines[n] @ sizes for n in names}
-        too_much = say_too_much(shares, people)
-        assert not (too_much and isinstance(shares[LEFT], int))
-        if too_much and shares[LEFT] == SHARE_WITHHELD:
-            # The program looked at the cases beside this share.
-            shown.append(lines[LEFT])
-            narrowed += 1
-        for name, share in shares.items():
-            few = share == "fewer than 100 people"
-            assert few == (0 < people[name] < PEOPLE)
-            if share == SHARE_WITHHELD and not (too_much and name == LEFT):
-                # Beside the printed ones, this share would show some group.
-                assert show_small_group([*shown, lines[name]], sizes)
-            counts[type(share), few] += 1
-    # Every kind of line has come up.
-    assert len(counts) == 3 and narrowed
-
-
-def test_two_people_who_alone_gain_a_fifth_stay_hidden(
-    projected, register, monkeypatch
-):
-    config, _, replay, pop = projected
-    # 1,000 people who never married, 400 without a marriage history and two
-    # whose spouse has no record. The two have a quarter of all the weight,
-    # so with them every fifth loses or gains at least 100 people.
-    single, absent = 1000, 400
-    weight = np.repeat([1.0, 5.0, 500.0], [single, absent, 2])
-    place = np.arange(single + absent + 2)
-    pay = place + 1.0
-    pay[-2:] = 500.5, 900.5
-    ids = random_stream(55).permutation(len(place))
-    year, birth = 1990, 1950
-    pool = pd.DataFrame(
-        dict(person_id=ids, birth_year=birth, weight=weight, birth_cohort=1950)
-    )
-    careers = pd.DataFrame(dict(person_id=ids, year=year, earnings=pay))
-    history = (
-        pop.marriages[FIRST]
-        .iloc[[FIRST, FIRST]]
-        .assign(
-            person_id=ids[-2:],
-            spouse_person_id=len(ids) + np.arange(2),
-            marriage_order=1,
-            start_year=1980,
-            episode_end_year=pd.NA,
-            separation_year=pd.NA,
-            how_ended="intact",
-        )
-    )
-    with_history = set(ids) - set(ids[single : single + absent])
-    paid = random_stream(56).uniform(1, 2, (HALVES, len(ids)))
-    component = pop.config.components[FIRST]
-    people = pool.drop(columns="birth_cohort").assign(
-        family_unit_id=ids,
-        age=END - birth,
-        beneficiary_base=True,
-        beneficiary_reform=True,
-        benefit_base=paid[0],
-        benefit_reform=paid[1],
-        benefit_components=[
-            {component: dict(base=a, reform=b)} for a, b in paid.T
-        ],
-    )
-    frame = pd.concat(
-        [people.assign(draw=draw) for draw in config.draw_indices],
-        ignore_index=True,
-    )
-    invented = replace(
-        pop,
-        frame=frame,
-        pool=pool,
-        careers=careers,
-        marriages=(history, with_history),
-    )
-    monkeypatch.setattr(cr, "_check_age", lambda *args: None)
-    settings = cr.SETTINGS[replay.exercise]
-    results = cr.tabulate(invented, settings, register)
-    moved = {
-        side.sum() // len(config.draw_indices)
-        for option in results.blocks
-        if option.option == cr.OWN_ONLY
-        for main in results.blocks
-        if main.group == cr.SHARED and main.option == cr.MAIN
-        for a, b in zip(main.cells, option.cells, strict=True)
-        for side in (a.mask & ~b.mask, b.mask & ~a.mask)
-    }
-    assert min(moved - {FIRST}) >= PEOPLE
-    entry = checked_document(results, register)["tables"][cr.FIG3]
-    assert entry["not_printed"] == {cr.SHARED: {cr.OWN_ONLY: NOT_PRINTED}}
-    # Case 2 leaves out half of the weight, and the two another quarter.
-    expected = dict.fromkeys(cr.CASES, FIRST) | {
-        cr.CASES[1]: SHARE_WITHHELD,
-        cr.CASES[4]: "fewer than 100 people",
-        LEFT: 75,
-    }
-    assert [b["option"] for b in entry["groups"]] == [
-        cr.MAIN,
-        cr.POOLED,
-        cr.ALL,
-    ]
-    assert all(b["left_out_percent"] == expected for b in entry["groups"])
+    builder.averaged = frame
+    cr._check_reasons(builder, frame, missing)
+    # One more person, and none of the eight reasons fits.
+    with pytest.raises(common.GroupBreakdownRefusal, match="unexplained"):
+        cr._check_reasons(builder, frame, ids <= EVENTS)
 
 
 def test_undated_marriage_leaves_the_status_unknown(inputs):
@@ -4463,13 +2776,12 @@ def test_undated_marriage_leaves_the_status_unknown(inputs):
     ):
         linked = marry(inputs, person, spouse, start, **fields)
         pop = survey(linked, {person: pay})
-        check_averages(pop, [(person, cr.MAIN, own, shared, cases)])
+        check_averages(pop, [(person, own, shared, cases)])
 
 
 @pytest.mark.parametrize("test", cr.PROJECTIONS)
 def test_file_names_both_sources_of_the_wage_index(test, register):
-    results = cr.Results(cr.SETTINGS[test], [], None, {}, (START,))
-    document = cr.public_document(results, cr.Marks({}, {}), register)
+    document = without_rows(test, register)
     first = tr2008_runner._TR2008_AWI_FIRST_YEAR
     assert document["inputs"]["SSA parameters: wages"]["released"] == (
         f"From {first} on, the wage index comes from the Trustees Report "
@@ -4481,12 +2793,14 @@ def test_file_names_both_sources_of_the_wage_index(test, register):
 def test_file_says_that_the_finished_test_has_no_unknown_sex(
     cut, cut_inputs, register
 ):
-    results = cr.Results(cut_settings(), [], None, {}, (START,))
-    document = cr.public_document(results, cr.Marks({}, {}), register)
+    document = without_rows("uniform_cut", register)
     assert document["marriage"] == (
-        "Separated counted as married. The finished test leaves out people "
-        "whose sex isn't on record. If there were any, they would be in "
-        "Total only."
+        "Separated counted as married. We copy marital status from the "
+        "finished test. It comes from the person's marriage history. If "
+        "that's missing or unclear, a household relationship on record can "
+        "show that somebody is married. The finished test leaves out people "
+        "whose sex isn't on record. If there were any, the program would "
+        "stop."
     )
     person = cut.members.person_id.iloc[FIRST]
     records = cut_inputs.death_records
@@ -4498,3 +2812,1637 @@ def test_file_says_that_the_finished_test_has_no_unknown_sex(
     assert set(cut.members.person_id) - set(cohort.observations.person_id) == {
         person
     }
+
+
+# The output rule: which numbers a file prints. These people are made up, and
+# the answers are worked out by hand.
+
+RULE = """
+1, 3 | A. Age in 2030 (Figure 2) | 50–61 · 62–64 · 65–69 · 70–79 · 80+ | 50–64 · 65–69 · 70–79 · 80+ | 50–64 · 65+ | can't happen
+1, 3 | B. Shared earnings (Figure 3) | lowest · second · middle · fourth · highest | lowest two · middle · highest two | lowest two · highest three | "no fifth"; middle
+2 | C. Sex | women · men | none | none | can't happen
+2 | D. Marital status | married · widowed · divorced · never married | married · widowed · divorced or never married | married · not married | "not known"; never married
+2 | E. Race and ethnicity | White · Black · Hispanic · other | White · Black · Hispanic or other | White · Black, Hispanic or other | "no answer"; other
+2 | F. Years of schooling | 0–11 · 12–15 · 16+ | 0–11 · 12+ | 0–15 · 16+ | "no answer"; 12–15
+2 | G. Years in the labor force | under 20 · 20–29 · 30–34 · 35+ | under 30 · 30–34 · 35+ | under 30 · 30+ | "record too short"; 20–29
+2 | H. Own earnings | lowest · second · middle · fourth · highest | lowest two · middle · highest two | lowest two · highest three | "no fifth"; middle
+4 | I. Sex (Table 6) | men · women | all | none | point 6
+"""
+NOT_PRINTED = (
+    "Not printed: too few people or cases in a row, even after merging."
+)
+UNDER_HALF = "Under half of the people have a fifth. We draw no conclusion."
+FILES = {
+    "cola": (cr.FIG2, cr.FIG3),
+    "fra68": (cr.FIG2, cr.FIG3),
+    "uniform_cut": (cr.T19, cr.T21),
+    "minimum_benefit": (cr.T6,),
+}
+# The columns of each table, in the rule's order.
+COLUMNS = {
+    cr.FIG2: ["ratio_of_scenario_means", "mean_of_individual_ratios"],
+    cr.FIG3: ["ratio_of_scenario_means", "mean_of_individual_ratios"],
+    cr.T19: ["poverty_rate_current_law"],
+    cr.T21: ["poverty_rate_proposal"],
+    cr.T6: ["option_3", "option_2", "option_5", "option_4"],
+}
+BLIND, POST_HOC = "from the blind test", "post hoc"
+
+
+def capital(text):
+    return text[0].upper() + text[1:]
+
+
+def rule_table():
+    """Each table's breakdowns: the name, the steps, and the joining row."""
+    found = {table: [] for tables in FILES.values() for table in tables}
+    for line in RULE.strip().splitlines():
+        tests, title, *steps, without = line.split(" | ")
+        letter, name = title.split(". ")
+        name = name.split(" (")[0]
+
+        def label(words, fifths=letter in "BH"):
+            if fifths:
+                many = words.endswith(("two", "three"))
+                words += " fifths" if many else " fifth"
+            return capital(words)
+
+        steps = [
+            [label(words) for words in step.split(" · ")]
+            for step in steps
+            if step != "none"
+        ]
+        own = joins = None
+        if without.startswith('"'):
+            own, joins = without.split("; ")
+            own, joins = own.strip('"'), label(joins)
+        tables = {
+            "1, 3": [cr.FIG2 if letter == "A" else cr.FIG3],
+            "2": [cr.T19, cr.T21],
+            "4": [cr.T6],
+        }[tests]
+        for table in tables:
+            found[table].append((name, steps, own, joins))
+    return found
+
+
+# Wages never grow here, so averages are easy.
+FLAT = SSAParameters(
+    nawi=dict.fromkeys(range(1951, 2100), 1.0),
+    wage_base=dict.fromkeys(range(1951, 2100), 1.0),
+    # The averages use none of these.
+    pia_factors=(0.9, 0.32, 0.15),
+    fra_months_by_birth_year=[],
+    early_monthly_rates=(0.0, 0.0),
+    early_first_bracket_months=36,
+    pe_us_revision="invented",
+)
+
+
+def nobody_married(marriages, ids):
+    return marriages.iloc[:0], set(ids)
+
+
+# In 2005, everybody of 50 to 85 in 2030 was 25 to 60 years old.
+PAY_YEAR = 2005
+AGES = 55, 63, 67, 75, 85
+# The fewest random halves that give a gap between them.
+SPLITS = 0, 1
+
+
+def projected_people(people, base, reform):
+    """People of a projection, with the fifth and the age that we want.
+
+    ``people`` has a row for each person: ``fifth`` (nothing for none),
+    ``age``, ``family`` and ``weight``. ``base`` and ``reform`` have their
+    benefits, one row for each draw. Others who are dead by 2030 fill up the
+    fifths, for each has a fifth of the weight.
+    """
+    n = len(people)
+    base, reform = np.atleast_2d(base), np.atleast_2d(reform)
+    ids = np.arange(n) + 1000
+    known = people.fifth.dropna().astype(int)
+    size = known.value_counts().max()
+    dead = np.repeat(
+        np.arange(1, 6), [size - (known == k).sum() for k in range(1, 6)]
+    )
+    ranked = np.concatenate([known.to_numpy(), dead])
+    owners = np.concatenate(
+        [ids[people.fifth.notna()], 90000 + np.arange(len(dead))]
+    )
+    order = pd.Series(ranked).groupby(ranked).cumcount()
+    careers = pd.DataFrame(
+        dict(person_id=owners, year=PAY_YEAR, earnings=ranked * 1e4 + order)
+    )
+    pool = pd.DataFrame(
+        dict(
+            person_id=np.concatenate([ids, owners[len(known) :]]),
+            birth_year=np.concatenate(
+                [END - people.age, np.full(len(dead), 1950)]
+            ).astype(int),
+            weight=np.concatenate([people.weight, np.ones(len(dead))]),
+            # Rank everybody together.
+            birth_cohort=1940,
+        )
+    )
+    draws = range(len(base))
+    config = cr.profile.ColaAgeProfileConfig(
+        draw_indices=draws,
+        allow_membership_difference=True,
+        floor_seeds=SPLITS,
+    )
+    component = config.components[FIRST]
+    frame = pd.concat(
+        [
+            pd.DataFrame(
+                dict(
+                    draw=draw,
+                    person_id=ids,
+                    family_unit_id=people.family.to_numpy(),
+                    birth_year=(END - people.age).to_numpy(),
+                    age=people.age.to_numpy(),
+                    weight=people.weight.to_numpy(float),
+                    beneficiary_base=base[draw] > 0,
+                    beneficiary_reform=reform[draw] > 0,
+                    benefit_base=base[draw],
+                    benefit_reform=reform[draw],
+                    benefit_components=[
+                        {component: dict(base=a, reform=b)}
+                        for a, b in zip(base[draw], reform[draw], strict=True)
+                    ],
+                )
+            )
+            for draw in draws
+        ],
+        ignore_index=True,
+    )
+    return cr.Population(
+        frame,
+        pool,
+        careers,
+        nobody_married(EPISODES, pool.person_id),
+        FLAT,
+        cr.profile.tabulate_cola_age_profile(
+            frame, data_provenance=cr.gb.INVENTED, config=config
+        ),
+        config=config,
+    )
+
+
+# An empty list of marriages.
+EPISODES = pd.DataFrame(
+    columns=[
+        "person_id",
+        "marriage_order",
+        "start_year",
+        "spouse_person_id",
+        "episode_end_year",
+        "separation_year",
+        "how_ended",
+    ]
+)
+
+
+def in_fifths(sizes, *, without=0, families=None):
+    """So many people in each fifth and without one, with five equal ages."""
+    count = [*sizes, without]
+    fifth = np.repeat([1, 2, 3, 4, 5, np.nan], count)
+    place = np.concatenate([np.arange(n) for n in count])
+    family = np.arange(len(fifth))
+    if families:
+        last = len(fifth) - without
+        family[last:] = last + np.arange(without) % families
+    return pd.DataFrame(
+        dict(
+            fifth=fifth,
+            age=np.array(AGES)[place % 5],
+            family=family,
+            weight=1.0,
+        )
+    )
+
+
+def projection_file(test, register, people, base=None, reform=None):
+    if base is None:
+        base = np.full(len(people), 1000.0)
+    if reform is None:
+        reform = np.asarray(base) * 0.99
+    pop = projected_people(people, base, reform)
+    results = cr.tabulate(pop, cr.SETTINGS[test], register)
+    return results, finished(results, register)
+
+
+BIRTH = 1940
+
+
+def cut_people(n, **fields):
+    """People of test 2. ``fields`` replaces what everybody has here.
+
+    By default, half are women, and marital status, race and schooling have
+    equal groups. ``worked`` counts the years with pay, on a record of 21
+    years. Nothing for it, as by default, is a record of one year, and so too
+    short. ``pay`` is the average over the record. Nothing for it is no
+    record at all.
+    """
+    i = np.arange(n)
+    people = pd.DataFrame(
+        dict(
+            sex=np.where(i % 2, "male", "female"),
+            marital=np.array(MARITAL)[i // 2 % 4],
+            race=np.array(RACES)[i // 2 % 4],
+            school=np.array([10.0, 13.0, 16.0])[i // 2 % 3],
+            worked=np.nan,
+            pay=i // 2 + 100.0,
+            before=i % 5 == 0,
+            after=i % 5 < 2,
+            family=i,
+            weight=1.0,
+        )
+    ).assign(**fields)
+    frame = pd.DataFrame(
+        dict(
+            observation_id=[f"{j}:x" for j in i],
+            person_id=i,
+            family_unit_id=people.family,
+            weight=people.weight.astype(float),
+            sex=people.sex,
+            marital_status=people.marital,
+            marital_status_4=people.marital,
+            race_ethnicity_report4=people.race,
+            education_years=people.school,
+            birth_year=BIRTH,
+            income_year=BIRTH + 67,
+            last_year=BIRTH + 67,
+            stratum=i % 3,
+            cluster=i % 6,
+            poor_baseline=people.before.astype(bool),
+            poor_reform=people.after.astype(bool),
+        )
+    )
+    first = BIRTH + FIRST_AGE
+    seen = np.where(people.worked.isna(), 1, 21)
+    records = [
+        (person, first + age, pay * years / worked if age < worked else 0.0)
+        for person, pay, worked, years in zip(
+            i, people.pay, people.worked.fillna(1), seen, strict=True
+        )
+        if not np.isnan(pay)
+        for age in range(years)
+    ]
+    design = frame[["stratum", "cluster"]].drop_duplicates()
+    return cr.Population(
+        frame,
+        frame,
+        pd.DataFrame(records, columns=["person_id", "year", "earnings"]),
+        nobody_married(EPISODES, i),
+        FLAT,
+        ut.tabulate_uniform_cut(
+            frame,
+            data_provenance=cr.gb.INVENTED,
+            config=ut.TabulationConfig(floor_seeds=SPLITS),
+            design=design,
+        ),
+        design=design,
+    )
+
+
+RACES = "White, non-hispanic", "Black, non-hispanic", "Hispanic", "Other"
+MARITAL = "married", "widowed", "divorced", "never_married"
+
+
+def cut_file(register, n, **fields):
+    pop = cut_people(n, **fields)
+    results = cr.tabulate(pop, cr.SETTINGS["uniform_cut"], register)
+    return results, finished(results, register)
+
+
+def table_6(men, women, unknown=0, receiving=(0.2, 0.3), numbers=None):
+    """The finished test's Table 6, with these people and percents."""
+    people = dict(men=men, women=women, all=men + women + unknown)
+    cells = []
+    for option in (2, 3, 4, 5):
+        for place, (row, n) in enumerate(people.items()):
+            share, error, gap = (numbers or {}).get(
+                (option, row), (10.0 * option + place + 0.04, 1.114, 2.226)
+            )
+            get = receiving[place] if row != "all" else 0.25
+            get = get[option] if isinstance(get, dict) else get
+            cells.append(
+                dict(
+                    option=option,
+                    row=row,
+                    defined=True,
+                    unweighted_n=n,
+                    unweighted_receiving=(
+                        get if isinstance(get, int) else round(get * n)
+                    ),
+                    weighted_n=float(n),
+                    share_percent=share,
+                    design_se=None if error is None else dict(se=error),
+                    floor=dict(mean=gap),
+                )
+            )
+    counts = {
+        k: dict(unweighted=n, weighted=float(n)) for k, n in people.items()
+    }
+    return {
+        "rows": {
+            "MS0": {"tabulation": dict(cells=cells, n_column=counts)},
+        }
+    }
+
+
+def minimum_file(register, *args, **fields):
+    results = cr.minimum_results(
+        table_6(*args, **fields), cr.SETTINGS["minimum_benefit"]
+    )
+    return results, finished(results, register)
+
+
+def entry(document, table, name):
+    return cr._single(document["tables"][table]["groups"], group=name)
+
+
+def lines(document, table, name):
+    """Label, people and percents of each row, or the sentence instead."""
+    item = entry(document, table, name)
+    if "not_printed" in item:
+        assert item == dict(group=name, not_printed=NOT_PRINTED)
+        return NOT_PRINTED
+    return [
+        (
+            row["label"],
+            row["people"],
+            *(v["percent"] for v in row["results"].values()),
+        )
+        for row in item["rows"]
+    ]
+
+
+def labels(document, table, name):
+    found = lines(document, table, name)
+    return found if found == NOT_PRINTED else [row[0] for row in found]
+
+
+FIVE = [
+    f"{w} fifth" for w in ("Lowest", "Second", "Middle", "Fourth", "Highest")
+]
+MIDDLE_JOINED = [*FIVE[:2], "Middle fifth, or no fifth", *FIVE[3:]]
+THREE = [
+    "Lowest two fifths",
+    "Middle fifth, or no fifth",
+    "Highest two fifths",
+]
+TWO = ["Lowest two fifths", "Highest three fifths, or no fifth"]
+
+
+def test_first_step_that_is_enough_for_fifths(register):
+    people = in_fifths((120, 90, 130, 110, 140))
+    results, document = projection_file("cola", register, people)
+    assert [
+        row[:2] for row in lines(document, cr.FIG3, "Shared earnings")
+    ] == [
+        ("Lowest two fifths", 200),
+        ("Middle fifth, or no fifth", 150),
+        ("Highest two fifths", 250),
+    ]
+    # In a second draw, only 99 people of the middle fifth are paid.
+    base = np.full((HALVES, len(people)), 1000.0)
+    base[1, np.flatnonzero(people.fifth == 3)[99:]] = 0
+    results, document = projection_file("cola", register, people, base)
+    assert [
+        row[:2] for row in lines(document, cr.FIG3, "Shared earnings")
+    ] == [
+        ("Lowest two fifths", 200),
+        # 99 + 110 + 140 people.
+        ("Highest three fifths, or no fifth", 350),
+    ]
+
+
+def test_people_without_a_fifth_get_a_row_or_join(register):
+    for families, expected in (
+        (50, [*((label, 300) for label in FIVE), ("No fifth", 100)]),
+        (
+            49,
+            [
+                (label, 400 if "Middle" in label else 300)
+                for label in MIDDLE_JOINED
+            ],
+        ),
+    ):
+        people = in_fifths([300] * 5, without=100, families=families)
+        _, document = projection_file("fra68", register, people)
+        shown = lines(document, cr.FIG3, "Shared earnings")
+        assert [row[:2] for row in shown] == expected
+
+
+def by_race(before, after, sizes=(300, 110, 40, 33)):
+    """483 people by race, of whom so many are poor before and after.
+
+    A fifth size, if there's one, is for people without an answer.
+    """
+    order = np.concatenate([np.arange(n) for n in sizes])
+    races = np.array([*RACES, None], dtype=object)[: len(sizes)]
+    return dict(
+        n=sum(sizes),
+        race=np.repeat(races, sizes),
+        before=order < np.repeat(before, sizes),
+        after=order < np.repeat(after, sizes),
+    )
+
+
+def test_both_poverty_tables_or_table_19_alone(register):
+    race = "Race and ethnicity"
+    _, document = cut_file(register, **by_race((30, 12, 5, 2), (45, 19, 8, 3)))
+    merged = "Black, Hispanic or other, or no answer"
+    assert lines(document, cr.T19, race) == [
+        ("White", 300, 10.0),
+        (merged, 200, 10.4),
+    ]
+    assert lines(document, cr.T21, race) == [
+        ("White", 300, 15.0),
+        (merged, 200, 16.4),
+    ]
+    # Now the cut makes 3 + 3 + 1 people of the second row poor.
+    _, document = cut_file(register, **by_race((30, 12, 5, 2), (45, 15, 8, 3)))
+    assert lines(document, cr.T19, race) == [
+        ("White", 300, 10.0),
+        (merged, 200, 10.4),
+    ]
+    assert lines(document, cr.T21, race) == NOT_PRINTED
+
+
+def half_up(count):
+    """The nearest 50, and a tie goes up."""
+    return int(np.floor(count / 50 + 0.5)) * 50
+
+
+def cola_people():
+    """Two draws. Ages of 50 to 61 are few, and so are those without a fifth."""
+    people = in_fifths((220, 230, 240, 250, 260), without=60)
+    young = np.flatnonzero(people.age == 55)
+    people.loc[young[80:], "age"] = 63
+    base = np.full((HALVES, len(people)), 1000.0)
+    # In the second draw, every eleventh person isn't paid.
+    base[1, ::11] = 0
+    # The loss is 1 percent in the lowest fifth and 5 in the highest.
+    lost = people.fifth.fillna(6).to_numpy() / PERCENT
+    return people, base, base * (1 - lost)
+
+
+def fra68_people():
+    """300 people without a fifth, who have three quarters of the weight."""
+    people = in_fifths((200, 210, 220, 230, 240), without=300)
+    people.loc[people.fifth.isna(), "weight"] = 11.0
+    base = np.full(len(people), 1000.0)
+    reform = base * 0.9
+    # 30 people get a benefit only with the change, 40 others only without.
+    base[:30], reform[30:70] = 0, 0
+    return people, base, reform
+
+
+def cut_fields(n=840):
+    """Somebody lacks each kind of answer, and 5 people move by schooling."""
+    i = np.arange(n)
+    before, after = i % 5 == 0, i % 5 < 2
+    new = np.cumsum(after & ~before) * (after & ~before)
+    school = np.array([10.0, 13.0, 16.0])[i // 2 % 3]
+    school[new > 0] = 13.0
+    school[(0 < new) & (new <= 5)] = 10.0
+    school[(5 < new) & (new <= 10)] = 16.0
+    school[i % 40 == 6] = np.nan
+    race = np.array(RACES)[i // 2 % 4].astype(object)
+    race[-200:] = None
+    marital = np.array(MARITAL)[i // 2 % 4].astype(object)
+    marital[i % 40 == 9] = "unclassified"
+    worked = np.array([5.0, 12.0, 16.0, 21.0])[i // 2 % 4]
+    worked[i % 40 == 12] = np.nan
+    pay = i // 2 + 100.0
+    pay[i % 60 == 13] = np.nan
+    worked[i % 60 == 13] = np.nan
+    return dict(
+        n=n,
+        before=before,
+        after=after,
+        school=school,
+        race=race,
+        marital=marital,
+        worked=worked,
+        pay=pay,
+    )
+
+
+FOUR = {}
+
+
+def four_files(register):
+    """One finished file for each test. A failure comes back in every call."""
+    if not FOUR:
+        made = {}
+        for test, people in (("cola", cola_people), ("fra68", fra68_people)):
+            made[test] = projection_file(test, register, *people())
+        made["uniform_cut"] = cut_file(register, **cut_fields())
+        made["minimum_benefit"] = minimum_file(register, 750, 950)
+        FOUR.update(made)
+    return FOUR
+
+
+def features():
+    """What each breakdown of each table sorts by, for every person."""
+    cola, fra68 = cola_people()[FIRST], fra68_people()[FIRST]
+    fields = cut_fields()
+    n = fields.pop("n")
+    cut = pd.DataFrame(fields)
+    # Every fifth of the people below somebody's average adds one.
+    below = (cut.pay.rank(method="min") - 1) / cut.pay.notna().sum()
+    tables = {}
+    for test, people in (("cola", cola), ("fra68", fra68)):
+        tables[test, cr.FIG2] = {"Age in 2030": people.age}
+        tables[test, cr.FIG3] = {"Shared earnings": people.fifth}
+    boomers = {
+        "Sex": pd.Series(np.arange(n) % 2),
+        "Marital status": cut.marital,
+        "Race and ethnicity": cut.race,
+        "Years of schooling": cut.school,
+        "Years in the labor force": cut.worked,
+        "Own earnings": 1 + np.floor(5 * below),
+    }
+    tables["uniform_cut", cr.T19] = tables["uniform_cut", cr.T21] = boomers
+    return tables
+
+
+def who(test):
+    """The numbers of everybody whom the test's main row counts, by draw."""
+    if test == "uniform_cut":
+        return [np.arange(cut_fields()["n"])]
+    people, base, reform = (cola_people if test == "cola" else fra68_people)()
+    paid = (np.atleast_2d(base) > 0) | (np.atleast_2d(reform) > 0)
+    return [np.flatnonzero(draw) + 1000 for draw in paid]
+
+
+def places(results, block):
+    """Each printed person's number and row, one series for each draw."""
+    frame = results.sample.frame
+    draws = frame.draw if "draw" in frame else pd.Series(FIRST, frame.index)
+    found = []
+    for number in draws.unique():
+        rows = [
+            pd.Series(c.row.label, frame.person_id[c.mask & (draws == number)])
+            for c in block.cells
+        ]
+        found.append(pd.concat(rows))
+    return found
+
+
+def printed_blocks(files):
+    """Every table of the four files that has rows, with its block."""
+    for test, (results, _) in files.items():
+        for block in results.blocks:
+            if block.cells:
+                yield test, results, block
+
+
+def test_rule_01_tables(register):
+    rule = rule_table()
+    assert list(cr.BREAKDOWNS) == list(rule)
+    for table, breakdowns in rule.items():
+        ours = cr.BREAKDOWNS[table]
+        assert [b.name for b in ours] == [name for name, *_ in breakdowns]
+        for breakdown, (_, steps, own, joins) in zip(
+            ours, breakdowns, strict=True
+        ):
+            for apart in (False, True)[: 2 if own else 1]:
+                expected = []
+                for step in steps:
+                    if apart:
+                        expected.append([*step, capital(own)])
+                        continue
+                    # The people without a group join the last label that can
+                    # hold their row: its own, or a merged one.
+                    first = steps[FIRST]
+                    left, rows = first.index(joins) if own else None, []
+                    for label, width in zip(
+                        step, widths(first, step), strict=True
+                    ):
+                        inside = left is not None and 0 <= left < width
+                        rows.append(f"{label}, or {own}" if inside else label)
+                        left = None if left is None else left - width
+                    expected.append(rows)
+                assert [
+                    [row.label for row in rows]
+                    for rows in breakdown.rows(apart)
+                ] == expected
+    for test, (_, document) in four_files(register).items():
+        assert list(document["tables"]) == list(FILES[test])
+        for table in FILES[test]:
+            shown = document["tables"][table]["groups"]
+            assert [b["group"] for b in shown] == [r[0] for r in rule[table]]
+
+
+def test_rule_01_ages_in_the_third_step(register):
+    # Too few are 62 to 64, 70 to 79, or 80 and older.
+    people = in_fifths((102,) * 5)
+    people["age"] = np.repeat(AGES, (150, 90, 150, 60, 60))
+    _, document = projection_file("cola", register, people)
+    shown = lines(document, cr.FIG2, "Age in 2030")
+    # The first row holds 150 + 90 people, and the second 150 + 60 + 60.
+    assert [row[:2] for row in shown] == [("50–64", 250), ("65+", 250)]
+
+
+def test_rule_01_race_in_the_second_step(register):
+    # Too few are Hispanic, too few are in the row for others, and too few
+    # gave no answer. Together they have a row.
+    sizes = 200, 200, 50, 60, 90
+    some = by_race((40, 60, 10, 10, 20), (60, 80, 20, 20, 30), sizes)
+    _, document = cut_file(register, **some)
+    assert lines(document, cr.T19, "Race and ethnicity") == [
+        ("White", 200, 20.0),
+        ("Black", 200, 30.0),
+        # 50 + 60 + 90 people.
+        ("Hispanic or other, or no answer", 200, 20.0),
+    ]
+
+
+def test_rule_01_marital_status_in_the_second_step(register):
+    # Too few are divorced. They join those who never married.
+    sizes = 200, 200, 50, 110
+    some = by_race((40, 60, 10, 22), (60, 80, 20, 44), sizes)
+    del some["race"]
+    marital = np.repeat(MARITAL, sizes)
+    _, document = cut_file(register, marital=marital, **some)
+    assert lines(document, cr.T19, "Marital status") == [
+        ("Married", 200, 20.0),
+        ("Widowed", 200, 30.0),
+        # 50 + 110 people, of whom 32 are poor.
+        ("Divorced or never married, or not known", 150, 20.0),
+    ]
+
+
+def widths(first, step):
+    """How many of the first step's rows each label of a step holds."""
+    sizes = {
+        (5, 5): [1] * 5,
+        (5, 4): [2, 1, 1, 1],
+        (5, 3): [2, 1, 2],
+        (5, 2): [2, 3],
+        (4, 4): [1] * 4,
+        (3, 3): [1] * 3,
+        (2, 2): [1] * 2,
+        (2, 1): [2],
+    }
+    if (len(first), len(step)) in sizes:
+        return sizes[len(first), len(step)]
+    return {
+        ("Married", "Widowed", "Divorced or never married"): [1, 1, 2],
+        ("Married", "Not married"): [1, 3],
+        ("White", "Black", "Hispanic or other"): [1, 1, 2],
+        ("White", "Black, Hispanic or other"): [1, 3],
+        ("0–11", "12+"): [1, 2],
+        ("0–15", "16+"): [2, 1],
+        ("Under 30", "30–34", "35+"): [2, 1, 1],
+        ("Under 30", "30+"): [2, 2],
+    }[tuple(step)]
+
+
+def test_rule_02_columns(register):
+    files = four_files(register)
+    for test, (_, document) in files.items():
+        spread = "draw_sd" if test in cr.PROJECTIONS else "design_se"
+        for table in FILES[test]:
+            rows = [
+                row
+                for item in document["tables"][table]["groups"]
+                for row in item.get("rows", [])
+            ]
+            assert rows
+            for row in rows:
+                assert list(row) == ["label", "people", "source", "results"]
+                assert list(row["results"]) == COLUMNS[table]
+                for numbers in row["results"].values():
+                    assert list(numbers) == [
+                        "percent",
+                        spread,
+                        "half_sample_gap",
+                    ]
+    # The lowest fifth of the smaller COLA loses 1 percent, or 10 of 1,000.
+    lowest = lines(files["cola"][1], cr.FIG3, "Shared earnings")[FIRST]
+    assert lowest == ("Lowest fifth", 200, -1.0, -1.0)
+    # Of 300 women, 60 are poor before the cut and 90 after it. Of 300 men,
+    # 30 and 150.
+    place = np.arange(600) // 2
+    man = np.arange(600) % 2 == 1
+    _, document = cut_file(
+        register,
+        600,
+        before=place < np.where(man, 30, 60),
+        after=place < np.where(man, 150, 90),
+    )
+    assert lines(document, cr.T19, "Sex") == [
+        ("Women", 300, 20.0),
+        ("Men", 300, 10.0),
+    ]
+    assert lines(document, cr.T21, "Sex") == [
+        ("Women", 300, 30.0),
+        ("Men", 300, 50.0),
+    ]
+    # Table 6 has options 3, 2, 5 and 4, with percents of their own.
+    assert lines(files["minimum_benefit"][1], cr.T6, "Sex") == [
+        ("Men", 750, 30.0, 20.0, 50.0, 40.0),
+        ("Women", 950, 31.0, 21.0, 51.0, 41.0),
+    ]
+
+
+def test_rule_03_everybody_once(register):
+    files = four_files(register)
+    for test, results, block in printed_blocks(files):
+        if test == "minimum_benefit":
+            assert [c.counts[FIRST].people for c in block.cells] == [750, 950]
+            continue
+        for shown, everybody in zip(
+            places(results, block), who(test), strict=True
+        ):
+            assert sorted(shown.index) == sorted(everybody)
+    for _, document in files.values():
+        for table in document["tables"].values():
+            for item in table["groups"]:
+                names = [row["label"] for row in item.get("rows", [])]
+                assert not {"Total", "All", "Everybody"} & {*names}
+                assert len(set(names)) == len(names) != 1
+    # The file says no more about people than each row's number.
+    text = json.dumps(files["uniform_cut"][1])
+    assert "weight_total" not in text and '"weight' not in text
+    assert text.count('"people"') == 1 + sum(
+        len(b.cells) for b in files["uniform_cut"][0].blocks
+    )
+
+    # Somebody in two rows, or in none, stops the program.
+    results, document = files["fra68"]
+    for place, change in ((0, True), (1, False)):
+        wrong = copy.deepcopy(results)
+        cells = wrong.blocks[-1].cells
+        person = np.flatnonzero(cells[1].mask)[FIRST]
+        cells[place].mask[person] = change
+        with pytest.raises(common.GroupBreakdownRefusal, match="two|other"):
+            cr.recount(document, wrong)
+
+
+def fifths_of(register, *args, test="cola", **fields):
+    """The labels by shared earnings, for so many people in each fifth."""
+    paid = {k: fields.pop(k) for k in ("base", "reform") if k in fields}
+    people = in_fifths(*args, **fields)
+    _, document = projection_file(test, register, people, **paid)
+    return labels(document, cr.FIG3, "Shared earnings")
+
+
+def test_rule_04_enough_people(register):
+    def fifths(*args, **fields):
+        return fifths_of(register, *args, **fields)
+
+    # 100 people are enough, and 99 aren't.
+    assert fifths((100, 100, 100, 100, 100)) == MIDDLE_JOINED
+    assert fifths((100, 100, 100, 100, 99)) == THREE
+    # The smallest draw decides, though the average of 99 and 151 is 125.
+    sizes = (150, 150, 150, 150, 151)
+    base = np.full((HALVES, sum(sizes)), 1000.0)
+    base[1, -52:] = 0
+    assert fifths(sizes, base=base) == THREE
+    # 120 people are paid without the change and 120 with it, but only 99
+    # of them in both cases.
+    base = np.full(sum((141, 150, 150, 150, 150)), 1000.0)
+    reform = base * 0.9
+    base[:21], reform[21:42] = 0, 0
+    paid = dict(base=base, reform=reform, test="fra68")
+    assert fifths((141, 150, 150, 150, 150), **paid) == THREE
+    # The highest fifth is empty.
+    assert fifths((150, 150, 150, 150, 0)) == THREE
+
+    # 50 families are enough, and 49 aren't.
+    def families(number):
+        family = np.arange(600)
+        women = family % 2 == 0
+        family[women] = 1000 + 2 * (np.arange(300) % number)
+        _, document = cut_file(register, 600, family=family)
+        return labels(document, cr.T19, "Sex")
+
+    assert families(50) == ["Women", "Men"]
+    assert families(49) == NOT_PRINTED
+    # Test 4 counts no families, so there only people count.
+    for men, expected in ((100, ["Men", "Women"]), (99, ["All"])):
+        _, document = minimum_file(register, men, 500, receiving=(20, 100))
+        assert labels(document, cr.T6, "Sex") == expected
+
+
+def by_sex(register, *women):
+    """Which tables print women and men, if so many women are poor."""
+    before, after, left = (*women, 0)[:3]
+    place = np.arange(600) // 2
+    woman = np.arange(600) % 2 == 0
+    _, document = cut_file(
+        register,
+        600,
+        # Among men, 100 are poor in both tables. ``left`` women are poor
+        # only before the cut.
+        before=np.where(woman, place < before, place < 100),
+        after=np.where(woman, (left <= place) & (place < after), place < 100),
+    )
+    return tuple(
+        lines(document, table, "Sex") != NOT_PRINTED
+        for table in (cr.T19, cr.T21)
+    )
+
+
+@pytest.mark.parametrize(
+    "women, tables",
+    [
+        # None or at least 10 are poor, and so many aren't.
+        ((0, 0), (True, True)),
+        ((9, 9), (False, False)),
+        ((10, 10), (True, True)),
+        ((290, 290), (True, True)),
+        ((291, 291), (False, False)),
+        ((300, 300), (True, True)),
+        # Only after the cut, the 9 or 291 close Table 21 alone.
+        ((0, 9), (True, False)),
+        ((280, 291), (True, False)),
+        # The cut makes so many poor.
+        ((30, 39), (True, False)),
+        ((30, 40), (True, True)),
+        # It takes so many out of poverty, and 20 others in.
+        ((40, 60, 7), (True, False)),
+        ((40, 60, 10), (True, True)),
+    ],
+)
+def test_rule_05_enough_cases(register, women, tables):
+    assert by_sex(register, *women) == tables
+
+
+@pytest.mark.parametrize(
+    "receiving, expected",
+    [
+        (0, ["Men", "Women"]),
+        (9, ["All"]),
+        (10, ["Men", "Women"]),
+        (190, ["Men", "Women"]),
+        (191, ["All"]),
+        (200, ["Men", "Women"]),
+        # Under one option alone.
+        ({2: 50, 3: 50, 4: 9, 5: 50}, ["All"]),
+    ],
+)
+def test_rule_05_enough_cases_in_table_6(register, receiving, expected):
+    _, document = minimum_file(register, 200, 500, receiving=(receiving, 100))
+    assert labels(document, cr.T6, "Sex") == expected
+
+
+def test_rule_06_without_a_group(register):
+    # 100 people without a group are enough for a row, and 99 join another.
+    # The other 540 are enough for every row of the first step.
+    i = np.arange(640)
+    fields = dict(
+        n=640,
+        marital=np.array(MARITAL)[i // 2 % 4],
+        race=np.array(RACES)[i // 2 % 4].astype(object),
+        school=np.array([10.0, 13.0, 16.0])[i // 2 % 3],
+        worked=np.array([5.0, 12.0, 16.0, 21.0])[i // 2 % 4],
+        pay=i // 2 + 100.0,
+    )
+    names = dict(
+        marital=("Marital status", "unclassified", "not known"),
+        race=("Race and ethnicity", None, "no answer"),
+        school=("Years of schooling", np.nan, "no answer"),
+        worked=("Years in the labor force", np.nan, "record too short"),
+        pay=("Own earnings", np.nan, "no fifth"),
+    )
+    rule = {name: rest for name, *rest in rule_table()[cr.T19]}
+    for count in (100, 99, 0):
+        changed = {}
+        for field, (_, code, _) in names.items():
+            changed[field] = fields[field].astype(object)
+            changed[field][:count] = code
+            if field in ("school", "worked", "pay"):
+                changed[field] = changed[field].astype(float)
+        # Without any pay on record, the record is too short as well.
+        _, document = cut_file(register, **(fields | changed))
+        for name, _, without in names.values():
+            (first, *_), own, joins = rule[name]
+            assert own == without
+            assert labels(document, cr.T19, name) == (
+                [*first, capital(own)]
+                if count == 100
+                else [
+                    f"{label}, or {own}" if label == joins else label
+                    for label in first
+                ]
+            )
+            assert labels(document, cr.T21, name) == labels(
+                document, cr.T19, name
+            )
+    # Without an age or a sex, the program stops.
+    people = in_fifths([150] * 5)
+    people.loc[FIRST, "age"] = 49
+    with pytest.raises(common.GroupBreakdownRefusal, match="no age or sex"):
+        projection_file("cola", register, people)
+    # One person of unknown sex in the finished test's Table 6.
+    for unknown, expected in ((0, ["Men", "Women"]), (1, ["All"])):
+        _, document = minimum_file(register, 750, 950, unknown)
+        assert labels(document, cr.T6, "Sex") == expected
+    assert lines(document, cr.T6, "Sex") == [
+        ("All", 1700, 32.0, 22.0, 52.0, 42.0)
+    ]
+
+
+def test_rule_07_merging(register):
+    def fifths(*args, **fields):
+        return fifths_of(register, *args, **fields)
+
+    # Every step is enough here, and the first one is taken.
+    assert fifths((200, 200, 200, 200, 200)) == MIDDLE_JOINED
+    # Only the second fifth is small. Its neighbors merge too.
+    assert fifths((200, 50, 200, 200, 200)) == THREE
+    # The middle is small, so the second step isn't enough either.
+    assert fifths((200, 200, 50, 200, 200)) == TWO
+    # The highest fifth is small, and yet so are the highest two.
+    assert fifths((200, 200, 200, 40, 40)) == TWO
+    # People without a fifth keep their row in every step.
+    assert fifths((200, 50, 200, 200, 200), without=100) == [
+        "Lowest two fifths",
+        "Middle fifth",
+        "Highest two fifths",
+        "No fifth",
+    ]
+    # A merged row's numbers come from its people. The lowest fifth has 120
+    # who lose 1 percent of 1,000. The second has 90 who lose 3 percent of
+    # 4,000. So benefits fall by 12,000 of 480,000, or 2.5 percent, and the
+    # average change is (120 x 1 + 90 x 3) / 210, or 1.86 percent.
+    people = in_fifths((120, 90, 130, 110, 140))
+    second = (people.fifth == 2).to_numpy()
+    base = np.where(second, 4000.0, 1000.0)
+    reform = base * np.where(second, 0.97, 0.99)
+    results, document = projection_file("cola", register, people, base, reform)
+    lowest = lines(document, cr.FIG3, "Shared earnings")[FIRST]
+    assert lowest == ("Lowest two fifths", 200, -2.5, -1.9)
+    cell = results.blocks[-1].cells[FIRST]
+    assert [e.value for e in cell.estimates] == pytest.approx(
+        [-2.5, -390 / 210]
+    )
+
+
+def test_rule_07_no_second_way_to_merge(register):
+    # The 100 people without a fifth have a row of their own. The lowest two
+    # fifths have 150 people, but the highest three only 90. So no step is
+    # enough, though the 100 would fill up the highest three.
+    sizes = 75, 75, 30, 30, 30
+    assert fifths_of(register, sizes, without=100) == NOT_PRINTED
+    # With 10 people more in the highest fifth, the last step is enough.
+    assert fifths_of(register, (*sizes[:4], 40), without=100) == [
+        "Lowest two fifths",
+        "Highest three fifths",
+        "No fifth",
+    ]
+
+
+RACE_LABELS = "White", "Black", "Hispanic", "Other"
+
+
+def test_rule_08_no_step(register):
+    race = "Race and ethnicity"
+    # The second row of the last step has 99 people.
+    sizes = 384, 40, 30, 29
+    few = by_race((40, 14, 14, 14), (60, 24, 24, 24), sizes)
+    _, document = cut_file(register, **few)
+    for table in (cr.T19, cr.T21):
+        assert entry(document, table, race) == dict(
+            group=race, not_printed=NOT_PRINTED
+        )
+    # The cut makes 1 Black person poor, 5 Hispanic and 3 others: too few in
+    # every step, for they're 9 together. Table 19 alone starts again with
+    # the first step, and that's enough: each race has 100 people.
+    sizes = 200, 100, 100, 100
+    _, document = cut_file(
+        register, **by_race((40, 40, 40, 40), (60, 41, 45, 43), sizes)
+    )
+    assert lines(document, cr.T19, race) == [
+        ("White", 200, 20.0),
+        ("Black", 100, 40.0),
+        ("Hispanic", 100, 40.0),
+        ("Other, or no answer", 100, 40.0),
+    ]
+    assert entry(document, cr.T21, race) == dict(
+        group=race, not_printed=NOT_PRINTED
+    )
+    # Table 19 alone also decides again on the people without an answer.
+    # With 5 whom the cut makes poor, they'd have joined another row.
+    _, document = cut_file(
+        register,
+        **by_race((40,) * 5, (60, 41, 40, 43, 45), (200, 100, 100, 100, 100)),
+    )
+    assert labels(document, cr.T19, race) == [*RACE_LABELS, "No answer"]
+    assert lines(document, cr.T21, race) == NOT_PRINTED
+    # 9 poor people before the cut close both tables, in every step.
+    few = by_race((9, 40, 40, 40), (60, 60, 60, 60), sizes)
+    _, document = cut_file(register, **few)
+    assert lines(document, cr.T19, race) == NOT_PRINTED
+    assert lines(document, cr.T21, race) == NOT_PRINTED
+    # A projection has no second try.
+    assert fifths_of(register, (40, 40, 200, 200, 200)) == NOT_PRINTED
+    # Nor has Table 6.
+    _, document = minimum_file(register, 40, 50)
+    assert lines(document, cr.T6, "Sex") == NOT_PRINTED
+
+
+def test_rule_09_rounding(register):
+    # People go to the nearest 50, and a tie goes up.
+    sizes = 100, 124, 125, 174, 175
+    people = in_fifths(sizes)
+    base = np.full(len(people), 1000.0)
+    # The lowest fifth loses 0.04 percent. That's zero, without a minus sign.
+    lost = np.array([0.0004, 0.0032, 0.0144, 0.0247, 0.05])
+    reform = base * (1 - lost[people.fifth.astype(int) - 1])
+    results, document = projection_file("cola", register, people, base, reform)
+    rows = entry(document, cr.FIG3, "Shared earnings")["rows"]
+    assert [row["people"] for row in rows] == [100, 100, 150, 150, 200]
+    means = [row["results"]["ratio_of_scenario_means"] for row in rows]
+    assert repr(means[FIRST]["percent"]) == "0.0"
+    assert [m["percent"] for m in means[1:]] == [-0.3, -1.4, -2.5, -5.0]
+    # Each number is rounded once. With one more decimal first, these would
+    # be 2.4, 0.23 and 3.02.
+    once = {(3, "men"): (2.3459, 0.22459, 3.0146)}
+    for value, places_, twice in zip(
+        once[3, "men"], (1, 2, 2), (2.4, 0.23, 3.02), strict=True
+    ):
+        assert round(round(value, places_ + 1), places_) == twice
+    _, document = minimum_file(register, 725, 1025, numbers=once)
+    men, women = entry(document, cr.T6, "Sex")["rows"]
+    assert (men["people"], women["people"]) == (750, 1050)
+    assert men["results"]["option_3"] == dict(
+        percent=2.3, design_se=0.22, half_sample_gap=3.01
+    )
+
+
+def test_rule_10_not_printed(register):
+    # Nobody among the men has a weight, so no percent can be worked out.
+    man = np.arange(600) % 2 == 1
+    weight = np.where(man, 0.0, 1.0)
+    results, document = cut_file(register, 600, weight=weight)
+    for table in (cr.T19, cr.T21):
+        groups = document["tables"][table]["groups"]
+        assert [g["group"] for g in groups] == [
+            name for name, *_ in rule_table()[table]
+        ]
+        assert groups[FIRST] == dict(group="Sex", not_printed=NOT_PRINTED)
+        assert "rows" in groups[1]
+    # One draw has no standard deviation. The percents stay.
+    people = in_fifths([150] * 5)
+    _, document = projection_file("cola", register, people)
+    for table, name in (
+        (cr.FIG2, "Age in 2030"),
+        (cr.FIG3, "Shared earnings"),
+    ):
+        for row in entry(document, table, name)["rows"]:
+            for numbers in row["results"].values():
+                assert numbers["percent"] == -1.0
+                assert numbers["draw_sd"] == "not available"
+                assert numbers["half_sample_gap"] == 0.0
+    # Table 6: a missing error, and then a missing percent.
+    numbers = {(5, "women"): (12.3, None, None)}
+    _, document = minimum_file(register, 750, 950, numbers=numbers)
+    women = entry(document, cr.T6, "Sex")["rows"][1]["results"]
+    assert women["option_5"] == dict(
+        percent=12.3,
+        design_se="not available",
+        half_sample_gap="not available",
+    )
+    numbers = {(5, "women"): (None, 1.0, 1.0)}
+    _, document = minimum_file(register, 750, 950, numbers=numbers)
+    assert entry(document, cr.T6, "Sex") == dict(
+        group="Sex", not_printed=NOT_PRINTED
+    )
+
+
+@pytest.mark.parametrize("sex", ["men", "women"])
+@pytest.mark.parametrize(
+    "people, reason, expected",
+    [
+        # Enough people for a row, but nobody has a weight.
+        (200, "zero total weight", NOT_PRINTED),
+        # Too few for a row. They merge, and everybody has a percent.
+        (99, "zero total weight", ["All"]),
+        (0, "empty cell", ["All"]),
+    ],
+)
+def test_rule_10_no_percent_in_table_6(
+    register, sex, people, reason, expected
+):
+    sizes = dict(men=300, women=300) | {sex: people}
+    source = table_6(**sizes)
+    tabulation = source["rows"]["MS0"]["tabulation"]
+    tabulation["n_column"][sex]["weighted"] = 0.0
+    # Without a percent, the finished file has no counts in the cell either.
+    for cell in tabulation["cells"]:
+        if cell["row"] == sex:
+            option = cell["option"]
+            cell.clear()
+            cell.update(
+                option=option,
+                row=sex,
+                defined=False,
+                undefined_reason=reason,
+                floor=dict(mean=None),
+            )
+    results = cr.minimum_results(source, cr.SETTINGS["minimum_benefit"])
+    document = finished(results, register)
+    assert labels(document, cr.T6, "Sex") == expected
+
+
+# What the rule leaves out, with its reasons. The file has no numbers or
+# letters for the rule's points and breakdowns, so it says what they mean.
+LEFT_OUT = [
+    (
+        'Total in Tables 19 and 21, "All" beside men and women',
+        "A total can give away a merged row or the people without a group. "
+        "The blind tests' files have both.",
+    ),
+    (
+        "Sex by marital status",
+        "Its rows are parts of the rows by sex and by marital status, so a "
+        "reader could subtract.",
+    ),
+    (
+        "Shared earnings in test 2",
+        "Own and shared fifths can differ by a few people. Own earnings need "
+        "no spouse's record, so no more people lack a fifth.",
+    ),
+    (
+        "The six alternatives",
+        "Two versions of a table can differ by a few people.",
+    ),
+    (
+        "Shares left out, by case and in all",
+        "They overlap, so a reader could subtract them. Instead, people "
+        "without a group have a row of their own or join a fixed one.",
+    ),
+    (
+        "Hidden rows",
+        "Instead, we merge neighboring rows or don't print the breakdown.",
+    ),
+]
+
+
+def test_rule_11_fixed_words(register):
+    files = four_files(register)
+    expected = [dict(part=part, reason=why) for part, why in LEFT_OUT]
+    for _, document in files.values():
+        assert document["left_out_of_this_file"] == expected
+
+    def sources(test, table, name):
+        rows = entry(files[test][1], table, name)["rows"]
+        return [(row["label"], row["source"]) for row in rows]
+
+    # The blind test's files have ages, sex, marital status and Table 6.
+    assert sources("cola", cr.FIG2, "Age in 2030") == [
+        ("50–64", POST_HOC),
+        ("65–69", BLIND),
+        ("70–79", BLIND),
+        ("80+", BLIND),
+    ]
+    assert sources("uniform_cut", cr.T19, "Sex") == [
+        ("Women", BLIND),
+        ("Men", BLIND),
+    ]
+    assert sources("uniform_cut", cr.T19, "Marital status") == [
+        ("Married", BLIND),
+        ("Widowed", BLIND),
+        ("Divorced", BLIND),
+        ("Never married, or not known", POST_HOC),
+    ]
+    assert sources("minimum_benefit", cr.T6, "Sex") == [
+        ("Men", BLIND),
+        ("Women", BLIND),
+    ]
+    for test, table, name in (
+        ("cola", cr.FIG3, "Shared earnings"),
+        ("fra68", cr.FIG3, "Shared earnings"),
+        ("uniform_cut", cr.T19, "Race and ethnicity"),
+        ("uniform_cut", cr.T19, "Years of schooling"),
+        ("uniform_cut", cr.T19, "Years in the labor force"),
+        ("uniform_cut", cr.T19, "Own earnings"),
+    ):
+        assert {source for _, source in sources(test, table, name)} == {
+            POST_HOC
+        }
+    # Everybody is in the blind test's file too.
+    _, document = minimum_file(register, 750, 950, 1)
+    (row,) = entry(document, cr.T6, "Sex")["rows"]
+    assert (row["label"], row["source"]) == ("All", BLIND)
+
+    # 750 people have a fifth. The 100 others have so much of the weight.
+    people = in_fifths([150] * 5, without=100)
+    for has, says in ((51, False), (50, False), (49, True)):
+        people.loc[people.fifth.isna(), "weight"] = 7.5 * (100 - has) / has
+        _, document = projection_file("cola", register, people)
+        assert entry(document, cr.FIG3, "Shared earnings").get("note") == (
+            UNDER_HALF if says else None
+        )
+        assert "note" not in entry(document, cr.FIG2, "Age in 2030")
+
+
+def test_rule_11_half_over_all_draws(register):
+    # In the first draw, 500 of 1,250 people have a fifth, or 40 percent. In
+    # the second, it's 750 of 900, or 83 percent. The average is 62 percent.
+    people = in_fifths([150] * 5, without=750)
+    place = people.groupby(people.fifth.fillna(0)).cumcount()
+    base = np.full((HALVES, len(people)), 1000.0)
+    base[0, people.fifth.notna() & (place >= 100)] = 0
+    base[1, people.fifth.isna() & (place >= 150)] = 0
+    _, document = projection_file("cola", register, people, base)
+    shown = entry(document, cr.FIG3, "Shared earnings")
+    assert len(shown["rows"]) == 6
+    assert "note" not in shown
+
+
+def test_same_people_in_every_table(register):
+    files = four_files(register)
+    seen = Counter()
+    for test, results, block in printed_blocks(files):
+        seen[test, block.table] += 1
+        if test == "minimum_benefit":
+            # The source has counts alone, and one table.
+            tabulation = table_6(750, 950)["rows"]["MS0"]["tabulation"]
+            everybody = tabulation["n_column"]["all"]["unweighted"]
+            for option in range(4):
+                people = [c.counts[option].people for c in block.cells]
+                assert sum(people) == everybody
+            continue
+        for shown, everybody in zip(
+            places(results, block), who(test), strict=True
+        ):
+            assert shown.index.is_unique
+            assert set(shown.index) == set(everybody)
+    # All breakdowns but one are printed: Table 21 has no schooling.
+    assert seen == {
+        ("cola", cr.FIG2): 1,
+        ("cola", cr.FIG3): 1,
+        ("fra68", cr.FIG2): 1,
+        ("fra68", cr.FIG3): 1,
+        ("uniform_cut", cr.T19): 6,
+        ("uniform_cut", cr.T21): 5,
+        ("minimum_benefit", cr.T6): 1,
+    }
+
+
+def test_one_feature_per_table(register):
+    files = four_files(register)
+    known = features()
+    rule = rule_table()
+    # No table is by two features, whether or not it's printed.
+    for results, _ in files.values():
+        assert [(b.table, b.breakdown.name) for b in results.blocks] == [
+            (table, name)
+            for table in results.settings["tables"]
+            for name, *_ in rule[table]
+        ]
+    for test, results, block in printed_blocks(files):
+        if test == "minimum_benefit":
+            assert [c.row.label for c in block.cells] == ["Men", "Women"]
+            continue
+        # People who are alike in this one feature share a row, in all draws.
+        feature = known[test, block.table][block.breakdown.name]
+        rows = {}
+        for shown in places(results, block):
+            number = shown.index.to_numpy() - (
+                0 if test == "uniform_cut" else 1000
+            )
+            for value, label in zip(
+                feature.astype(object).fillna("none").iloc[number],
+                shown,
+                strict=True,
+            ):
+                rows.setdefault(value, set()).add(label)
+        assert all(len(found) == 1 for found in rows.values())
+        assert len(set.union(*rows.values())) == len(block.cells)
+
+
+def test_same_rounding_everywhere(register):
+    for test, (results, document) in four_files(register).items():
+        spread = "draw_sd" if test in cr.PROJECTIONS else "design_se"
+        # Keep every number as it stands in the text.
+        kept = json.loads(cr.file_text(document), parse_float=str)
+        for block in results.blocks:
+            item = entry(kept, block.table, block.breakdown.name)
+            for cell, row in zip(
+                block.cells, item.get("rows", []), strict=True
+            ):
+                least = min(c.people for c in cell.counts)
+                assert row["people"] == half_up(least)
+                for e in cell.estimates:
+                    shown = row["results"][e.statistic]
+                    for name, value, places_ in (
+                        ("percent", e.value, 1),
+                        (spread, e.spread, 2),
+                        ("half_sample_gap", e.gap, 2),
+                    ):
+                        if value is None:
+                            assert shown[name] == "not available"
+                            continue
+                        assert len(shown[name].split(".")[1]) <= places_
+                        assert float(shown[name]) == round(value, places_)
+
+
+def test_recount_same_set_of_people(register):
+    results, document = four_files(register)["cola"]
+    cr.recount(document, results)
+    frame = results.sample.frame
+    # In the second draw, some people aren't paid. Put one of them into the
+    # row of somebody who is, for one table alone.
+    second = (frame.draw == 1).to_numpy()
+    counted = np.logical_or.reduce(results.sample.counted)
+    for block in range(len(results.blocks)):
+        wrong = copy.deepcopy(results)
+        mask = wrong.blocks[block].cells[1].mask
+        inside = np.flatnonzero(mask & second)[FIRST]
+        outside = np.flatnonzero(second & ~counted)[FIRST]
+        people = mask.sum()
+        mask[inside], mask[outside] = False, True
+        assert mask.sum() == people
+        with pytest.raises(common.GroupBreakdownRefusal, match="other people"):
+            cr.recount(document, wrong)
+    # The same in test 2, whose table can hold a person of another row.
+    results, document = four_files(register)["uniform_cut"]
+    wrong = copy.deepcopy(results)
+    sample = wrong.sample
+    extra = sample.frame.iloc[[FIRST]].assign(person_id=-1)
+    sample.frame = pd.concat([sample.frame, extra], ignore_index=True)
+    sample.counted = sample.domains = (np.append(sample.counted[0], False),)
+    for block in wrong.blocks:
+        for cell in block.cells:
+            cell.mask = np.append(cell.mask, False)
+    cr.recount(document, wrong)
+    mask = wrong.blocks[-1].cells[FIRST].mask
+    mask[np.flatnonzero(mask)[FIRST]], mask[-1] = False, True
+    with pytest.raises(common.GroupBreakdownRefusal, match="other people"):
+        cr.recount(document, wrong)
+    # Test 4 has counts alone. Another count in the source stops it.
+    results, document = four_files(register)["minimum_benefit"]
+    for label in ("Men", "All"):
+        wrong = copy.deepcopy(results)
+        wrong.source[label] += 1
+        with pytest.raises(common.GroupBreakdownRefusal, match="cop"):
+            cr.recount(document, wrong)
+
+
+def test_recount_stops_small_rows_and_other_numbers(register):
+    results, document = four_files(register)["fra68"]
+    for table in FILES["fra68"]:
+        wrong = copy.deepcopy(document)
+        wrong["tables"][table]["groups"][FIRST]["rows"][1]["people"] += 50
+        with pytest.raises(common.GroupBreakdownRefusal, match="wrong count"):
+            cr.recount(wrong, results)
+    # All but 49 families of the second row become one.
+    wrong = copy.deepcopy(results)
+    mask = np.flatnonzero(wrong.blocks[-1].cells[1].mask)
+    wrong.sample.frame.loc[mask[48:], "family_unit_id"] = -1
+    with pytest.raises(common.GroupBreakdownRefusal, match="small row"):
+        cr.recount(document, wrong)
+    # 9 women are poor before the cut.
+    results, document = four_files(register)["uniform_cut"]
+    wrong = copy.deepcopy(results)
+    women = np.flatnonzero(wrong.blocks[FIRST].cells[FIRST].mask)
+    wrong.sample.frame.loc[women, "poor_baseline"] = False
+    wrong.sample.frame.loc[women[:9], "poor_baseline"] = True
+    with pytest.raises(common.GroupBreakdownRefusal, match="small row"):
+        cr.recount(document, wrong)
+
+
+def change(path, value=None, *, delete=False, rename=None):
+    """Plant one mistake in a finished file, at this place."""
+
+    def apply(document):
+        *before, last = path
+        for step in before:
+            document = document[step]
+        if delete:
+            del document[last]
+        elif rename:
+            # Keep the order of the fields.
+            items = list(document.items())
+            document.clear()
+            document.update((rename if k == last else k, v) for k, v in items)
+        elif callable(value):
+            document[last] = value(document[last])
+        else:
+            document[last] = value
+
+    return apply
+
+
+def ordered(*keys):
+    """Put these fields in this order."""
+    return lambda fields: {k: fields[k] for k in keys}
+
+
+T19_, T21_ = (
+    lambda *rest, table=table: ("tables", table, "groups", *rest)
+    for table in (cr.T19, cr.T21)
+)
+FIG3_ = ("tables", cr.FIG3, "groups", 0, "rows")
+SIX = ("tables", cr.T6, "groups", 0, "rows")
+MISTAKES = {
+    # Breakdowns, columns and their order.
+    "breakdown_missing": ("uniform_cut", change(T19_(5), delete=True)),
+    "breakdowns_swapped": (
+        "uniform_cut",
+        change(T19_(), lambda items: [items[1], items[0], *items[2:]]),
+    ),
+    "breakdown_renamed": ("cola", change(FIG3_[:-1] + ("group",), "Pay")),
+    "breakdown_added": (
+        "uniform_cut",
+        change(T19_(), lambda items: [*items, items[-1]]),
+    ),
+    "options_in_order": (
+        "minimum_benefit",
+        change(
+            (*SIX, 0, "results"),
+            ordered("option_2", "option_3", "option_4", "option_5"),
+        ),
+    ),
+    "column_missing": (
+        "cola",
+        change((*FIG3_, 0, "results", "ratio_of_scenario_means"), delete=True),
+    ),
+    "column_of_the_other_table": (
+        "uniform_cut",
+        change(
+            T19_(0, "rows", 0, "results", "poverty_rate_current_law"),
+            rename="poverty_rate_proposal",
+        ),
+    ),
+    "tables_swapped": (
+        "uniform_cut",
+        change(("tables",), ordered(cr.T21, cr.T19)),
+    ),
+    # The labels of one step, and the people without a group.
+    "label_of_another_step": (
+        "cola",
+        change((*FIG3_, 0, "label"), "Lowest two fifths"),
+    ),
+    "row_missing": ("cola", change((*FIG3_, 4), delete=True)),
+    "row_twice": ("cola", change(FIG3_, lambda rows: [rows[0], *rows])),
+    "rows_swapped": (
+        "cola",
+        change(FIG3_, lambda rows: [rows[1], rows[0], *rows[2:]]),
+    ),
+    "label_is_silent": ("cola", change((*FIG3_, 2, "label"), "Middle fifth")),
+    "without_a_fifth_first": (
+        "fra68",
+        change(FIG3_, lambda rows: [rows[-1], *rows[:-1]]),
+    ),
+    "without_a_fifth_missing": ("fra68", change((*FIG3_, 5), delete=True)),
+    "wrong_source": (
+        "cola",
+        change((*FIG3_, 0, "source"), "from the blind test"),
+    ),
+    # Tables 19 and 21 have the same rows, or Table 21 has none.
+    "other_people_in_table_21": (
+        "uniform_cut",
+        change(T21_(0, "rows", 0, "people"), lambda n: n + 50),
+    ),
+    "other_step_in_table_21": (
+        "uniform_cut",
+        change(
+            T21_(1, "rows"),
+            lambda rows: [
+                *rows[:2],
+                dict(rows[2], label="Divorced or never married, or not known")
+                | dict(source="post hoc"),
+            ],
+        ),
+    ),
+    "table_21_alone": (
+        "uniform_cut",
+        change(T19_(0), dict(group="Sex", not_printed=NOT_PRINTED)),
+    ),
+    # Enough people, to the nearest 50, and the decimals.
+    "fifty_people": ("cola", change((*FIG3_, 0, "people"), 50)),
+    "exact_people": ("cola", change((*FIG3_, 0, "people"), 210)),
+    "people_with_a_decimal": ("cola", change((*FIG3_, 0, "people"), 200.0)),
+    "percent_with_two_decimals": (
+        "cola",
+        change(
+            (*FIG3_, 0, "results", "ratio_of_scenario_means", "percent"), -1.01
+        ),
+    ),
+    "error_with_three_decimals": (
+        "minimum_benefit",
+        change((*SIX, 0, "results", "option_3", "design_se"), 1.111),
+    ),
+    "gap_with_three_decimals": (
+        "minimum_benefit",
+        change((*SIX, 1, "results", "option_4", "half_sample_gap"), 2.222),
+    ),
+    "minus_zero": (
+        "cola",
+        change(
+            (*FIG3_, 0, "results", "ratio_of_scenario_means", "percent"), -0.0
+        ),
+    ),
+    "empty_percent": (
+        "cola",
+        change(
+            (*FIG3_, 0, "results", "ratio_of_scenario_means", "percent"), None
+        ),
+    ),
+    "percent_not_available": (
+        "cola",
+        change(
+            (*FIG3_, 0, "results", "ratio_of_scenario_means", "percent"),
+            "not available",
+        ),
+    ),
+    # Rows or the sentence, and nothing else.
+    "neither_rows_nor_sentence": (
+        "uniform_cut",
+        change(T21_(3, "not_printed"), delete=True),
+    ),
+    "both_rows_and_sentence": (
+        "cola",
+        change(FIG3_[:-1] + ("not_printed",), NOT_PRINTED),
+    ),
+    "sentence_names_the_row": (
+        "uniform_cut",
+        change(T21_(3, "not_printed"), lambda text: f"{text} It's 16+."),
+    ),
+    "no_rows": ("cola", change(FIG3_, [])),
+    "field_in_a_row": ("cola", change((*FIG3_, 0, "families"), 60)),
+    "field_in_a_result": (
+        "cola",
+        change((*FIG3_, 0, "results", "ratio_of_scenario_means", "n"), 212),
+    ),
+    "field_in_a_table": ("cola", change(("tables", cr.FIG3, "total"), 1200)),
+    "field_in_the_file": ("cola", change(("people_in_all",), 1200)),
+    "field_missing": ("cola", change(("uncertainty",), delete=True)),
+    "number_in_a_sentence": (
+        "cola",
+        change(("small_groups",), lambda text: f"{text} 60 lack a fifth."),
+    ),
+    "note_changed": (
+        "fra68",
+        change(FIG3_[:-1] + ("note",), "26 percent have a fifth."),
+    ),
+    "note_on_sex": (
+        "uniform_cut",
+        change(T19_(0, "note"), UNDER_HALF),
+    ),
+    "left_out_part_missing": (
+        "cola",
+        change(("left_out_of_this_file", 0), delete=True),
+    ),
+    "other_years": (
+        "uniform_cut",
+        change(
+            ("tables", cr.T19, "timing"),
+            lambda text: text.replace("from 2007", "from 1207"),
+        ),
+    ),
+    "no_registration": ("cola", change(("registration",), None)),
+    "registration_field": (
+        "cola",
+        change(("registration", "people"), 1200),
+    ),
+    "other_test": ("cola", change(("test",), "fra68")),
+    "unknown_test": ("cola", change(("test",), "another")),
+}
+
+
+@pytest.mark.parametrize("name", MISTAKES)
+def test_public_check(register, name):
+    test, plant = MISTAKES[name]
+    _, document = four_files(register)[test]
+    text = cr.file_text(document)
+    cr.check_public(text, register)
+    wrong = json.loads(text)
+    plant(wrong)
+    assert cr.file_text(wrong) != text
+    with pytest.raises(common.GroupBreakdownRefusal):
+        cr.check_public(cr.file_text(wrong), register)
+
+
+def test_public_check_reads_the_text_itself(register):
+    _, document = four_files(register)["cola"]
+    text = cr.file_text(document)
+    row = '            {\n              "label": "Lowest fifth",\n'
+    assert text.count(row) == 1
+    for wrong in (
+        "",
+        "[]",
+        text[:-2],
+        text + "1200 people\n",
+        # A reader of the parsed file wouldn't see the first of two fields.
+        text.replace(row, row + '              "people": 212,\n'),
+        json.dumps(document),
+        text.replace("-1.0,", "-1.00,", 1),
+        text.replace("-1.0,", "NaN,", 1),
+        text.replace("-1.0,", "-1e999,", 1),
+    ):
+        assert wrong != text
+        with pytest.raises(common.GroupBreakdownRefusal):
+            cr.check_public(wrong, register)
