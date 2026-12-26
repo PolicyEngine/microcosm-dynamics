@@ -66,6 +66,8 @@ columns to check.
   missing.
 * ``pay_years``: dollars of the year, the two covered amounts rounded to the
   cent and before the maximum. Missing: unknown.
+* ``home_people``: ``census_family_id`` is the lowest id in the family.
+* ``home_changes``: a missing ``changed_since``: the home hasn't changed.
 
 In these later tables :func:`check_rows` also refuses a weight that isn't
 above 0, a birth date that isn't a day, an amount or a count below 0 or
@@ -340,6 +342,17 @@ TABLES: dict[str, dict[str, str]] = {
         "covered_note": "text?",
         "earnings_test_note": "text?",
     },
+    "home_people": {
+        "person_id": "int64",
+        "year": "int64",
+        "household_id": "int64",
+        "census_family_id": "int64",
+        "is_householder": "bool",
+    },
+    "home_changes": {
+        "household_id": "int64",
+        "changed_since": "Int64",
+    },
 }
 _AMOUNT_KEY = (
     "law",
@@ -369,6 +382,8 @@ KEYS: dict[str, tuple[str, ...]] = {
     "payments": _AMOUNT_KEY,
     "person_money": ("law", "person_id", "year"),
     "pay_years": ("person_id", "year"),
+    "home_people": ("person_id", "year"),
+    "home_changes": ("household_id",),
 }
 
 _SEXES = ("female", "male")
@@ -598,11 +613,14 @@ def _bad_words(
 def _bad_ids(
     table: pd.DataFrame, columns: Mapping[str, str]
 ) -> dict[str, np.ndarray]:
-    """For each column of people's ids, the rows with one below 0."""
+    """For each column of people's ids, the rows with one below 0.
+
+    A family's number is the lowest id in it.
+    """
     return {
         f"NOT_A_PERSON ({name})": _known(table[name] < 0)
         for name, kind in columns.items()
-        if name.endswith(("person_id", "worker_id"))
+        if name.endswith(("person_id", "worker_id", "family_id"))
         and not kind.startswith("text")
     }
 

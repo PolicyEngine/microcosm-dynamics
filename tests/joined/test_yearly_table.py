@@ -76,6 +76,8 @@ ROWS = {
         *(5, 2026, None, None, None, None, "unknown", "unknown", "unknown"),
         *(["outside_earnings_law"] * 3),
     ),
+    "home_people": (5, 2025, 3, 5, True),
+    "home_changes": (3, None),
 }
 # For each table that came later a second good row. It agrees with the first
 # one in the key and nowhere else.
@@ -531,7 +533,7 @@ def test_no_person_has_a_number_below_0(name):
         if column.endswith("_id") and kind in ("int64", "Int64")
     ]
     people = [column for column in ids if column != "household_id"]
-    assert people
+    assert people or name == "home_changes"
     for column in people:
         table = rows(name, ROWS[name])
         for number, good in ((0, True), (-1, False)):
