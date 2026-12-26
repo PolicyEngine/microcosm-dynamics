@@ -64,6 +64,7 @@
     "tests/data/test_employer_dc_integration.py": {"integration_psid": 21},
     "tests/data/test_epuf.py": {"artifact": 13},
     "tests/data/test_family.py": {"integration_psid": 16},
+    "tests/data/test_family_accuracy.py": {"integration_psid": 136},
     "tests/data/test_family_income.py": {"unit": 38},
     "tests/data/test_family_income_integration.py": {"integration_psid": 11},
     "tests/data/test_firm_size_seam.py": {"unit": 52},

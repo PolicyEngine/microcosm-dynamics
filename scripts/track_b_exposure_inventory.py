@@ -175,7 +175,8 @@ ARTIFACT_RULE = (
 SOURCE_TABLE: dict[str, tuple[str, str]] = {
     "psid": (
         "births couple_earnings deaths disability employer_dc family "
-        "family_income group_attributes_psid household_composition marriage "
+        "family_accuracy family_income group_attributes_psid "
+        "household_composition marriage "
         "panels prior_year_labor_income psid psid_codebook_extraction "
         "psid_completed_schooling "
         "psid_covered_earnings_registry psid_income_items "
