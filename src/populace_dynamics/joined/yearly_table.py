@@ -78,7 +78,7 @@ writes it to check.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from datetime import date
 
 import numpy as np
@@ -579,30 +579,32 @@ def _bad_words(
     for name, kind in columns.items():
         if not kind.startswith("text"):
             continue
-        cells = table[name]
-        if name in words:
-            good = cells.isin(words[name]).to_numpy(dtype=bool)
-        else:
-            good = np.array(
-                [
-                    isinstance(cell, str) and cell.strip() != ""
-                    for cell in cells
-                ],
-                dtype=bool,
-            )
+        cells, known = table[name], words.get(name)
+        # A cell that isn't text can't always be looked up, such as a list.
+        good = np.array(
+            [
+                isinstance(cell, str)
+                and (cell in known if known else cell.strip() != "")
+                for cell in cells
+            ],
+            dtype=bool,
+        )
         if kind == "text?":
             good = good | cells.isna().to_numpy(dtype=bool)
         faults[f"BAD_WORD ({name})"] = ~good
     return faults
 
 
-def _bad_ids(table: pd.DataFrame, columns: Mapping[str, str]) -> np.ndarray:
-    """The rows with a person's number below 0; there's no such number."""
-    bad = np.zeros(len(table), dtype=bool)
-    for name, kind in columns.items():
-        if name.endswith(("person_id", "worker_id")) and "64" in kind:
-            bad |= _known(table[name] < 0)
-    return bad
+def _bad_ids(
+    table: pd.DataFrame, columns: Mapping[str, str]
+) -> dict[str, np.ndarray]:
+    """For each column of people's ids, the rows with one below 0."""
+    return {
+        f"NOT_A_PERSON ({name})": _known(table[name] < 0)
+        for name, kind in columns.items()
+        if name.endswith(("person_id", "worker_id"))
+        and not kind.startswith("text")
+    }
 
 
 def _bad_amounts(name: str, table: pd.DataFrame) -> dict[str, np.ndarray]:
@@ -662,7 +664,7 @@ def check_rows(name: str, table: pd.DataFrame) -> None:
     _refuse(
         {
             **_bad_words(table, columns, WORDS.get(name, {})),
-            "NOT_A_PERSON": _bad_ids(table, columns),
+            **_bad_ids(table, columns),
             **_bad_cells(name, table),
         }
     )
@@ -685,8 +687,17 @@ def empty_rows(name: str) -> pd.DataFrame:
 
 def _of_groups(groups: Iterable[str]) -> dict[str, str]:
     """The columns of these groups of the roster."""
+    if isinstance(groups, str) or not isinstance(groups, Iterable):
+        raise JoinedRunError(
+            "UNKNOWN_GROUP",
+            f"a tuple of groups is needed, not {type(groups).__name__}",
+        )
     groups = tuple(groups)
-    unknown = [group for group in groups if group not in ROSTER]
+    unknown = [
+        group
+        for group in groups
+        if not isinstance(group, str) or group not in ROSTER
+    ]
     if unknown:
         raise JoinedRunError("UNKNOWN_GROUP", f"no group {unknown}")
     if "core" not in groups or (
@@ -772,7 +783,9 @@ def check_year(
     of cells that break an earlier one. The error names every broken rule of
     its round with the number of rows, but no person.
     """
-    year, groups = plain_int(year, "year"), tuple(groups)
+    year = plain_int(year, "year")
+    if isinstance(groups, Iterator):
+        groups = tuple(groups)  # It's read twice.
     columns = _of_groups(groups)
     _check_columns(roster, columns)
     roster = roster.reset_index(drop=True)
@@ -799,8 +812,8 @@ def check_year(
             | ~age.between(0, _OLDEST),
             "BAD_WEIGHT": ~(np.isfinite(weight) & (weight > 0)),
             **faults,
+            **_bad_ids(roster, columns),
             **_bad_words(roster, columns, WORDS["roster"]),
-            "NOT_A_PERSON": _bad_ids(roster, columns),
         }
     )
 
@@ -879,8 +892,9 @@ def check_step(
     """Refuse a year's step in which something changed without an event.
 
     A new spouse needs a wedding, but a first link for somebody who was
-    married already doesn't. The answer is the number of people who got such
-    a first link without a wedding, so that a run can print it.
+    married already, and not divorced this year, doesn't. The answer is the
+    number of people who got such a first link without a wedding, so that a
+    run can print it.
 
     ``before`` and ``after`` are the rosters of two years in a row, which
     :func:`check_year` has passed, and ``events`` are those of the later
@@ -992,7 +1006,8 @@ def _wrong_changes(
         | _known(wed["partner"] == wed["link"])
     )
     has_wed = people.isin(wed.loc[fits, "person_id"])
-    was_married = _known(was.isin(["married"]))
+    # Whoever was divorced this year can only be married by a wedding.
+    was_married = _known(was.isin(["married"])) & ~ended
     newly_married = is_married & (~was_married | _known(link != last_link))
     first_link = (
         was_married
@@ -1048,6 +1063,7 @@ def roster_from_2024(table: pd.DataFrame, facts: pd.DataFrame) -> pd.DataFrame:
     _check_table(table)
     types = _of_groups(STAGE_1)
     wanted = {theirs: types[ours] for ours, theirs in _FROM_THE_TABLE.items()}
+    _check_columns(table, {}, only=False)
     for name in ("source_year", "support_clone_index"):
         # The projection never lacks them, and says so by the type.
         if name in table and str(table[name].dtype) == "int64":
