@@ -6,11 +6,14 @@ is a year's covered wages in that year's dollars.
 
 from __future__ import annotations
 
+import itertools
 import math
+from collections.abc import Mapping
 from contextlib import contextmanager
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import date
 from fractions import Fraction
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -32,6 +35,7 @@ from populace_dynamics.engine.di_entitlement_rates import (
     DIEntitlementRates,
     DIEntitlementSpec,
 )
+from populace_dynamics.engine.entrant_domains import EntrantDomainError
 from populace_dynamics.engine.entrant_schedule import (
     ENTRY_KIND_BIRTH,
     ENTRY_KIND_IMMIGRANT,
@@ -42,7 +46,8 @@ from populace_dynamics.engine.rng import (
     ProjectionRNGRegistry,
 )
 from populace_dynamics.insured_awards import (
-    AwardRecord,
+    INSURED_IN_DECEMBER_BEFORE,
+    Answer,
     AwardTable,
     Base,
     InsuredAwardError,
@@ -52,17 +57,18 @@ from populace_dynamics.insured_awards import (
     Unit,
     apply_insured_di_entitlement,
     award_counts,
-    insured_for_disability,
+    expected_awards,
+    missed_by_december,
     rates_per_insured,
     todays_table,
 )
-from populace_dynamics.track_b.gross_benefits import InvalidFamilyInput
 from populace_dynamics.track_b.insured_status import (
     CoverageYear,
     DisabilityPeriod,
     EarningsProvenance,
     InsuredTest,
     Person,
+    evaluate_insured_status,
     insured_status,
 )
 
@@ -70,7 +76,6 @@ SHAPE = (2, MAX_AGE + 1)
 OBSERVED = EarningsProvenance.OBSERVED
 UNKNOWN = EarningsProvenance.UNKNOWN
 DECEMBER = date(2021, 12, 1)
-JANUARY = date(2022, 1, 1)
 BORN_1985 = date(1985, 2, 2)
 BORN_1975 = date(1975, 2, 2)
 FIVE_YEARS = dict.fromkeys(range(2017, 2022), 10_000)
@@ -152,10 +157,49 @@ def coverage(pay, year) -> CoverageYear:
     return CoverageYear(OBSERVED, wages=Fraction(amount))
 
 
-def record(birth, pay, months=(DECEMBER,), **facts) -> AwardRecord:
-    last = max((month.year for month in months), default=2021)
+@dataclass(frozen=True)
+class Career:
+    """What the insured-status rule needs to know about one person."""
+
+    person: Person
+    years: Mapping[int, CoverageYear]
+
+
+def career(birth, pay, last=2021, **facts) -> Career:
+    """A row for each year from birth to ``last``."""
     years = {y: coverage(pay, y) for y in range(birth.year, last + 1)}
-    return AwardRecord(person(birth, **facts), years, months)
+    return Career(person(birth, **facts), years)
+
+
+def by_full_rule(careers):
+    """``insured`` by the whole rule, for a dictionary of careers by person.
+
+    The step takes answers from somewhere else.  This is the check on them.
+    """
+
+    def insured(person_id, test, month):
+        if (known := careers.get(person_id)) is None:
+            return Answer(Status.UNSETTLED, "no_record", False)
+        rows = {y: row for y, row in known.years.items() if y <= month.year}
+        outcome = evaluate_insured_status(
+            str(person_id),
+            Fraction(1),
+            lambda: insured_status(known.person, rows, month, test=test),
+        )
+        if outcome.unsupported is not None:
+            reason = outcome.unsupported.reason.value
+            return Answer(Status.UNSETTLED, reason, False)
+        return Answer(
+            (
+                Status.INSURED
+                if outcome.result.disability.insured
+                else Status.NOT_INSURED
+            ),
+            "",
+            outcome.result.decided_despite_unknowns,
+        )
+
+    return insured
 
 
 def context(ids, year=2022, period=1) -> PeriodContext:
@@ -315,12 +359,32 @@ TWICE = {("female", 18, 69): 1, ("male", 18, 40): 1, ("male", 40, 69): 1}
             awards({**both(1), ("male", 18): 1}),
             shares(both(80)),
         ),
+        (
+            "BAD_CELL",
+            awards({("female", 18, 69): 1, ("male", False, 69): 1}),
+            shares(both(80)),
+        ),
+        (
+            "BAD_CELL",
+            awards({**both(1), ("male", np.timedelta64(18, "D"), 69): 1}),
+            shares(both(80)),
+        ),
+        (
+            "BAD_CELL",
+            awards({**both(1), (pd.NA, 18, 69): 1}),
+            shares(both(80)),
+        ),
         ("BAD_NUMBER", awards(both(1, -1)), shares(both(80))),
         ("BAD_NUMBER", awards(both(1, math.nan)), shares(both(80))),
         ("BAD_NUMBER", awards(both(1, math.inf)), shares(both(80))),
         ("BAD_NUMBER", awards(both(1, True)), shares(both(80))),
         ("BAD_NUMBER", awards(both(1, np.True_)), shares(both(80))),
         ("BAD_NUMBER", awards(both(1, "8")), shares(both(80))),
+        (
+            "BAD_NUMBER",
+            awards(both(1, np.timedelta64(8, "D"))),
+            shares(both(80)),
+        ),
         ("BAD_NUMBER", awards(both(1)), shares(both(80, -80))),
         (
             "RATE_ABOVE_ONE",
@@ -365,8 +429,89 @@ def test_tables_that_are_refused(code, table, share):
 )
 def test_a_label_of_another_type_is_refused(labels):
     """Read as text, a yearly rate would pass for a chance."""
-    with pytest.raises(TypeError):
+    with refusal("BAD_LABEL"):
         AwardTable(both(1), *labels)
+
+
+def test_a_table_of_awards_is_no_table_of_shares():
+    """Both have cells, a unit and a source, so either would pass."""
+    counted = awards(both(4))
+    with refusal("BAD_LABEL"):
+        rates_per_insured(invented_rates(), counted, awards(both(800)))
+    with refusal("BAD_LABEL"):
+        rates_per_insured(invented_rates(), shares(both(80)), counted)
+
+
+def test_cells_are_a_mapping():
+    with refusal("BAD_LABEL"):
+        awards([1])
+    with refusal("BAD_LABEL"):
+        shares([1])
+
+
+@pytest.mark.parametrize("blank", ["", " ", "\t"])
+def test_a_blank_source_is_no_source(blank):
+    with refusal("SOURCE_MISSING"):
+        AwardTable(
+            both(1), Unit.PER_1000, Kind.CHANCE, Base.NOT_ON_ROLLS, blank
+        )
+    with refusal("SOURCE_MISSING"):
+        InsuredShares(both(80), Unit.PERCENT, blank)
+
+
+def test_a_table_keeps_its_cells_when_the_caller_changes_theirs():
+    counted, insured = both(4), both(80)
+    table, share = awards(counted), shares(insured)
+    counted["female", 18, 69] = insured["female", 18, 69] = 40
+    out = rates_per_insured(invented_rates(), table, share)
+    assert out.incidence[0, 18:70] == pytest.approx(0.005)
+
+
+def test_the_order_of_the_cells_changes_neither_result_nor_refusal():
+    cells = {
+        ("female", 18, 40): 1,
+        ("female", 41, 69): 2,
+        ("male", 18, 40): 3,
+        ("male", 41, 69): 4,
+    }
+    # The last two have two faults: a repeated age and a negative number.
+    faults = {**cells, ("male", 40, 40): 5, ("male", 60, 69): -1}
+    results, codes = [], set()
+    for order in itertools.permutations(cells.items()):
+        out = rates_per_insured(
+            invented_rates(), awards(dict(order)), shares(both(80))
+        )
+        results.append(out.incidence)
+    assert all((result == results[0]).all() for result in results)
+    assert results[0][1, [40, 41]].tolist() == [0.00375, 0.005]
+    for order in itertools.permutations(faults.items()):
+        with pytest.raises(InsuredAwardError) as caught:
+            rates_per_insured(
+                invented_rates(), awards(dict(order)), shares(both(80))
+            )
+        codes.add(caught.value.code)
+    assert codes == {"BAD_NUMBER"}
+
+
+@pytest.mark.parametrize("percent", [0.9, 1.1, 2.2, 90, np.float32(0.9)])
+def test_a_chance_as_high_as_the_share_is_a_chance_of_one(percent):
+    """0.9 percent awarded among 9 per 1,000 insured is everybody insured."""
+    per_1000 = {0.9: 9, 1.1: 11, 2.2: 22, 90: 900}
+    out = rates_per_insured(
+        invented_rates(),
+        awards(both(percent), Unit.PERCENT),
+        shares(both(per_1000[round(float(percent), 6)]), Unit.PER_1000),
+    )
+    assert (out.incidence[:, 18:70] == 1.0).all()
+
+
+def test_a_narrow_whole_number_counts_as_any_other():
+    out = rates_per_insured(
+        invented_rates(),
+        awards(both(np.int8(4))),
+        shares(both(np.int8(80))),
+    )
+    assert (out.incidence[:, 18:70] == 0.005).all()
 
 
 def test_rates_for_insured_people_are_not_todays_table():
@@ -374,141 +519,70 @@ def test_rates_for_insured_people_are_not_todays_table():
         todays_table(per_insured())
 
 
-# --- status ---------------------------------------------------------------
+# --- the full rule, as the check on the answers ---------------------------
 
 
-@pytest.mark.parametrize(
-    ("case", "status", "reason", "month"),
-    [
-        (record(BORN_1985, FIVE_YEARS), Status.INSURED, "", None),
-        (record(BORN_1985, NINETEEN), Status.NOT_INSURED, "", DECEMBER),
-        (
-            record(BORN_1985, {**FIVE_YEARS, 2019: None}),
-            Status.UNSETTLED,
-            "unknown_earnings_years_decide_status",
-            DECEMBER,
-        ),
-        (
-            record(BORN_1985, {**NINETEEN, 2022: None}, (DECEMBER, JANUARY)),
-            Status.UNSETTLED,
-            "unknown_earnings_years_decide_status",
-            JANUARY,
-        ),
-        (
-            record(BORN_1975, PAST_WORK, periods=PAST_PERIOD),
-            Status.INSURED,
-            "",
-            None,
-        ),
-        (
-            record(BORN_1975, PAST_WORK, provenance=UNKNOWN),
-            Status.UNSETTLED,
-            "unknown_prior_disability_periods_decide_status",
-            DECEMBER,
-        ),
-        (record(BORN_1975, PAST_WORK), Status.NOT_INSURED, "", DECEMBER),
-        (None, Status.UNSETTLED, "no_record", None),
-    ],
-    ids=[
-        "20-quarters",
-        "19-quarters-though-fully-insured",
-        "unknown-year",
-        "no-in-december-unsettled-in-january",
-        "36-quarters-before-a-prior-period",
-        "prior-periods-unknown",
-        "prior-period-declared-as-none",
-        "no-record",
-    ],
-)
-def test_status_for_an_award_in_2022(case, status, reason, month):
-    answer = insured_for_disability(7, case, 2022)
-    assert answer.status is status
-    assert answer.reason == reason
-    assert answer.month == month
-    assert answer.decided_despite_unknowns is False
+CASES = {
+    "20-quarters": (career(BORN_1985, FIVE_YEARS), 20, "insured", ""),
+    "19-quarters-though-fully-insured": (
+        career(BORN_1985, NINETEEN),
+        19,
+        "not_insured",
+        "",
+    ),
+    "unknown-year": (
+        career(BORN_1985, {**FIVE_YEARS, 2019: None}),
+        None,
+        "unsettled",
+        "unknown_earnings_years_decide_status",
+    ),
+    "36-quarters-before-a-prior-period": (
+        career(BORN_1975, PAST_WORK, periods=PAST_PERIOD),
+        36,
+        "insured",
+        "",
+    ),
+    "prior-periods-unknown": (
+        career(BORN_1975, PAST_WORK, provenance=UNKNOWN),
+        None,
+        "unsettled",
+        "unknown_prior_disability_periods_decide_status",
+    ),
+    "prior-period-declared-as-none": (
+        career(BORN_1975, PAST_WORK),
+        12,
+        "not_insured",
+        "",
+    ),
+    "no-record": (None, None, "unsettled", "no_record"),
+}
 
 
-@pytest.mark.parametrize(
-    ("case", "quarters"),
-    [
-        (record(BORN_1985, FIVE_YEARS), 20),
-        (record(BORN_1985, NINETEEN), 19),
-        (record(BORN_1975, PAST_WORK, periods=PAST_PERIOD), 36),
-        (record(BORN_1975, PAST_WORK), 12),
-    ],
-)
-def test_the_cases_have_the_quarters_that_they_claim(case, quarters):
-    result = insured_status(
-        case.person, dict(case.years), DECEMBER, test=InsuredTest.ALL
-    )
-    assert result.disability.qc_count_lower == quarters
-    assert result.disability.qc_count_upper == quarters
-    assert result.fully.insured
-
-
-def test_every_month_is_asked_and_the_first_no_is_named():
-    """Work ends in 2016: 20 quarters in the 40 to December 2021, then 19."""
-    pay = dict.fromkeys(range(2012, 2017), 10_000)
-    months = (date(2022, 6, 1), date(2022, 3, 1), DECEMBER)
-    answer = insured_for_disability(7, record(BORN_1985, pay, months), 2022)
-    assert answer.status is Status.NOT_INSURED
-    assert answer.month == date(2022, 3, 1)
-    december = record(BORN_1985, pay)
-    assert insured_for_disability(7, december, 2022).status is Status.INSURED
+@pytest.mark.parametrize("case", CASES)
+def test_status_in_december_2021_for_an_award_in_2022(case):
+    known, quarters, status, reason = CASES[case]
+    if quarters is not None:
+        result = insured_status(known.person, dict(known.years), DECEMBER)
+        assert result.disability.qc_count_lower == quarters
+        assert result.disability.qc_count_upper == quarters
+        assert result.fully.insured
+    frame = sixteen_people().iloc[:1]
+    if known is not None:
+        frame = frame.assign(birth_year=known.person.birth_date.year)
+    log = {}
+    step(frame, by_full_rule({9: known}), log)
+    row = log[2022].iloc[0]
+    assert (row["status"], row["reason"]) == (status, reason)
+    assert bool(row["decided_despite_unknowns"]) is False
 
 
 def test_an_answer_says_that_it_stood_despite_an_unknown_year():
     pay = {**dict.fromkeys(range(2012, 2022), 10_000), 2015: None}
-    answer = insured_for_disability(7, record(BORN_1985, pay), 2022)
-    assert answer.status is Status.INSURED
-    assert answer.decided_despite_unknowns is True
-
-
-def test_the_first_unsettled_month_is_named():
-    case = record(BORN_1985, {**FIVE_YEARS, 2019: None}, (JANUARY, DECEMBER))
-    answer = insured_for_disability(7, case, 2022)
-    assert answer.status is Status.UNSETTLED
-    assert answer.month == DECEMBER
-
-
-def test_an_unsettled_answer_keeps_the_note_of_another_month():
-    """2012 to 2016 give 20 quarters to December, and to January 19."""
-    pay = {**dict.fromkeys(range(2012, 2017), 10_000), 2019: None}
-    case = record(BORN_1985, pay, (DECEMBER, JANUARY))
-    answer = insured_for_disability(7, case, 2022)
-    assert answer.status is Status.UNSETTLED
-    assert answer.month == JANUARY
-    assert answer.decided_despite_unknowns is True
-
-
-def test_months_given_once_can_be_read_again():
-    case = replace(record(BORN_1985, FIVE_YEARS), months=iter((DECEMBER,)))
-    for _ in range(2):
-        answer = insured_for_disability(7, case, 2022)
-        assert answer.status is Status.INSURED
-
-
-@pytest.mark.parametrize(
-    "case",
-    [
-        record(BORN_1985, FIVE_YEARS, ()),
-        record(BORN_1985, FIVE_YEARS, (DECEMBER, DECEMBER)),
-        record(BORN_1985, FIVE_YEARS, (DECEMBER, date(2023, 1, 1))),
-        record(BORN_1985, FIVE_YEARS, death_date=date(2022, 5, 5)),
-        record(BORN_1985, FIVE_YEARS, disability_onset=date(2021, 5, 5)),
-    ],
-    ids=["no-month", "repeated", "after-december", "death", "onset"],
-)
-def test_records_that_are_refused(case):
-    with refusal("BAD_RECORD"):
-        insured_for_disability(7, case, 2022)
-
-
-def test_the_rules_input_errors_stop_the_run():
-    case = record(BORN_1985, FIVE_YEARS)
-    del case.years[2010]
-    with pytest.raises(InvalidFamilyInput, match="2010"):
-        insured_for_disability(7, case, 2022)
+    log = {}
+    known = {9: career(BORN_1985, pay)}
+    step(sixteen_people().iloc[:2], by_full_rule(known), log)
+    assert log[2022]["status"].tolist() == ["insured", "unsettled"]
+    assert log[2022]["decided_despite_unknowns"].tolist() == [True, False]
 
 
 # --- the step -------------------------------------------------------------
@@ -534,22 +608,21 @@ def sixteen_people() -> pd.DataFrame:
     return state.assign(year=2022)
 
 
-def records_of_sixteen() -> dict:
-    insured = record(BORN_1985, FIVE_YEARS)
-    records = dict.fromkeys(range(1, 13), insured)
-    records[4] = record(BORN_1985, NINETEEN)
-    records[11] = record(BORN_1985, {**FIVE_YEARS, 2019: None})
-    return records
+def careers_of_sixteen() -> dict:
+    careers = dict.fromkeys(range(1, 13), career(BORN_1985, FIVE_YEARS))
+    careers[4] = career(BORN_1985, NINETEEN)
+    careers[11] = career(BORN_1985, {**FIVE_YEARS, 2019: None})
+    return careers
 
 
-def lookup(records):
-    """``record_of`` for a dictionary of records by person."""
-    return lambda person_id, year: records.get(person_id)
+def always(status, reason=""):
+    """``insured`` with the same answer for everybody."""
+    return lambda person_id, test, month: Answer(status, reason, False)
 
 
 def step(
     frame,
-    record_of,
+    insured,
     log=None,
     *,
     where=None,
@@ -565,11 +638,19 @@ def step(
         unused_rng(),
         rates=rates or per_insured(),
         fra_schedule=fra,
-        record_of=record_of,
+        insured=insured,
         weight_column=weight,
         status_log={} if log is None else log,
         outside_log=outside,
     )
+
+
+def nobody_at_risk(year) -> dict:
+    """The step's log of a year without anybody."""
+    log = {}
+    frame = sixteen_people().iloc[:0]
+    step(frame, always(Status.INSURED), log, where=context([], year))
+    return log
 
 
 def by_person(frame, column) -> dict:
@@ -595,18 +676,23 @@ def test_only_the_insured_are_awarded_in_2022():
     events = by_person(today, "di_event")
     assert {k for k, event in events.items() if event == "award"} == {2, 4}
 
-    records, asked, log = records_of_sixteen(), [], {}
+    rule, asked, log = by_full_rule(careers_of_sixteen()), [], {}
 
-    def record_of(person_id, year):
-        asked.append((person_id, year))
-        return records.get(person_id)
+    def insured(person_id, test, month):
+        asked.append((person_id, test, month))
+        return rule(person_id, test, month)
 
-    now = step(frame, record_of, log)
+    now = step(frame, insured, log)
     events = by_person(now, "di_event")
     assert {k for k, event in events.items() if event == "award"} == {2, 12}
     assert events[13] == "continuing" and by_person(now, "di_entitled")[13]
     assert events[14] == "conversion" and events[15] == "none"
-    assert sorted(asked) == [(key, 2022) for key in (*range(1, 13), 16)]
+    # Each once, by the disability test, for December of the year before.
+    assert sorted(asked, key=lambda question: question[0]) == [
+        (key, InsuredTest.DISABILITY, date(2021, 12, 1))
+        for key in (*range(1, 13), 16)
+    ]
+    assert {type(person_id) for person_id, _, _ in asked} == {int}
 
     # Persons 4 and 12 alone differ from today's result.
     same = ~frame["person_id"].isin([4, 12]).to_numpy()
@@ -624,12 +710,298 @@ def test_only_the_insured_are_awarded_in_2022():
         [2022, "unsettled", "unknown_earnings_years_decide_status"],
         [2022, "outside_model", ""],
     ]
+    assert set(counts["rule"]) == {"insured_in_december_before"}
     assert counts["start_age"].tolist() == [36, 36, 36, 36, pd.NA]
     assert counts["people"].tolist() == [10, 1, 1, 1, 0]
     assert counts["expected_awards"].tolist() == pytest.approx(
         [3.0, 0.3, 0.3, 0.3, 0.0]
     )
     assert counts["awards"].tolist() == [2, 0, 0, 0, 0]
+
+
+@pytest.mark.parametrize(
+    ("rates", "basis", "expected", "awarded"),
+    [
+        # 13 people at 0.24: 10 insured, 1 not, 2 unsettled.
+        (
+            invented_rates(),
+            "per_population_non_entitled",
+            [3.12, 2.4, 0.24, 0.48, 0.0],
+            {2},
+        ),
+        # The same at 0.24 / 0.80.
+        (per_insured(), "per_insured", [3.9, 3.0, 0.3, 0.6, 0.0], {2, 12}),
+    ],
+    ids=["today", "per-insured"],
+)
+def test_expected_awards_over_everybody_and_over_the_insured(
+    rates, basis, expected, awarded
+):
+    """The step takes either rates as they are and raises nothing."""
+    log = {}
+    insured = by_full_rule(careers_of_sixteen())
+    out = step(sixteen_people(), insured, log, rates=rates)
+    assert set(out["person_id"][out["di_event"] == "award"]) == awarded
+    assert log[2022]["chance"].tolist() == pytest.approx(
+        [expected[0] / 13] * 13
+    )
+    table = expected_awards(log)
+    assert table.columns.tolist() == [
+        "year",
+        "rule",
+        "incidence_basis",
+        "everybody",
+        "insured",
+        "not_insured",
+        "unsettled",
+        "outside_model",
+    ]
+    row = table.iloc[0].tolist()
+    assert row[:3] == [2022, "insured_in_december_before", basis]
+    assert row[3:] == pytest.approx(expected)
+
+
+def test_expected_awards_by_weight_year_and_newcomer():
+    """Weights are ten times the number; 2 and 5 are immigrants."""
+    frame = with_newcomers(p2=ENTRY_KIND_IMMIGRANT, p5=ENTRY_KIND_IMMIGRANT)
+    log = nobody_at_risk(2021)
+    insured = by_full_rule(careers_of_sixteen())
+    step(
+        frame,
+        insured,
+        log,
+        weight="weight",
+        rates=invented_rates(),
+        outside={},
+    )
+    table = expected_awards(log)
+    assert table["year"].tolist() == [2021, 2022]
+    assert table["incidence_basis"].tolist() == [
+        "",
+        "per_population_non_entitled",
+    ]
+    assert table.iloc[0, 3:].tolist() == [0.0] * 5
+    # 1 to 12 and 16 weigh 940: 4 is not insured, 11 and 16 are unsettled,
+    # 2 and 5 are outside, and 560 are left.
+    assert table.iloc[1, 3:].tolist() == pytest.approx(
+        [0.24 * weight for weight in (940, 560, 40, 270, 70)]
+    )
+
+
+def test_expected_awards_refuse_rates_on_two_bases_in_one_year():
+    log = {}
+    step(sixteen_people(), always(Status.INSURED), log)
+    log[2022].loc[0, "incidence_basis"] = "per_population_non_entitled"
+    with refusal("BAD_LOG"):
+        expected_awards(log)
+
+
+TABLES = (
+    award_counts,
+    expected_awards,
+    lambda log: missed_by_december(log, always(Status.INSURED)),
+)
+
+
+def test_a_person_who_stands_twice_in_a_log_is_refused():
+    log = {}
+    step(sixteen_people(), always(Status.NOT_INSURED), log)
+    log[2022] = pd.concat([log[2022], log[2022].iloc[:1]])
+    for table in TABLES:
+        with pytest.raises(EntrantDomainError, match="^PERSON_ID_TWICE"):
+            table(log)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        None,
+        True,
+        "insured",
+        Answer("insured", "", False),
+        Answer(Status.OUTSIDE_MODEL, "", False),
+        Answer(Status.UNSETTLED, " ", False),
+        Answer(Status.UNSETTLED, None, False),
+        Answer(Status.INSURED, "some reason", False),
+        Answer(Status.INSURED, " ", False),
+        Answer(Status.NOT_INSURED, "", None),
+    ],
+    ids=[
+        "nothing",
+        "true",
+        "text",
+        "status-as-text",
+        "outside",
+        "unsettled-without-a-reason",
+        "unsettled-with-none",
+        "a-yes-with-a-reason",
+        "a-yes-with-a-blank-reason",
+        "note-left-out",
+    ],
+)
+def test_an_answer_that_says_too_little_is_refused(answer):
+    """Two of thirteen people get it: the refusal counts them."""
+    frame = sixteen_people()
+
+    def insured(person_id, test, month):
+        if person_id in (3, 8):
+            return answer
+        return Answer(Status.INSURED, "", False)
+
+    with pytest.raises(InsuredAwardError, match="^BAD_ANSWER: 2 "):
+        step(frame, insured)
+
+
+def test_answers_that_change_the_callers_frame_change_no_award():
+    frame, log = sixteen_people(), {}
+
+    def insured(person_id, test, month):
+        frame["di_entitled"] = True
+        return Answer(Status.INSURED, "", False)
+
+    out = step(frame, insured, log)
+    quiet = step(sixteen_people(), always(Status.INSURED))
+    assert_frame_equal(out, quiet)
+    assert log[2022]["awarded"].sum() == 4
+
+
+def test_an_error_of_the_answers_stops_the_run():
+    def insured(person_id, test, month):
+        raise LookupError("no pay for the year")
+
+    log = {}
+    with pytest.raises(LookupError, match="no pay"):
+        step(sixteen_people(), insured, log)
+    assert not log
+
+
+# --- whom December misses -------------------------------------------------
+
+WORK_IN_2022 = {2022: 10_000}
+ENDED_IN_2016 = {
+    2011: 10_000,
+    2012: 4_000,
+    **dict.fromkeys(range(2013, 2017), 10_000),
+}
+
+
+@pytest.mark.parametrize(
+    ("pay", "status"),
+    [
+        # 19 quarters to December, and the 20th from January to March.
+        (NINETEEN | WORK_IN_2022, "insured"),
+        # 17 to December: 18, 19 and, in July, 20.
+        (FIVE_YEARS | {2019: 2_000} | WORK_IN_2022, "insured"),
+        # 16 to December: 19 in July.  October comes too late for 2022.
+        (FIVE_YEARS | {2019: 0} | WORK_IN_2022, "not_insured"),
+        # One in 2011, 3 in 2012 and 16 after it: 20 from the last quarter
+        # of 2011 to September 2021, and 19 from 2012 to December.
+        (ENDED_IN_2016, "insured"),
+        # The yes for August 2021 stands beside months that nobody knows.
+        (ENDED_IN_2016 | {2022: None}, "insured"),
+        (NINETEEN | {2022: None}, "unsettled"),
+        ({}, "not_insured"),
+    ],
+    ids=[
+        "from-january",
+        "from-july",
+        "from-october",
+        "until-september",
+        "until-september-then-unknown",
+        "perhaps-from-january",
+        "never",
+    ],
+)
+def test_whom_december_misses(pay, status):
+    insured = by_full_rule({9: career(BORN_1985, pay, 2022)})
+    log = {}
+    step(sixteen_people().iloc[:1], insured, log)
+    assert log[2022]["status"].tolist() == ["not_insured"]
+    table = missed_by_december(log, insured).set_index("in_another_month")
+    assert table.index.tolist() == ["insured", "unsettled", "not_insured"]
+    assert table["people"][status] == 1 and table["people"].sum() == 1
+
+
+def test_the_missed_are_counted_by_weight():
+    """Weights are ten times the number, and the chance is 0.3."""
+    frame = sixteen_people().iloc[:6].assign(weight=lambda f: f.person_id * 10)
+    pays = {
+        9: FIVE_YEARS,  # insured in December, so the rule misses nobody here
+        10: NINETEEN | WORK_IN_2022,
+        11: NINETEEN | {2022: None},
+        12: ENDED_IN_2016,
+    }
+    insured = by_full_rule(
+        {key: career(BORN_1985, pay, 2022) for key, pay in pays.items()}
+    )
+    log = nobody_at_risk(2021)
+    step(frame, insured, log, weight="weight")
+    asked = []
+
+    def counted(person_id, test, month):
+        asked.append((person_id, test))
+        return insured(person_id, test, month)
+
+    table = missed_by_december(log, counted)
+    assert table["year"].tolist() == [2021] * 3 + [2022] * 3
+    assert set(table["rule"]) == {"insured_in_december_before"}
+    assert not table.iloc[:3, 3:].to_numpy(dtype=float).any()
+    assert table["people"].tolist()[3:] == [2, 1, 0]
+    assert table["weight"].tolist()[3:] == [220.0, 110.0, 0.0]
+    assert table["expected_awards"].tolist()[3:] == pytest.approx([66, 33, 0])
+    # Only those are asked about whom December calls not insured.
+    assert set(asked) == {
+        (key, InsuredTest.DISABILITY) for key in (10, 11, 12)
+    }
+
+
+def test_the_unsettled_are_not_asked_about_again():
+    """December calls 9 a no and 10 unsettled: only 9 can be missed."""
+    log = {}
+    unknown = by_full_rule({9: career(BORN_1985, {})})
+    step(sixteen_people().iloc[:2], unknown, log)
+    assert log[2022]["status"].tolist() == ["not_insured", "unsettled"]
+    table = missed_by_december(log, always(Status.INSURED))
+    assert table["people"].tolist() == [1, 0, 0]
+
+
+def test_the_tables_put_the_years_in_order():
+    log = {}
+    step(sixteen_people(), always(Status.NOT_INSURED), log)
+    log |= nobody_at_risk(2021)
+    assert list(log) == [2022, 2021]
+    for table in TABLES:
+        assert table(log)["year"].drop_duplicates().tolist() == [2021, 2022]
+
+
+def test_one_month_stands_for_its_quarter():
+    """The whole rule, in all eleven other months of August to July."""
+    rng = np.random.default_rng(4231)
+    months = [
+        *(date(2021, month, 1) for month in (8, 9, 10, 11)),
+        *(date(2022, month, 1) for month in range(1, 8)),
+    ]
+    found = set()
+    for _ in range(12):
+        born = date(int(rng.integers(1965, 1997)), 5, 5)
+        pay = {
+            year: int(rng.choice([0, 2_000, 4_500, 10_000]))
+            for year in range(max(born.year + 18, 2009), 2023)
+        }
+        insured = by_full_rule({9: career(born, pay, 2022)})
+        log = {}
+        frame = sixteen_people().iloc[:1].assign(birth_year=born.year)
+        step(frame, insured, log)
+        if log[2022]["status"].tolist() == ["insured"]:
+            continue
+        yes = any(
+            insured(9, InsuredTest.DISABILITY, month).status is Status.INSURED
+            for month in months
+        )
+        table = missed_by_december(log, insured)
+        assert table["people"].tolist() == [int(yes), 0, int(not yes)]
+        found.add(yes)
+    assert found == {True, False}
 
 
 def with_newcomers(**kinds) -> pd.DataFrame:
@@ -652,15 +1024,13 @@ def test_newcomers_are_neither_asked_nor_awarded():
         p13=ENTRY_KIND_IMMIGRANT,
         p15=ENTRY_KIND_IMMIGRANT,
     )
-    records, asked, log, outside = records_of_sixteen(), [], {}, {}
-    # Not even a record that contradicts the frame is looked at.
-    records[5] = record(date(1984, 2, 2), FIVE_YEARS)
+    rule, asked, log, outside = by_full_rule(careers_of_sixteen()), [], {}, {}
 
-    def record_of(person_id, year):
+    def insured(person_id, test, month):
         asked.append(person_id)
-        return records.get(person_id)
+        return rule(person_id, test, month)
 
-    out = step(frame, record_of, log, weight="weight", outside=outside)
+    out = step(frame, insured, log, weight="weight", outside=outside)
     events = by_person(out, "di_event")
     assert {k for k, event in events.items() if event == "award"} == {12}
     assert events[13] == "continuing"
@@ -685,14 +1055,14 @@ def test_newcomers_are_neither_asked_nor_awarded():
 def test_a_newcomer_stops_the_step_without_an_outside_log():
     frame = with_newcomers(p2=ENTRY_KIND_IMMIGRANT)
     with pytest.raises(DIDomainError, match="^OUTSIDE_LOG_MISSING"):
-        step(frame, lookup(records_of_sixteen()))
+        step(frame, by_full_rule(careers_of_sixteen()))
 
 
 def test_an_admitted_newcomer_is_asked_like_anybody_else():
     frame = with_newcomers(p2=ENTRY_KIND_IMMIGRANT, p5=ENTRY_KIND_IMMIGRANT)
     frame["admitted_disability"] = frame["person_id"] == 2
     log, outside = {}, {}
-    out = step(frame, lookup(records_of_sixteen()), log, outside=outside)
+    out = step(frame, by_full_rule(careers_of_sixteen()), log, outside=outside)
     status = by_person(log[2022], "status")
     assert (status[2], status[5]) == ("insured", "outside_model")
     assert by_person(out, "di_event")[2] == "award"
@@ -704,7 +1074,7 @@ def test_counts_are_by_age_at_the_start_of_the_year():
     frame.loc["row 1", "birth_year"] = 1990
     frame["weight"] = 2.0
     log = {}
-    step(frame, lookup({}), log, weight="weight")
+    step(frame, by_full_rule({}), log, weight="weight")
     counts = award_counts(log).query("status == 'unsettled'")
     assert counts["start_age"].tolist() == [31, 36]
     assert counts["people"].tolist() == [1, 12]
@@ -722,16 +1092,12 @@ def test_the_claiming_step_reads_the_state_that_this_step_writes():
     frame["claim_year"] = pd.array([pd.NA] * 4, dtype="Int64")
     uninsured = frame["person_id"].tolist()[:2]
 
-    def record_of(person_id, year):
-        born = date(1960, 3, 15)
-        pay = (
-            {}
-            if person_id in uninsured
-            else dict.fromkeys(range(1990, 2022), 10_000)
-        )
-        return record(born, pay)
-
-    out = step(frame, record_of, rates=per_insured(1.0, 100))
+    born, pay = date(1960, 3, 15), dict.fromkeys(range(1990, 2022), 10_000)
+    careers = {
+        key: career(born, {} if key in uninsured else pay)
+        for key in frame["person_id"]
+    }
+    out = step(frame, by_full_rule(careers), rates=per_insured(1.0, 100))
     shares = dict.fromkeys((745, 792, 804, 840), Fraction(1, 4))
     row = ClaimMonths(shares, 792, 744, "invented claims")
     claims = claim_by_month(
@@ -752,29 +1118,28 @@ def test_the_log_has_a_row_for_each_person_at_risk():
     frame = sixteen_people()
     frame["weight"] = frame["person_id"] * 10.0
     log = {}
-    step(frame, lookup(records_of_sixteen()), log, weight="weight")
+    step(frame, by_full_rule(careers_of_sixteen()), log, weight="weight")
     logged = log[2022]
     assert logged.columns.tolist() == [
         "person_id",
         "sex",
         "start_age",
         "weight",
+        "rule",
         "status",
         "reason",
-        "month",
         "decided_despite_unknowns",
+        "incidence_basis",
         "chance",
         "awarded",
     ]
+    assert set(logged["rule"]) == {INSURED_IN_DECEMBER_BEFORE}
     assert logged["person_id"].tolist() == [*range(9, 13), 16, *range(1, 9)]
     assert (logged["start_age"] == 36).all()
     assert (logged["weight"] == logged["person_id"] * 10.0).all()
     assert logged["chance"].to_numpy() == pytest.approx(0.3)
     row = logged.set_index("person_id")
-    assert row.loc[4, ["status", "month"]].tolist() == [
-        "not_insured",
-        DECEMBER,
-    ]
+    assert row["status"][4] == "not_insured"
     assert row.index[row["awarded"]].tolist() == [12, 2]
     counts = award_counts(log).set_index("status")
     assert counts.loc["insured", "awards_weighted"] == 140.0
@@ -794,7 +1159,7 @@ def test_the_logged_chance_is_that_of_the_persons_sex_and_age():
     }
     table = awards(cells, Unit.PER_PERSON, base=Base.INSURED_NOT_ON_ROLLS)
     rates, log = rates_per_insured(invented_rates(), table), {}
-    step(sixteen_people(), lookup({}), log, rates=rates)
+    step(sixteen_people(), by_full_rule({}), log, rates=rates)
     logged = set(zip(log[2022]["sex"], log[2022]["chance"], strict=True))
     assert logged == {("female", 0.2), ("male", 0.5)}
 
@@ -804,7 +1169,7 @@ def test_nobody_below_the_lowest_award_age_is_asked(lowest, asked):
     today = invented_rates(spec=DIEntitlementSpec(min_award_age=lowest))
     rates = rates_per_insured(today, todays_table(today), shares(both(80)))
     log = {}
-    step(sixteen_people(), lookup({}), log, rates=rates)
+    step(sixteen_people(), by_full_rule({}), log, rates=rates)
     assert len(log[2022]) == asked
 
 
@@ -812,10 +1177,12 @@ def test_a_status_that_nobody_has_is_counted_as_zero():
     frame = sixteen_people()
     young = frame[frame["person_id"] == 15]
     log = {}
-    step(frame[frame["person_id"] == 2], lookup(records_of_sixteen()), log)
+    step(
+        frame[frame["person_id"] == 2], by_full_rule(careers_of_sixteen()), log
+    )
     step(
         young.assign(year=2023),
-        lookup(records_of_sixteen()),
+        by_full_rule(careers_of_sixteen()),
         log,
         where=context([15], 2023, 2),
     )
@@ -825,7 +1192,7 @@ def test_a_status_that_nobody_has_is_counted_as_zero():
     assert counts["people"].tolist() == [1, *[0] * 7]
     assert counts["reason"].tolist() == [""] * 8
     assert counts["start_age"].isna().tolist() == [False, *[True] * 7]
-    numbers = counts.iloc[1:, 4:].to_numpy(dtype=float)
+    numbers = counts.iloc[1:, 5:].to_numpy(dtype=float)
     assert not numbers.any()
 
 
@@ -852,38 +1219,259 @@ def test_retirement_age_goes_by_the_birth_month(months, assumed, asked):
     everybody = InsuredShares(both(1), Unit.PER_PERSON, "invented shares")
     rates = rates_per_insured(today, todays_table(today), everybody)
     log = {}
-    step(frame, lookup({}), log, rates=rates, fra=lambda birth_year: 798)
+    step(frame, by_full_rule({}), log, rates=rates, fra=lambda birth_year: 798)
     assert log[2022]["person_id"].tolist() == asked
 
 
 def test_a_frame_without_people_gives_an_empty_log():
     frame, log = sixteen_people().iloc[:0], {}
-    out = step(frame, lookup(records_of_sixteen()), log)
+    out = step(frame, by_full_rule(careers_of_sixteen()), log)
     assert_frame_equal(out, frame)
     assert log[2022].empty and "awarded" in log[2022]
+    # Nor does the engine want the disability columns of nobody.
+    bare, again = frame.drop(columns=list(DI_STATE_COLUMNS)), {}
+    assert_frame_equal(step(bare, always(Status.INSURED), again), bare)
+    assert_frame_equal(again[2022], log[2022])
 
 
 @pytest.mark.parametrize("weights", [-1.0, math.nan, math.inf, True], ids=str)
 def test_weights_that_are_refused(weights):
     frame = sixteen_people().assign(weight=weights)
     with refusal("BAD_NUMBER"):
-        step(frame, lookup(records_of_sixteen()), weight="weight")
+        step(frame, by_full_rule(careers_of_sixteen()), weight="weight")
 
 
-def test_the_step_refuses_rates_for_everybody():
-    with refusal("RATES_PER_PERSON"):
-        step(
-            sixteen_people(),
-            lookup(records_of_sixteen()),
-            rates=invented_rates(),
+def test_a_refused_weight_is_counted_and_not_printed():
+    frame = sixteen_people().assign(weight=1.0)
+    frame.loc[["row 3", "row 9"], "weight"] = -12345.5
+    with pytest.raises(InsuredAwardError, match="^BAD_NUMBER: 2 ") as caught:
+        step(frame, by_full_rule(careers_of_sixteen()), weight="weight")
+    assert "12345" not in str(caught.value)
+
+
+def test_a_weight_column_that_is_not_there_is_refused():
+    with refusal("WEIGHT_COLUMN_MISSING"):
+        step(sixteen_people(), by_full_rule({}), weight="weight")
+
+
+def test_one_year_has_one_log():
+    """A second call would replace the counts of the first."""
+    frame, log, outside = sixteen_people(), {}, {}
+    insured = by_full_rule(careers_of_sixteen())
+    step(frame, insured, log, outside=outside)
+    with refusal("YEAR_TWICE"):
+        step(frame.iloc[:3], insured, log, outside=outside)
+    assert len(log[2022]) == 13
+
+
+def no_answer(person_id):
+    return None
+
+
+def no_pay(person_id):
+    raise LookupError("no pay for the year")
+
+
+@pytest.mark.parametrize(
+    ("fault", "error"),
+    [(no_answer, "^BAD_ANSWER: 1 "), (no_pay, "^no pay")],
+    ids=["no-answer", "error"],
+)
+def test_a_refused_call_made_again_counts_each_person_once(fault, error):
+    """2 and 5 are immigrants, and the first call stops at person 3."""
+    frame = with_newcomers(p2=ENTRY_KIND_IMMIGRANT, p5=ENTRY_KIND_IMMIGRANT)
+    rule, log, outside = by_full_rule(careers_of_sixteen()), {}, {}
+
+    def unready(person_id, test, month):
+        return (
+            fault(person_id)
+            if person_id == 3
+            else rule(person_id, test, month)
         )
+
+    with pytest.raises((InsuredAwardError, LookupError), match=error):
+        step(frame, unready, log, weight="weight", outside=outside)
+    assert not log and not outside
+
+    step(frame, rule, log, weight="weight", outside=outside)
+    assert outside[2022].to_dict("list") == {
+        "start_age": [36, 36],
+        "sex": ["female", "male"],
+        "people": [1, 1],
+        "weight": [50.0, 20.0],
+    }
+    counts = award_counts(log).groupby("status")["people"].sum()
+    # 1 to 12 and 16 are at risk, and 2 and 5 of them are outside.
+    assert counts.sum() == 13 and counts["outside_model"] == 2
+
+
+def test_the_outside_log_keeps_the_other_rows_of_the_year():
+    """Three people of 50 were counted there before, by somebody else."""
+    frame = with_newcomers(p2=ENTRY_KIND_IMMIGRANT)
+    earlier = pd.DataFrame(
+        {"start_age": [50], "sex": ["male"], "people": [3], "weight": [7.0]}
+    )
+    outside = {2021: earlier, 2022: earlier.copy()}
+    with refusal("BAD_ANSWER"):
+        step(frame, always(Status.OUTSIDE_MODEL), outside=outside)
+    assert_frame_equal(outside[2022], earlier)
+
+    log = {}
+    step(frame, always(Status.INSURED), log, outside=outside)
+    assert outside[2022]["people"].tolist() == [3, 1]
+    assert outside[2022]["weight"].tolist() == [7.0, 20.0]
+    assert_frame_equal(outside[2021], earlier)
+    # Neither does a call without anybody take them away.
+    step(frame.iloc[:0], always(Status.INSURED), outside=outside)
+    assert outside[2022]["people"].tolist() == [3, 1]
+
+
+def test_a_step_without_a_status_log_is_refused():
+    with refusal("STATUS_LOG_MISSING"):
+        apply_insured_di_entitlement(
+            sixteen_people(),
+            context(range(1, 17)),
+            unused_rng(),
+            rates=per_insured(),
+            fra_schedule=fra_67,
+            insured=always(Status.INSURED),
+            weight_column=None,
+            status_log=None,
+            outside_log=None,
+        )
+
+
+@pytest.mark.parametrize("year", [2022.5, 2022.0, "2022", True, None], ids=str)
+def test_a_year_that_is_no_whole_number_is_refused(year):
+    frame = sixteen_people()
+    where = context(frame["person_id"], year)
+    with refusal("BAD_YEAR"):
+        step(frame, by_full_rule({}), where=where)
+    where = context(frame["person_id"], np.int16(2022))
+    log = {}
+    step(frame, by_full_rule({}), log, where=where)
+    assert list(log) == [2022] and type(list(log)[0]) is int
+
+
+def test_the_order_of_the_rows_changes_no_count():
+    frame = sixteen_people().assign(weight=np.linspace(0.1, 1.7, 16) / 3)
+    frame.loc[["row 1", "row 2", "row 3"], "birth_year"] = 1990
+    results = []
+
+    def insured(person_id, test, month):
+        if person_id % 4 == 0:
+            return Answer(Status.UNSETTLED, "invented", False)
+        return Answer(Status.INSURED, "", False)
+
+    for seed in range(30):
+        log = {}
+        step(
+            frame.sample(frac=1, random_state=seed),
+            insured,
+            log,
+            weight="weight",
+        )
+        results.append(award_counts(log))
+    for result in results[1:]:
+        assert_frame_equal(result, results[0], check_exact=True)
+
+
+@pytest.mark.parametrize(
+    "schedule",
+    [lambda ask: ask, lambda ask: SimpleNamespace(fra_months=ask)],
+    ids=["function", "object"],
+)
+def test_the_retirement_age_schedule_is_asked_once_for_a_birth_year(schedule):
+    """A schedule that changes its mind would take awards away again."""
+    asked = []
+
+    def fickle(birth_year):
+        asked.append(birth_year)
+        return 804 if asked.count(birth_year) == 1 else 744
+
+    frame = sixteen_people().iloc[:4].assign(birth_year=1957)
+    log = {}
+    out = step(
+        frame,
+        always(Status.INSURED),
+        log,
+        rates=per_insured(0.8, 80),
+        fra=schedule(fickle),
+    )
+    assert asked == [1957]
+    assert log[2022]["awarded"].tolist() == [True] * 4
+    assert (out["di_event"] == "award").all()
+
+
+@pytest.mark.parametrize(
+    ("code", "change"),
+    [
+        ("BAD_LOG", lambda log: {2022: log.assign(status="Insured")}),
+        ("BAD_LOG", lambda log: {2022: log.drop(columns="chance")}),
+        (
+            "BAD_LOG",
+            lambda log: {2022: pd.concat([log, log[["reason"]]], axis=1)},
+        ),
+        # What an empty reason becomes in a file that is read again.
+        ("BAD_LOG", lambda log: {2022: log.assign(reason=np.nan)}),
+        ("BAD_LOG", lambda log: {2022: log.assign(chance=np.nan)}),
+        ("BAD_LOG", lambda log: {2022: log.assign(weight="1")}),
+        ("BAD_LOG", lambda log: {2022: log.to_dict("list")}),
+        # Text for a no counts as a yes: 13 awards, and none was made.
+        ("BAD_LOG", lambda log: {2022: log.assign(awarded="False")}),
+        ("BAD_LOG", lambda log: {2022: log.assign(start_age=36.5)}),
+        ("BAD_LOG", lambda log: {2022: log.assign(chance=30)}),
+        ("BAD_LOG", lambda log: {2022: log.assign(rule="insured_in_june")}),
+        ("BAD_LOG", lambda log: {2022: log.assign(reason=[1] + [""] * 12)}),
+        (
+            "BAD_LOG",
+            lambda log: {2022: log.assign(incidence_basis=[1] + ["x"] * 12)},
+        ),
+        ("BAD_LOG", lambda log: {2022: log.assign(status=[["insured"]] * 13)}),
+        ("BAD_YEAR", lambda log: {"2022": log}),
+        ("BAD_YEAR", lambda log: {True: log}),
+    ],
+    ids=[
+        "status",
+        "column",
+        "column-twice",
+        "reason",
+        "chance",
+        "weight",
+        "no-table",
+        "award-as-text",
+        "age",
+        "chance-in-percent",
+        "rule",
+        "reason-as-number",
+        "basis-as-number",
+        "status-as-list",
+        "year-as-text",
+        "year-true",
+    ],
+)
+def test_a_log_that_the_step_did_not_write_is_refused(code, change):
+    log = {}
+    step(sixteen_people(), always(Status.NOT_INSURED), log)
+    changed = change(log[2022])
+    for table in TABLES:
+        with refusal(code):
+            table(changed)
+
+
+def test_counts_of_no_year_have_the_same_kinds_of_column():
+    log = {}
+    step(sixteen_people(), by_full_rule({}), log)
+    empty = award_counts({})
+    assert empty.empty
+    assert empty.dtypes.to_dict() == award_counts(log).dtypes.to_dict()
 
 
 def test_the_step_refuses_draws_that_go_by_row():
     frame = sixteen_people()
     where = replace(context(frame["person_id"]), rng_registry=None)
     with refusal("NO_PERSON_STREAMS"):
-        step(frame, lookup(records_of_sixteen()), where=where)
+        step(frame, by_full_rule(careers_of_sixteen()), where=where)
 
 
 def recovered_person() -> pd.DataFrame:
@@ -895,55 +1483,24 @@ def recovered_person() -> pd.DataFrame:
     return frame
 
 
-def test_a_recovered_person_is_not_a_person_without_a_prior_period():
-    frame = recovered_person()
-
-    def none_declared(person_id, year):
-        return record(BORN_1975, PAST_WORK)
-
-    with refusal("BAD_RECORD"):
-        step(frame, none_declared)
-    # Without the recovery the same record is a plain no.
-    log = {}
-    frame["di_recovery_year"] = pd.array([pd.NA], dtype="Int64")
-    step(frame, none_declared, log)
-    assert log[2022]["status"].tolist() == ["not_insured"]
-
-
 @pytest.mark.parametrize(
     ("facts", "status"),
     [
         ({"periods": PAST_PERIOD}, "insured"),
         ({"provenance": UNKNOWN}, "unsettled"),
+        ({}, "not_insured"),
     ],
-    ids=["period-given", "periods-unknown"],
+    ids=["period-given", "periods-unknown", "period-left-out"],
 )
-def test_a_recovered_person_with_a_period_or_an_unknown_one(facts, status):
+def test_a_recovered_persons_answer_hangs_on_the_earlier_period(facts, status):
+    """36 quarters with the period, 12 without it.
+
+    The step sees the recovery, but not whether the answer knows of it.
+    """
     log = {}
-    step(
-        recovered_person(),
-        lambda person_id, year: record(BORN_1975, PAST_WORK, **facts),
-        log,
-    )
+    known = {9: career(BORN_1975, PAST_WORK, **facts)}
+    step(recovered_person(), by_full_rule(known), log)
     assert log[2022]["status"].tolist() == [status]
-
-
-def test_no_prior_period_by_convention_is_a_declaration_too():
-    case = record(
-        BORN_1975,
-        PAST_WORK,
-        provenance=EarningsProvenance.CONVENTION_FILLED,
-        prior_disability_periods_convention_id="invented",
-    )
-    with refusal("BAD_RECORD"):
-        step(recovered_person(), lambda person_id, year: case)
-
-
-def test_the_step_refuses_a_record_with_another_birth_year():
-    records = records_of_sixteen()
-    records[3] = record(date(1984, 2, 2), FIVE_YEARS)
-    with refusal("BAD_RECORD"):
-        step(sixteen_people(), lookup(records))
 
 
 # --- properties on invented projections -----------------------------------
@@ -1005,7 +1562,7 @@ def year_context(frame, year) -> PeriodContext:
     return context(ids, year, year - FIRST_YEAR + 1)
 
 
-def full_record(birth_year, birth_month, year) -> AwardRecord:
+def full_career(birth_year, birth_month) -> Career:
     """Four quarters in each year from 1978, prior periods unknown."""
     years = {
         y: (
@@ -1013,10 +1570,18 @@ def full_record(birth_year, birth_month, year) -> AwardRecord:
             if y < 1978
             else CoverageYear(OBSERVED, qc_count=4)
         )
-        for y in range(birth_year, year)
+        for y in range(birth_year, LAST_YEAR)
     }
     who = person(date(birth_year, birth_month, 15), provenance=UNKNOWN)
-    return AwardRecord(who, years, (date(year - 1, 12, 1),))
+    return Career(who, years)
+
+
+def births_of(frame) -> dict:
+    """Birth year and month by person."""
+    rows = frame[["person_id", "birth_year", "birth_month"]]
+    return {
+        key: (year, month) for key, year, month in rows.to_numpy().tolist()
+    }
 
 
 def test_with_everybody_insured_three_years_are_todays():
@@ -1024,12 +1589,8 @@ def test_with_everybody_insured_three_years_are_todays():
     everybody = InsuredShares(both(1), Unit.PER_PERSON, "invented shares")
     rates = rates_per_insured(today, todays_table(today), everybody)
     old = new = opening_frame(20261224)
-    births = dict(
-        zip(
-            old["person_id"],
-            zip(old["birth_year"], old["birth_month"], strict=True),
-            strict=True,
-        )
+    insured = by_full_rule(
+        {key: full_career(*birth) for key, birth in births_of(old).items()}
     )
     events, log = [], {}
     for year in range(FIRST_YEAR, LAST_YEAR + 1):
@@ -1040,7 +1601,7 @@ def test_with_everybody_insured_three_years_are_todays():
         )
         new = step(
             new,
-            lambda key, year: full_record(*map(int, births[key]), year),
+            insured,
             log,
             where=where,
             rates=rates,
@@ -1059,12 +1620,12 @@ def test_with_everybody_insured_three_years_are_todays():
     assert len(status) > 60 and (status == "insured").all()
 
 
-def mixed_record(seed, person_id, birth_year, birth_month, year):
-    """An invented record: full, empty, with unknown pay, or none at all."""
+def mixed_career(seed, person_id, birth_year, birth_month) -> Career | None:
+    """An invented career: full, empty, with unknown pay, or none at all."""
     kind = np.random.default_rng((seed, person_id)).integers(4)
     if kind == 3:
         return None
-    full = full_record(birth_year, birth_month, year)
+    full = full_career(birth_year, birth_month)
     if kind == 0:
         return full
     empty = (
@@ -1076,24 +1637,26 @@ def mixed_record(seed, person_id, birth_year, birth_month, year):
     return replace(full, years=years)
 
 
+def mixed_careers(seed, frame) -> dict:
+    return {
+        key: mixed_career(seed, key, *birth)
+        for key, birth in births_of(frame).items()
+    }
+
+
 @pytest.fixture(scope="module")
 def projection():
     """Three years of the step: the slices and the log."""
     seed = 7
     slices, log = [opening_frame(seed)], {}
     rates = per_insured(0.4, 80, 0.3)
-    births = slices[0].set_index("person_id")[["birth_year", "birth_month"]]
-
-    def record_of(person_id, year):
-        birth = births.loc[person_id].tolist()
-        return mixed_record(seed, person_id, *birth, year)
-
+    insured = by_full_rule(mixed_careers(seed, slices[0]))
     for year in range(FIRST_YEAR, LAST_YEAR + 1):
         frame = next_year(slices[-1], year)
         slices.append(
             step(
                 frame,
-                record_of,
+                insured,
                 log,
                 where=year_context(frame, year),
                 rates=rates,
@@ -1142,30 +1705,36 @@ def test_the_counts_add_up_to_the_log_and_to_the_stock_and_flow(projection):
             (rows["weight"] * rows["chance"]).sum()
         )
         assert set(rows["status"][rows["awarded"]]) <= {"insured"}
+    expected = expected_awards(log).set_index("year")
+    assert expected["everybody"].tolist() == pytest.approx(
+        counts["expected_awards"].tolist()
+    )
+    parts = expected[[status.value for status in Status]]
+    assert parts.sum(axis=1).tolist() == pytest.approx(
+        expected["everybody"].tolist()
+    )
 
 
 def test_another_record_for_one_person_changes_no_other_row():
     frame = next_year(opening_frame(7), FIRST_YEAR)
     where = year_context(frame, FIRST_YEAR)
-    births = frame.set_index("person_id")[["birth_year", "birth_month"]]
+    careers = mixed_careers(7, frame)
+    births = births_of(frame)
 
     def run(changed):
-        def record_of(person_id, year):
-            birth = births.loc[person_id].tolist()
-            if person_id in changed:
-                insured = changed[person_id]
-                return full_record(*birth, year) if insured else None
-            return mixed_record(7, person_id, *birth, year)
-
+        insured = by_full_rule(careers | changed)
         log = {}
         # At a chance of 1 the status alone decides who is awarded.
         rates = per_insured(0.8, 80)
-        out = step(frame, record_of, log, where=where, rates=rates)
+        out = step(frame, insured, log, where=where, rates=rates)
         return out, log[FIRST_YEAR]
 
     first, logged = run({})
     for key, status in list(by_person(logged, "status").items())[:6]:
-        out, log = run({key: status != "insured"})
+        other_career = (
+            None if status == "insured" else full_career(*births[key])
+        )
+        out, log = run({key: other_career})
         other = (out["person_id"] != key).to_numpy()
         assert_frame_equal(out[other], first[other])
         assert not out[~other].equals(first[~other])
@@ -1238,7 +1807,8 @@ def test_200_careers_against_a_separate_count_of_quarters():
         frame, rates=invented_rates(), fra_schedule=fra_67
     ).assign(year=2022)
     log = {}
-    out = step(frame, lambda key, year: record(*careers[key]), log)
+    known = {key: career(*facts) for key, facts in careers.items()}
+    out = step(frame, by_full_rule(known), log)
 
     expected = {
         key: counted_status(birth.year, pay)
@@ -1258,7 +1828,7 @@ def test_200_careers_against_a_separate_count_of_quarters():
 
 def test_the_step_writes_only_the_disability_state():
     frame = sixteen_people().assign(note=[f"note {n}" for n in range(16)])
-    out = step(frame, lookup(records_of_sixteen()))
+    out = step(frame, by_full_rule(careers_of_sixteen()))
     assert out.columns.tolist() == frame.columns.tolist()
     kept = [name for name in frame if name not in DI_STATE_COLUMNS]
     assert_frame_equal(out[kept], frame[kept])
