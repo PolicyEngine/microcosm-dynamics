@@ -36,12 +36,14 @@ law reads:
 * ``gen_earn_w2``: the last pay that the law drew, in dollars of its year. In
   the row of an even year that's this year's pay, in that of an odd one last
   year's. ``gen_earn_w4``: pay of two years before that.
-* ``u_w``: a rank from 0 to 1 for lifelong pay.
+* ``u_w``: a rank from 0 to 1 for lifelong pay, both ends included.
 * ``realized_earn_2014``, ``realized_earn_2012``: pay of 2024 and of 2022. The
   law reads these old names.
 
 ``gen_earn_w4`` and ``realized_earn_2012`` are also missing if pay of 2022 is
-unknown.
+unknown. :func:`check_year` refuses an amount below 0 or without end and a
+rank outside 0 to 1. What has to be missing is for the piece that writes these
+columns to check.
 
 **The other tables** are in :data:`TABLES`, and their keys in :data:`KEYS`. In
 ``events`` a "partner_death" is that of a partner without a row, and
@@ -62,8 +64,16 @@ unknown.
   ``withheld_dimes`` beside "not_built": nobody has asked the earnings test.
 * ``person_money``: whole dollars of a year. A part with a refused month is
   missing.
-* ``pay_years``: dollars of the year; the two covered amounts in whole cents
-  and before the maximum. Missing: unknown.
+* ``pay_years``: dollars of the year, the two covered amounts rounded to the
+  cent and before the maximum. Missing: unknown.
+
+In these later tables :func:`check_rows` also refuses a weight that isn't
+above 0, a birth date that isn't a day, an amount or a count below 0 or
+without end, and a ``covered_least`` above ``covered_most``. A row of
+``amounts`` has ``due_dimes`` or a ``reason``, and never both; in ``payments``
+the same holds for ``paid_cents``. Whether the months, origins, rounding,
+withheld dimes and refused months of a row fit together is for the piece that
+writes it to check.
 """
 
 from __future__ import annotations
@@ -384,8 +394,8 @@ _AMOUNT_WORDS = {
     ),
     "source": ("rules", "file"),
 }
-#: The words of each text column. A text column without words, such as
-#: ``reason``, takes any text that isn't empty.
+#: The words of each text column. A text column without words, such as ``law``
+#: or ``reason``, takes any text that isn't blank.
 WORDS: dict[str, dict[str, tuple[str, ...]]] = {
     "roster": {
         "sex": _SEXES,
@@ -458,6 +468,31 @@ WORDS: dict[str, dict[str, tuple[str, ...]]] = {
         "earnings_test_origin": _ORIGINS,
     },
 }
+#: The amounts and counts of the tables that came later, and of "pay_memory".
+_AMOUNT_COLUMNS: dict[str, tuple[str, ...]] = {
+    "pay_memory": (
+        "gen_earn_w2",
+        "gen_earn_w4",
+        "realized_earn_2014",
+        "realized_earn_2012",
+    ),
+    "amounts": ("due_dimes",),
+    "record_months": ("people",),
+    "payments": ("due_dimes", "withheld_dimes", "paid_cents"),
+    "person_money": (
+        "retirement",
+        "disability",
+        "survivors",
+        "dependents",
+        "refused_months",
+    ),
+    "pay_years": (
+        "labor",
+        "covered_least",
+        "covered_most",
+        "earnings_test",
+    ),
+}
 _TEXT = ("object", "str", "string")
 #: What stays the same as long as somebody is in the roster.
 _FIXED = (
@@ -487,10 +522,32 @@ def _refuse(faults: Mapping[str, object]) -> None:
         raise JoinedRunError(broken[0].split()[0], "; ".join(broken))
 
 
+def _listed(labels: Iterable[object]) -> str:
+    """The labels that are names; the others, such as ids, are counted."""
+    labels = list(labels)
+    names = sorted(
+        label
+        for label in labels
+        if isinstance(label, str) and label.isidentifier()
+    )
+    others = len(labels) - len(names)
+    more = [f"{others} more"] if others else []
+    return " and ".join([", ".join(names)] * bool(names) + more)
+
+
+def _check_table(table: object) -> None:
+    """Refuse what isn't a table, before anything is asked of it."""
+    if not isinstance(table, pd.DataFrame):
+        raise JoinedRunError(
+            "NOT_A_TABLE", f"a {type(table).__name__} is no table"
+        )
+
+
 def _check_columns(
     table: pd.DataFrame, columns: Mapping[str, str], *, only: bool = True
 ) -> None:
     """Refuse other columns or types; with ``only`` false, more can be there."""
+    _check_table(table)
     names = pd.Series(list(table.columns), dtype="object")
     kinds = {n: str(k) for n, k in zip(names, table.dtypes, strict=True)}
     wrong = {
@@ -506,9 +563,7 @@ def _check_columns(
         },
     }
     found = [
-        f"{what}: {', '.join(sorted(map(str, names)))}"
-        for what, names in wrong.items()
-        if names
+        f"{what}: {_listed(names)}" for what, names in wrong.items() if names
     ]
     if found:
         raise JoinedRunError("WRONG_COLUMNS", "; ".join(found))
@@ -529,7 +584,10 @@ def _bad_words(
             good = cells.isin(words[name]).to_numpy(dtype=bool)
         else:
             good = np.array(
-                [isinstance(cell, str) and cell != "" for cell in cells],
+                [
+                    isinstance(cell, str) and cell.strip() != ""
+                    for cell in cells
+                ],
                 dtype=bool,
             )
         if kind == "text?":
@@ -538,7 +596,54 @@ def _bad_words(
     return faults
 
 
+def _bad_ids(table: pd.DataFrame, columns: Mapping[str, str]) -> np.ndarray:
+    """The rows with a person's number below 0; there's no such number."""
+    bad = np.zeros(len(table), dtype=bool)
+    for name, kind in columns.items():
+        if name.endswith(("person_id", "worker_id")) and "64" in kind:
+            bad |= _known(table[name] < 0)
+    return bad
+
+
+def _bad_amounts(name: str, table: pd.DataFrame) -> dict[str, np.ndarray]:
+    """For each amount, the rows in which it's below 0 or without end."""
+    faults = {}
+    for column in _AMOUNT_COLUMNS.get(name, ()):
+        cells = table[column]
+        good = _known((cells >= 0) & (cells < np.inf))
+        faults[f"BAD_AMOUNT ({column})"] = ~good & cells.notna().to_numpy()
+    return faults
+
+
+def _bad_cells(name: str, table: pd.DataFrame) -> dict[str, object]:
+    """What can't be right in the cells of a table that came later."""
+    faults: dict[str, object] = {}
+    if name in ("people", "payments"):
+        weight = table["weight"]
+        faults["BAD_WEIGHT"] = ~(np.isfinite(weight) & (weight > 0))
+    if name == "people":
+        faults["NOT_A_BIRTH_DATE"] = _no_birth_date(table)
+    faults |= _bad_amounts(name, table)
+    if name == "pay_years":
+        least, most = table["covered_least"], table["covered_most"]
+        # A bad amount has its name already.
+        amounts = (least < np.inf) & (most >= 0)
+        faults["LEAST_ABOVE_MOST"] = amounts & (least > most)
+    if name in ("amounts", "payments"):
+        refused = table["reason"].notna().to_numpy()
+        wrong = table["due_dimes"].isna().to_numpy() != refused
+        if name == "payments":
+            wrong |= table["paid_cents"].isna().to_numpy() != refused
+        faults["REASON_DISAGREES"] = wrong
+    return faults
+
+
 def _columns_of(name: str) -> dict[str, str]:
+    if not isinstance(name, str):
+        # A table in the place of its name would be printed with its ids.
+        raise JoinedRunError(
+            "UNKNOWN_TABLE", f"a {type(name).__name__} is no table's name"
+        )
     if name not in TABLES:
         raise JoinedRunError("UNKNOWN_TABLE", f"there is no table {name!r}")
     return TABLES[name]
@@ -547,15 +652,23 @@ def _columns_of(name: str) -> dict[str, str]:
 def check_rows(name: str, table: pd.DataFrame) -> None:
     """Refuse a table that hasn't the columns, types, words or key of ``name``.
 
-    ``name`` is one of :data:`TABLES`. The order of the columns is free.
+    ``name`` is one of :data:`TABLES`. The order of the columns is free. No
+    table takes a person's number below 0. The tables that came later take no
+    cell that the top of this file calls wrong. The key comes last, because
+    pandas can't compare every cell that isn't text.
     """
     columns = _columns_of(name)
     _check_columns(table, columns)
-    faults = _bad_words(table, columns, WORDS.get(name, {}))
+    _refuse(
+        {
+            **_bad_words(table, columns, WORDS.get(name, {})),
+            "NOT_A_PERSON": _bad_ids(table, columns),
+            **_bad_cells(name, table),
+        }
+    )
     key = list(KEYS[name])
     if key:
-        faults["REPEATED_KEY"] = table.duplicated(key)
-    _refuse(faults)
+        _refuse({"REPEATED_KEY": table.duplicated(key)})
 
 
 def empty_rows(name: str) -> pd.DataFrame:
@@ -674,6 +787,10 @@ def check_year(
             "EARNINGS_MISSING": pay.isna() | (pay == np.inf),
             "EARNINGS_NEGATIVE": pay < 0,
         }
+    if "pay_memory" in groups:
+        rank = roster["u_w"]
+        faults |= _bad_amounts("pay_memory", roster)
+        faults["BAD_RANK"] = rank.notna() & ~rank.between(0, 1)
     _refuse(
         {
             "WRONG_YEAR": roster["year"] != year,
@@ -683,6 +800,7 @@ def check_year(
             "BAD_WEIGHT": ~(np.isfinite(weight) & (weight > 0)),
             **faults,
             **_bad_words(roster, columns, WORDS["roster"]),
+            "NOT_A_PERSON": _bad_ids(roster, columns),
         }
     )
 
@@ -927,6 +1045,7 @@ def roster_from_2024(table: pd.DataFrame, facts: pd.DataFrame) -> pd.DataFrame:
     Facts of people who aren't in the table are left out. The rows come in
     the order of ``person_id``. No amount of a benefit gets in.
     """
+    _check_table(table)
     types = _of_groups(STAGE_1)
     wanted = {theirs: types[ours] for ours, theirs in _FROM_THE_TABLE.items()}
     for name in ("source_year", "support_clone_index"):

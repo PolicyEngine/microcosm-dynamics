@@ -7,6 +7,7 @@ import random
 from functools import partial
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -326,6 +327,243 @@ def test_an_unknown_word(name, column, cell):
     assert column in refused("BAD_WORD", check_rows, name, table)
 
 
+def with_cells(name, **cells):
+    """The second good row of a later table with other cells."""
+    table = rows(name, SAME_KEY[name])
+    for column, cell in cells.items():
+        table[column] = pd.Series([cell], dtype=table[column].dtype)
+    return table
+
+
+@pytest.mark.parametrize(
+    "name", ["amounts", "record_months", "rules_used", "payments"]
+)
+def test_a_law_takes_any_name_that_is_not_blank(name):
+    for law in ("baseline", "x", "benefits of 2035", "no_cap"):
+        check_rows(name, with_cells(name, law=law))
+        check_rows("person_money", with_cells("person_money", law=law))
+    for law in ("", " ", "\t", "\n ", "\u2003", None, float("nan"), 7, True):
+        for table in (name, "person_money"):
+            message = refused(
+                "BAD_WORD", check_rows, table, with_cells(table, law=law)
+            )
+            assert message == "BAD_WORD: BAD_WORD (law) in 1 row(s)"
+
+
+@pytest.mark.parametrize(
+    ("name", "column"),
+    [
+        *(("past_pay", "labor_note"), ("facts", "source_person_id")),
+        *(("file_amounts", "reason"), ("amounts", "reason")),
+        *(("record_months", "reason"), ("payments", "reason")),
+        *(("pay_years", "labor_note"), ("pay_years", "covered_note")),
+        ("pay_years", "earnings_test_note"),
+    ],
+)
+def test_a_blank_reason_is_no_reason(name, column):
+    for blank in ("", " ", "\t", " \n"):
+        table = rows(name, ROWS[name])
+        table[column] = pd.Series([blank], dtype="object")
+        assert column in refused("BAD_WORD", check_rows, name, table)
+
+
+@pytest.mark.parametrize("cell", [["baseline"], {"law": "baseline"}])
+def test_a_list_is_not_a_text(cell):
+    # The key can't be asked of such a cell, so the words come first.
+    for name in ("amounts", "payments"):
+        for column in ("law", "source", "role", "reason"):
+            table = with_cells(name, **{column: cell})
+            assert column in refused("BAD_WORD", check_rows, name, table)
+
+
+@pytest.mark.parametrize(
+    ("name", "columns"),
+    [
+        ("amounts", ("due_dimes",)),
+        ("record_months", ("people",)),
+        ("payments", ("due_dimes", "withheld_dimes", "paid_cents")),
+        (
+            "person_money",
+            (
+                *("retirement", "disability", "survivors", "dependents"),
+                "refused_months",
+            ),
+        ),
+        (
+            "pay_years",
+            ("labor", "covered_least", "covered_most", "earnings_test"),
+        ),
+    ],
+)
+def test_no_amount_is_below_0_or_without_end(name, columns):
+    for column in columns:
+        check_rows(name, with_cells(name, **{column: 0}))
+        wrong = [-1]
+        if TABLES[name][column] == "float64":
+            wrong += [-0.01, float("inf"), float("-inf")]
+        for cell in wrong:
+            table = with_cells(name, **{column: cell})
+            assert (
+                refused("BAD_AMOUNT", check_rows, name, table)
+                == f"BAD_AMOUNT: BAD_AMOUNT ({column}) in 1 row(s)"
+            )
+
+
+@pytest.mark.parametrize("name", ["people", "payments"])
+def test_a_weight_is_a_number_above_0(name):
+    check_rows(name, with_cells(name, weight=0.001))
+    for weight in (0.0, -1.0, float("nan"), float("inf")):
+        table = with_cells(name, weight=weight)
+        refused("BAD_WEIGHT", check_rows, name, table)
+
+
+@pytest.mark.parametrize(
+    ("born", "good"),
+    [
+        ((2000, 2, 29), True),
+        ((1900, 12, 31), True),
+        ((1900, 2, 29), False),
+        ((1990, 4, 31), False),
+        ((1990, 13, 1), False),
+        ((1990, 0, 1), False),
+        ((1990, 1, 0), False),
+    ],
+)
+def test_everybody_is_born_on_a_day(born, good):
+    names = ("birth_year", "birth_month", "birth_day")
+    table = with_cells("people", **dict(zip(names, born, strict=True)))
+    if good:
+        check_rows("people", table)
+    else:
+        refused("NOT_A_BIRTH_DATE", check_rows, "people", table)
+
+
+@pytest.mark.parametrize(
+    ("name", "cells"),
+    [
+        # Nobody says why there's no amount.
+        ("amounts", {"due_dimes": None}),
+        ("payments", {"due_dimes": None, "paid_cents": None}),
+        # Refused, and an amount all the same.
+        ("amounts", {"reason": "stepchild"}),
+        ("payments", {"reason": "stepchild"}),
+        # A refused month isn't a month with $0.
+        (
+            "payments",
+            {"due_dimes": None, "paid_cents": 0, "reason": "stepchild"},
+        ),
+        # Due and not refused, but nobody knows what was paid.
+        ("payments", {"paid_cents": None}),
+    ],
+)
+def test_a_row_has_an_amount_or_a_reason(name, cells):
+    table = with_cells(name, **cells)
+    message = refused("REASON_DISAGREES", check_rows, name, table)
+    assert message == "REASON_DISAGREES: REASON_DISAGREES in 1 row(s)"
+
+
+def test_the_least_covered_pay_is_not_above_the_most():
+    for least, most in ((0, 40_000), (10, 10), (None, 10), (10, None)):
+        cells = {"covered_least": least, "covered_most": most}
+        check_rows("pay_years", with_cells("pay_years", **cells))
+    # The two columns in each other's place.
+    table = with_cells("pay_years", covered_least=50, covered_most=10)
+    message = refused("LEAST_ABOVE_MOST", check_rows, "pay_years", table)
+    assert message == "LEAST_ABOVE_MOST: LEAST_ABOVE_MOST in 1 row(s)"
+
+
+@pytest.mark.parametrize("name", TABLES)
+def test_no_person_has_a_number_below_0(name):
+    # As in person_text of run_calendar.py. 0 is a number like any other.
+    ids = [
+        column
+        for column, kind in TABLES[name].items()
+        if column.endswith("_id") and kind in ("int64", "Int64")
+    ]
+    people = [column for column in ids if column != "household_id"]
+    assert people
+    for column in people:
+        table = rows(name, ROWS[name])
+        for number, good in ((0, True), (-1, False)):
+            table[column] = pd.Series([number], dtype=table[column].dtype)
+            if good:
+                check_rows(name, table)
+            else:
+                refused("NOT_A_PERSON", check_rows, name, table)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        *("spouse_person_id", "late_spouse_person_id"),
+        *("parent_person_id", "second_parent_person_id"),
+    ],
+)
+def test_nobody_in_the_roster_has_a_number_below_0(name):
+    refused("NOT_A_PERSON", check, changed(village(), 8, **{name: -1}))
+    refused("NOT_A_PERSON", check, changed(village(), 8, person_id=-1))
+
+
+def test_a_refusal_does_not_depend_on_the_order_and_leaves_the_table():
+    good = with_cells("payments")
+    wrong = with_cells("payments", weight=0.0)
+    table = pd.concat([good, wrong, with_cells("payments", law=""), wrong])
+    kept = table.copy(deep=True)
+    message = refused("BAD_WORD", check_rows, "payments", table)
+    assert message == (
+        "BAD_WORD: BAD_WORD (law) in 1 row(s); BAD_WEIGHT in 2 row(s)"
+    )
+    pd.testing.assert_frame_equal(table, kept)
+    turned = table[::-1].set_axis([0, 0, 0, 0])
+    assert refused("BAD_WORD", check_rows, "payments", turned) == message
+    # Both workers are unknown, whatever stands behind the two masks.
+    unknown = pd.concat([good, good], ignore_index=True)
+    unknown["worker_id"] = pd.arrays.IntegerArray(
+        np.array([1, 2]), np.array([True, True])
+    )
+    refused("REPEATED_KEY", check_rows, "payments", unknown)
+
+
+def test_what_is_not_a_table():
+    good = with_cells("homes")
+    for wrong in (None, good.to_dict(), good["year"], [good]):
+        refused("NOT_A_TABLE", check_rows, "homes", wrong)
+        refused("NOT_A_TABLE", check, wrong)
+    for name in (None, 7, ["homes"], "roster"):
+        refused("UNKNOWN_TABLE", check_rows, name, good)
+        refused("UNKNOWN_TABLE", empty_rows, name)
+    table, facts = three_people()
+    before, after = village(), village_2025()
+    for wrong in (None, 7, facts.to_dict(), [table]):
+        refused("NOT_A_TABLE", roster_from_2024, wrong, facts)
+        refused("NOT_A_TABLE", roster_from_2024, table, wrong)
+        refused("NOT_A_TABLE", check_step, wrong, after, happened(BIRTH))
+        refused("NOT_A_TABLE", check_step, before, wrong, happened(BIRTH))
+        refused("NOT_A_TABLE", check_step, before, after, wrong)
+
+
+def test_a_table_in_the_place_of_its_name_is_not_printed():
+    # It has ids and weights, and a message ends up in a log.
+    table = with_cells("people", person_id=100_006, weight=750.25)
+    message = "UNKNOWN_TABLE: a DataFrame is no table's name"
+    assert refused("UNKNOWN_TABLE", check_rows, table, "people") == message
+    assert refused("UNKNOWN_TABLE", empty_rows, table) == message
+
+
+def test_a_wrong_label_is_named_only_if_it_is_a_name():
+    # Such a table has a column for each person.
+    wide = pd.DataFrame({100_006: [1], "100007": [2], "wage": [3]})
+    message = refused("WRONG_COLUMNS", check_rows, "homes", wide)
+    assert message == (
+        "WRONG_COLUMNS: missing: household_id, person_id, year; "
+        "unknown: wage and 2 more"
+    )
+    only_people = refused(
+        "WRONG_COLUMNS", check_rows, "homes", wide[[100_006]]
+    )
+    assert only_people.endswith("; unknown: 1 more")
+
+
 def test_wrong_columns():
     good = rows("events", ROWS["events"])
     for wrong, named in (
@@ -496,6 +734,18 @@ def test_the_memory_of_pay_is_a_group_of_its_own():
             assert name in refused(
                 "WRONG_COLUMNS", check, wrong, groups=groups
             )
+    # Below 0, without end, and a rank above 1.
+    amounts = ("gen_earn_w2", "gen_earn_w4", "realized_earn_2014")
+    for name in (*amounts, "realized_earn_2012"):
+        check(changed(roster, 5, **{name: 0.0}), groups=groups)
+        for cell in (-0.01, float("inf")):
+            wrong = changed(roster, 5, **{name: cell})
+            assert name in refused("BAD_AMOUNT", check, wrong, groups=groups)
+    for rank in (0.0, 1.0):
+        check(changed(roster, 5, u_w=rank), groups=groups)
+    for rank in (-0.01, 1.01, float("inf")):
+        wrong = changed(roster, 5, u_w=rank)
+        refused("BAD_RANK", check, wrong, groups=groups)
 
 
 NONE = pd.NA
