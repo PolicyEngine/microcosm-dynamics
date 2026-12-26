@@ -1,0 +1,79 @@
+{
+ "about": "Facts read after facts.json was sealed, from the same codebooks and before the table was opened. The second calculation needs them, the first doesn't use them.",
+ "codes_of_a_bracket": "0 none, 1 to 8 a range of dollars, 9 no answer; V700 has 1 yes, 5 no, 9 no answer",
+ "parts_the_total_leaves_open": {
+  "1974": {"V3458": "the entry of V3463 names five bracketed parts and not the wages"},
+  "1997": {"ER12210": "the entry of ER12080 lists kinds of pay and this kind isn't among them"}
+ },
+ "owner_not_settled": {"2003": {"ER24105": "the entry names the head alone and has no rule for halves; the entries of all other waves have one"}},
+ "brackets": {
+   "1969": {
+    "V695": {"owner": "family", "use": "beside", "kind": "farm_receipts", "page": 68, "column": 466, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V698": {"owner": "family", "use": "beside", "kind": "business_whole", "page": 69, "column": 469, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V699": {"owner": "head", "use": "inside", "kind": "wages", "page": 70, "column": 470, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V700": {"owner": "head", "use": "inside", "kind": "bonus_overtime_commissions", "page": 70, "column": 471, "codes": [1, 5, 9]},
+    "V701": {"owner": "head", "use": "inside", "kind": "practice", "page": 70, "column": 472, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V702": {"owner": "head", "use": "inside", "kind": "roomers_gardening_whole", "page": 71, "column": 473, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]}
+   },
+   "1970": {
+    "V1189": {"owner": "head", "use": "inside", "kind": "farm_labor", "page": 20, "column": 203, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V1190": {"owner": "head", "use": "inside", "kind": "business_labor", "page": 21, "column": 204, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V1193": {"owner": "head", "use": "inside", "kind": "bonus_overtime_commissions", "page": 21, "column": 211, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V1194": {"owner": "head", "use": "inside", "kind": "practice", "page": 22, "column": 212, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V1195": {"owner": "head", "use": "inside", "kind": "roomers_gardening_labor", "page": 22, "column": 213, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V1200": {"owner": "head", "use": "beside", "kind": "farm_asset", "page": 23, "column": 226, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V1201": {"owner": "head", "use": "beside", "kind": "business_asset", "page": 24, "column": 227, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V1202": {"owner": "head", "use": "beside", "kind": "roomers_gardening_asset", "page": 24, "column": 228, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]}
+   },
+   "1971": {
+    "V1890": {"owner": "head", "use": "inside", "kind": "farm_labor", "page": 21, "column": 202, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V1891": {"owner": "head", "use": "inside", "kind": "business_labor", "page": 22, "column": 203, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V1894": {"owner": "head", "use": "inside", "kind": "bonus_overtime_commissions", "page": 22, "column": 210, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V1895": {"owner": "head", "use": "inside", "kind": "practice", "page": 23, "column": 211, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V1896": {"owner": "head", "use": "inside", "kind": "roomers_gardening_labor", "page": 23, "column": 212, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V1901": {"owner": "head", "use": "beside", "kind": "farm_asset", "page": 24, "column": 225, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V1902": {"owner": "head", "use": "beside", "kind": "business_asset", "page": 25, "column": 226, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V1903": {"owner": "head", "use": "beside", "kind": "roomers_gardening_asset", "page": 25, "column": 227, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]}
+   },
+   "1972": {
+    "V2491": {"owner": "head", "use": "inside", "kind": "farm_labor", "page": 21, "column": 205, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V2492": {"owner": "head", "use": "inside", "kind": "business_labor", "page": 22, "column": 206, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V2495": {"owner": "head", "use": "inside", "kind": "bonus_overtime_commissions", "page": 23, "column": 213, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V2496": {"owner": "head", "use": "inside", "kind": "practice", "page": 23, "column": 214, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V2497": {"owner": "head", "use": "inside", "kind": "roomers_gardening_labor", "page": 23, "column": 215, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V2502": {"owner": "head", "use": "beside", "kind": "farm_asset", "page": 24, "column": 228, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V2503": {"owner": "head", "use": "beside", "kind": "business_asset", "page": 25, "column": 229, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V2504": {"owner": "head", "use": "beside", "kind": "roomers_gardening_asset", "page": 25, "column": 230, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]}
+   },
+   "1973": {
+    "V3044": {"owner": "head", "use": "inside", "kind": "farm_labor", "page": 12, "column": 90, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V3045": {"owner": "head", "use": "inside", "kind": "business_labor", "page": 13, "column": 91, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V3048": {"owner": "head", "use": "inside", "kind": "bonus_overtime_commissions", "page": 13, "column": 98, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V3049": {"owner": "head", "use": "inside", "kind": "practice", "page": 14, "column": 99, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V3050": {"owner": "head", "use": "inside", "kind": "roomers_gardening_labor", "page": 14, "column": 100, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V3055": {"owner": "head", "use": "beside", "kind": "farm_asset", "page": 15, "column": 113, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V3056": {"owner": "head", "use": "beside", "kind": "business_asset", "page": 16, "column": 114, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V3057": {"owner": "head", "use": "beside", "kind": "roomers_gardening_asset", "page": 16, "column": 115, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]}
+   },
+   "1974": {
+    "V3456": {"owner": "head", "use": "inside", "kind": "farm_labor", "page": 15, "column": 120, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V3457": {"owner": "head", "use": "inside", "kind": "business_labor", "page": 15, "column": 121, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V3460": {"owner": "head", "use": "inside", "kind": "bonus_overtime_commissions", "page": 16, "column": 128, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V3461": {"owner": "head", "use": "inside", "kind": "practice", "page": 17, "column": 129, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V3462": {"owner": "head", "use": "inside", "kind": "roomers_gardening_labor", "page": 17, "column": 130, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V3467": {"owner": "head", "use": "beside", "kind": "farm_asset", "page": 18, "column": 143, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V3468": {"owner": "head", "use": "beside", "kind": "business_asset", "page": 18, "column": 144, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V3469": {"owner": "head", "use": "beside", "kind": "roomers_gardening_asset", "page": 19, "column": 145, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]}
+   },
+   "1975": {
+    "V3856": {"owner": "head", "use": "inside", "kind": "farm_labor", "page": 15, "column": 117, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V3857": {"owner": "head", "use": "inside", "kind": "business_labor", "page": 15, "column": 118, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V3860": {"owner": "head", "use": "inside", "kind": "bonus_overtime_commissions", "page": 16, "column": 125, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V3861": {"owner": "head", "use": "inside", "kind": "practice", "page": 17, "column": 126, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V3862": {"owner": "head", "use": "inside", "kind": "roomers_gardening_labor", "page": 17, "column": 127, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V3867": {"owner": "head", "use": "beside", "kind": "farm_asset", "page": 18, "column": 140, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V3868": {"owner": "head", "use": "beside", "kind": "business_asset", "page": 18, "column": 141, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "V3869": {"owner": "head", "use": "beside", "kind": "roomers_gardening_asset", "page": 19, "column": 142, "codes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]}
+   }
+ }
+}
