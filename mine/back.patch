@@ -1,0 +1,21 @@
+--- a/src/populace_dynamics/joined/lives_book.py
++++ b/src/populace_dynamics/joined/lives_book.py
+@@ -710,16 +710,9 @@
+ 
+     @staticmethod
+     def _abroad(lives: _Lives, person: int) -> int | None:
+-        """The spouse, if one of the two left in an earlier year.
+-
+-        It doesn't matter whether that one comes back in this year.
+-        """
++        """The spouse who has left and has no row in the roster any more."""
+         spouse = lives.spouse(person)
+-        returned = any(
+-            lives.came(one) and (_BACK, one) in lives.refused
+-            for one in (person, spouse)
+-        )
+-        return spouse if returned or spouse not in lives.here else None
++        return None if spouse in lives.here else spouse
+ 
+     def _returns(self, lives: _Lives, event: _Event) -> bool:
+         """Whether somebody arrives who departed in an earlier year."""
