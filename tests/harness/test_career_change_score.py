@@ -304,6 +304,13 @@ def test_a_cent_on_ten_million_dollars_is_no_tie():
     assert_cell(cell(score(careers(rows)), "rank_persistence"), 1, 1)
 
 
+def test_a_cent_on_two_hundred_million_dollars_is_a_tie():
+    start = [200_000_000.00, 200_000_000.01, 200_000_000.02]
+    result = score(careers(pairs(*zip(start, (100, 101, 102), strict=True))))
+    assert_refused(cell(result, "rank_persistence"), "no_spread")
+    assert_refused(cell(result, "persistence"), "no_spread")
+
+
 def close_pay(step, others=()):
     """Three women; the first two's log pay is ``step`` apart in 2010.
 
@@ -588,6 +595,7 @@ def test_a_set_has_to_say_which_years_are_copied():
         CareerSet("a set", "labor income", rows)
     assert a_set(rows, [2011]).copied_years == (2011,)
     assert_plain_value_error(lambda: a_set(rows, (2010.5,)))
+    assert_plain_value_error(lambda: a_set(rows, (True,)))
 
 
 def assert_plain_value_error(call):
@@ -596,10 +604,97 @@ def assert_plain_value_error(call):
     assert type(caught.value) is ValueError
 
 
+#: Each pair is equal in Python, and pandas takes it for one value.
+FLAGS = [(True, 1), (False, 0), (np.True_, 1), (np.False_, 0)]
+
+
+@pytest.mark.parametrize(("flag", "number"), FLAGS)
+def test_true_or_false_names_no_person(flag, number):
+    """A flag would be paired with the pay of the person 1 or 0."""
+    rows = pd.DataFrame(
+        [
+            (7, 2010, 30, "female", 10, 3),
+            (number, 2011, 31, "female", 40, 3),
+            (2, 2010, 30, "female", 20, 1),
+            (2, 2011, 31, "female", 40, 1),
+        ],
+        columns=COLUMNS,
+    )
+    found = cell(score(a_set(rows)), "growth_mean")
+    assert found["people_reference"] == 1
+    assert found["reference"] == pytest.approx(LN2, abs=1e-9)
+    rows["person_id"] = pd.Series([flag, number, 2, 2], dtype=object)
+    with pytest.raises(ValueError, match="^person_id") as caught:
+        a_set(rows)
+    assert type(caught.value) is ValueError
+    named = rows.assign(source_person_id=["a", "b", "c", "c"])
+    assert_plain_value_error(lambda: a_set(named))
+
+
+@pytest.mark.parametrize(("flag", "number"), FLAGS)
+def test_true_or_false_names_no_respondent(flag, number):
+    """Two respondents would count as one."""
+    rows = pd.DataFrame(pairs((10, 20), (20, 10)), columns=COLUMNS)
+    rows["source_person_id"] = [7, 7, number, number]
+    found = cell(score(a_set(rows), min_people=2), "growth_mean")
+    assert found["people_reference"] == 2
+    named = pd.Series([flag, flag, number, number], dtype=object)
+    with pytest.raises(ValueError, match="^source_person_id") as caught:
+        a_set(rows.assign(source_person_id=named))
+    assert type(caught.value) is ValueError
+
+
+@pytest.mark.parametrize("dtype", [bool, "boolean", object, "category"])
+@pytest.mark.parametrize("column", ["person_id", "source_person_id"])
+def test_a_whole_column_of_true_or_false_names_nobody(column, dtype):
+    rows = pd.DataFrame(pairs((10, 20), (20, 10)), columns=COLUMNS)
+    flags = pd.Series([True, True, False, False], dtype=dtype)
+    with pytest.raises(ValueError, match=f"^{column}"):
+        a_set(rows.assign(**{column: flags}))
+
+
+@pytest.mark.parametrize("column", ["year", "age", "earnings", "weight"])
+def test_a_whole_column_of_true_or_false_holds_no_numbers(column):
+    rows = pd.DataFrame(pairs((10, 20), (20, 10)), columns=COLUMNS)
+    flags = pd.Series([True, False, True, False])
+    assert_plain_value_error(lambda: a_set(rows.assign(**{column: flags})))
+
+
+@pytest.mark.parametrize("flag", [True, False, np.True_])
+@pytest.mark.parametrize(
+    "column",
+    ["person_id", "source_person_id", "year", "age", "earnings", "weight"],
+)
+def test_true_or_false_is_found_in_the_last_row_too(column, flag):
+    rows = pd.DataFrame(pairs((10, 20), (20, 10)), columns=COLUMNS)
+    rows["source_person_id"] = [5, 5, 6, 6]
+    a_set(rows)
+    rows[column] = rows[column].astype(object)
+    rows.loc[3, column] = flag
+    with pytest.raises(ValueError, match=f"^{column} holds true or false"):
+        a_set(rows)
+
+
+@pytest.mark.parametrize("named", ["person_id", "source_person_id"])
+def test_a_text_and_a_number_that_look_alike_are_two_people(named):
+    rows = pd.DataFrame(pairs((10, 20), (20, 10)), columns=COLUMNS)
+    rows[named] = pd.Series(["1", "1", 1, 1.0], dtype=object)
+    found = cell(score(a_set(rows), min_people=2), "growth_mean")
+    assert found["people_reference"] == 2
+
+
 @pytest.mark.parametrize("column", COLUMNS)
 def test_a_missing_column_is_refused(column):
     rows = pd.DataFrame(pairs((10, 20)), columns=COLUMNS)
     assert_plain_value_error(lambda: a_set(rows.drop(columns=column)))
+
+
+@pytest.mark.parametrize("column", [*COLUMNS, "source_person_id"])
+def test_a_column_that_is_there_twice_is_refused(column):
+    rows = pd.DataFrame(pairs((10, 20)), columns=COLUMNS)
+    rows["source_person_id"] = "a"
+    twice = pd.concat([rows, rows[[column]]], axis=1)
+    assert_plain_value_error(lambda: a_set(twice))
 
 
 @pytest.mark.parametrize(
@@ -620,6 +715,13 @@ def test_a_missing_column_is_refused(column):
         ("weight", None),
         ("weight", -1),
         ("weight", math.inf),
+        # True is 1 to Python, and no number here.
+        ("year", True),
+        ("age", True),
+        ("earnings", True),
+        ("earnings", False),
+        ("weight", True),
+        ("weight", np.True_),
     ],
 )
 def test_a_malformed_row_is_refused(column, value):
@@ -687,6 +789,11 @@ def test_a_set_without_a_name_or_concept_is_refused(blank):
         {"horizon": 1.5},
         {"min_people": 0},
         {"min_people": 1.5},
+        {"start_years": (True, 2010)},
+        {"horizon": True},
+        {"age_bands": ((False, True),)},
+        {"min_people": True},
+        {"min_people": np.True_},
     ],
 )
 def test_malformed_settings_are_refused(change):
@@ -701,9 +808,17 @@ def test_malformed_settings_are_refused(change):
 
 
 @pytest.mark.parametrize("year", [2011, 1990])  # 1990 isn't needed
-@pytest.mark.parametrize("value", [0, -1, math.inf, UNKNOWN, None])
+@pytest.mark.parametrize("value", [0, -1, math.inf, UNKNOWN, None, True])
 def test_an_index_value_must_be_positive_and_finite(value, year):
     index = {2010: 1.0, 2011: 1.0, year: value}
+    assert_plain_value_error(
+        lambda: score(careers(pairs((10, 20))), index=index)
+    )
+
+
+@pytest.mark.parametrize("flag", [True, False, np.True_])
+def test_true_or_false_is_no_year_of_the_index(flag):
+    index = {2010: 1.0, 2011: 1.0, flag: 1.0}
     assert_plain_value_error(
         lambda: score(careers(pairs((10, 20))), index=index)
     )
@@ -738,6 +853,19 @@ def test_rows_of_weight_zero_enter_the_counts_only():
     assert women.loc["both", "rows"] == 4
     assert women.loc["both", "weight"] == 3
     assert women.loc["stopped", "rows"] == women.loc["started", "rows"] == 1
+
+
+def test_weights_count_with_their_fractions():
+    """Cut to whole numbers, these weights give a half and a growth of ln 2."""
+    one_stops = careers(pairs((10, 20), (10, 0), weights=[1.5, 1.25]))
+    assert_cell(cell(score(one_stops), "stay"), 6 / 11, 6 / 11)
+    one_starts = careers(pairs((0, 20), (0, 0), weights=[1.5, 1.25]))
+    assert_cell(cell(score(one_starts), "start"), 6 / 11, 6 / 11)
+    one_grows = score(careers(pairs((10, 20), (10, 10), weights=[1.5, 0.5])))
+    mean, sd = 0.75 * LN2, math.sqrt(3) / 4 * LN2
+    assert_cell(cell(one_grows, "growth_mean"), mean, mean)
+    assert_cell(cell(one_grows, "growth_sd"), sd, sd)
+    assert cell(one_grows, "growth_mean")["people_reference"] == 2
 
 
 def test_a_band_holds_both_its_ends():
@@ -782,7 +910,7 @@ DRAWN_INDEX = {year: 100 * 1.03 ** (year - 2008) for year in range(2008, 2016)}
 
 
 def drawn(seed, people=600):
-    """Careers with zeros, unknowns, gaps and whole weights from 0 to 3."""
+    """Careers with zeros, unknowns, gaps and weights in quarters to 3."""
     rng = np.random.default_rng(seed)
     rows = []
     for person in range(people):
@@ -798,7 +926,7 @@ def drawn(seed, people=600):
                 pay = 0.0
             elif kind < 0.40:
                 pay = UNKNOWN
-            weight = rng.integers(4)
+            weight = rng.integers(13) / 4
             rows.append((person, year, year - birth, sex, pay, weight))
     rng.shuffle(rows)
     return careers(rows)
@@ -836,7 +964,7 @@ def by_dictionary(rows, low, high, sex):
         if held == "both":
             x = math.log(r.earnings / DRAWN_INDEX[r.year])
             y = math.log(end / DRAWN_INDEX[r.year + 2])
-        found.append((held, int(r.weight), x, y))
+        found.append((held, r.weight, x, y))
     return found
 
 
@@ -865,7 +993,10 @@ def test_scores_match_pairs_found_by_dictionary_and_plain_statistics():
                     assert counts.loc[held, "rows"] == len(weights)
                     assert counts.loc[held, "weight"] == sum(weights)
 
-                repeated = [pair for pair in found for _ in range(pair[1])]
+                # Weights are in quarters, so four times one is a count.
+                repeated = [
+                    pair for pair in found for _ in range(int(4 * pair[1]))
+                ]
                 names = [name for name, _, _, _ in repeated]
                 x = np.array([x for _, _, x, _ in repeated if x is not None])
                 y = np.array([y for _, _, _, y in repeated if y is not None])

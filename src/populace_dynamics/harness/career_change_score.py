@@ -17,7 +17,9 @@ Pay ties only with pay in its own cell, among the people of its measure with
 a weight above zero, so nobody outside a cell can change its numbers.
 
 An identifier that is empty or only spaces is refused, for the person as for
-the respondent: rows without a name would be paired as one person's.
+the respondent: rows without a name would be paired as one person's. True or
+false is refused too, there and wherever a number belongs. True equals 1 and
+false equals 0, so one person would get another one's pay.
 """
 
 from __future__ import annotations
@@ -74,8 +76,9 @@ _COLUMNS = ("person_id", "year", "age", "sex", "earnings", "weight")
 #: Columns that say that a set holds copies of its respondents.
 _COPY_MARKS = ("support_clone_index", "support_channel")
 #: Log pay this close to the next lower one ties with it. Equal real pay,
-#: computed in two years, differs by about 1e-15; a cent on $10 million is
-#: 1e-9, so different pay in one year never ties.
+#: computed in two years, differs by about 1e-15. At $10 million a cent
+#: exceeds this threshold. At higher amounts sufficiently small differences
+#: can tie.
 _SAME_LOG_PAY = 1e-10
 #: ``weighted_spearman`` gives no correlation for fewer pairs.
 _FEWEST_RANKED_PAIRS = 3
@@ -249,7 +252,22 @@ def score_career_changes(
     )
 
 
+def _is_flag(value: object) -> bool:
+    """True or false, which Python and pandas take for 1 or 0."""
+    return isinstance(value, (bool, np.bool_))
+
+
+def _refuse_flags(rows: pd.DataFrame, column: str) -> None:
+    values = rows[column]
+    if isinstance(values, pd.DataFrame):
+        raise ValueError(f"the career rows have two columns {column}")
+    if values.dtype.kind in "bO" and any(map(_is_flag, values)):
+        raise ValueError(f"{column} holds true or false")
+
+
 def _integer(value: object, what: str) -> int:
+    if _is_flag(value):
+        raise ValueError(f"{what} must be a whole number, not {value!r}")
     try:
         return operator.index(value)
     except TypeError as error:
@@ -261,7 +279,13 @@ def _integer(value: object, what: str) -> int:
 def _checked_index(wage_index: Mapping[int, float]) -> dict[Hashable, float]:
     index = dict(wage_index.items())
     for year, value in index.items():
-        if not (isinstance(value, Real) and 0 < value < math.inf):
+        if _is_flag(year):
+            raise ValueError(f"{year!r} is no year of the wage index")
+        if (
+            _is_flag(value)
+            or not isinstance(value, Real)
+            or not 0 < value < math.inf
+        ):
             raise ValueError(
                 f"the wage index must be positive and finite, not {value!r} "
                 f"in {year}"
@@ -271,6 +295,7 @@ def _checked_index(wage_index: Mapping[int, float]) -> dict[Hashable, float]:
 
 def _numbers(rows: pd.DataFrame, column: str) -> np.ndarray:
     """A column as floats, with NaN for whatever is missing."""
+    _refuse_flags(rows, column)
     try:
         return rows[column].to_numpy(dtype=np.float64, na_value=np.nan)
     except (TypeError, ValueError) as error:
@@ -295,6 +320,7 @@ def _respondents(rows: pd.DataFrame) -> pd.Series:
     gaps = _unnamed(source)
     if gaps.any():
         raise CareersNotComparable("source_person_gaps", rows=int(gaps.sum()))
+    _refuse_flags(rows, "source_person_id")
     return source
 
 
@@ -305,6 +331,7 @@ def _checked_rows(rows: pd.DataFrame) -> pd.DataFrame:
         raise ValueError(f"the career rows lack the column(s) {absent}")
     if _unnamed(rows["person_id"]).any():
         raise ValueError("every career row needs a person_id, and no blank")
+    _refuse_flags(rows, "person_id")
     checked = pd.DataFrame(
         {
             "person": pd.factorize(rows["person_id"])[0],
