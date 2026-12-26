@@ -1,0 +1,61 @@
+--- a/src/populace_dynamics/joined/lives_book.py
++++ b/src/populace_dynamics/joined/lives_book.py
+@@ -946,12 +946,8 @@
+                 and links.get(person) != other
+                 and frozenset((person, other)) not in weddings
+             ):
+-                # The one of the last roster needs the divorce there.
+-                person = min(
+-                    (person, other),
+-                    key=lambda one: (one not in links, not lives.came(one)),
+-                )
+-                other = None
++                known = person in links or lives.came(person)
++                person, other = person if known else other, None
+             rows.append((year, month, kind, person, other, source))
+         return _table("events", rows)
+ 
+@@ -1206,7 +1202,9 @@
+         )
+         return next(rules, None)
+     undated = (kind == "divorce" and frozenset(event.people)) or (
+-        kind == "partner_death" and lives.left_by(person)
++        kind == "partner_death"
++        and not lives.has_partner(person)
++        and lives.left_by(person)
+     )
+     return lives.undated_by[undated] if undated in lives.undated else None
+ 
+@@ -1296,19 +1294,20 @@
+         return any(people & set(other.people) for other in others)
+     if kind == "partner_death":
+         spouse = lives.spouse(person)
+-        if any(
+-            o.kind == "departure"
+-            and (
+-                o.person == spouse
+-                or frozenset((person, o.person)) in lives.undated
+-            )
+-            for o in others
+-        ):
++        if not lives.has_partner(person):
++            # The partner is somebody whom this person marries this year.
++            return any(
++                (o.kind == "wedding" and person in o.people)
++                or (
++                    o.kind == "departure"
++                    and frozenset((person, o.person)) in lives.undated
++                )
++                for o in others
++            )
++        if any(o.kind == "departure" and o.person == spouse for o in others):
+             return True
+-        # Without a partner, or while this spouse is here, it's the partner
+-        # of a later wedding.
+-        later = not lives.has_partner(person) or spouse in lives.here
+-        return later and any(
++        # While this spouse is here, it's the partner of a later wedding.
++        return spouse in lives.here and any(
+             o.kind == "wedding" and person in o.people for o in others
+         )
+     if kind == "award":
