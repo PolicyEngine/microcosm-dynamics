@@ -278,6 +278,7 @@
     "tests/test_barred_imports.py": {"unit": 119},
     "tests/test_baseline_life_table.py": {"unit": 40},
     "tests/test_benchmarks.py": {"artifact": 10},
+    "tests/test_benefit_parameter_path.py": {"unit": 184},
     "tests/test_boomers2004_uniform_cut_spec.py": {"unit": 25},
     "tests/test_build_amendment10_successor_census.py": {"unit": 121},
     "tests/test_build_amendment12_rq_catalog_pilot.py": {"artifact": 151},
