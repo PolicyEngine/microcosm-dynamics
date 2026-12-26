@@ -1,0 +1,18 @@
+A=src/populace_dynamics/award_share_score.py
+E=src/populace_dynamics/harness/career_change_score.py
+G=src/populace_dynamics/open_population/gate_scoring.py
+TA=tests/test_award_share_score.py
+TE=tests/harness/test_career_change_score.py
+TG=tests/open_population/test_gate_scoring.py
+black -q --check -l 79 $A $E $G $TA $TE $TG; echo "black $?"
+black -q --diff -l 79 $TA $TE $TG $E | grep '^[+-]' | head -30
+ruff check --no-cache --select E,W,F,I,B,UP --ignore E501 --config 'lint.isort.known-first-party=["populace_dynamics"]' $A $E $G $TA $TE $TG 2>&1 | tail -5
+P="python -m pytest -q -p no:cacheprovider"
+for t in $TE $TA tests/income_resources/test_rank_ageing.py $TG; do
+  echo "== $t"; $P --tb=short $t > full.txt 2>&1; tail -1 full.txt; grep -E '^(FAILED|E  )' full.txt | cut -c1-200 | head -12
+done
+echo "== faults"
+timeout 500 python mine/own.py > own.txt; grep -c ": caught" own.txt; grep -v ": caught" own.txt; grep "text and" own.txt
+timeout 500 python mine/earlier.py > earlier.txt; grep -c ": caught" earlier.txt; grep -v ": caught" earlier.txt
+cut -d" " -f1 own.txt earlier.txt | sort | uniq -c
+echo end
