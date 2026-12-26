@@ -86,10 +86,18 @@ class SSIResult:
 
 @dataclass(frozen=True)
 class Refusal:
+    """A case without a number, and why.
+
+    ``after_result`` is true only where the engine gave a good result and
+    a check of ours refused it. It's false for a refusal before any
+    calculation and for an engine that failed.
+    """
+
     case_id: str
     condition: str
     detail: str
     inputs: tuple[str, ...] = ()
+    after_result: bool = False
 
 
 @dataclass

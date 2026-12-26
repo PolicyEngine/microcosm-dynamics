@@ -6,8 +6,9 @@ condition, input names and detail all match; an engine that failed never
 counts as agreement or as an expected refusal; an accepted example that
 no engine ran is reported apart from agreement and is never scored as
 one; every example that an engine was asked about is counted as sent,
-whatever its outcome. This module compares results with answers. It holds
-no SSI rule and starts no engine.
+whatever its outcome; the share that agree goes with the line that counts
+the rest. This module compares results with answers. It holds no SSI rule
+and starts no engine.
 """
 
 from __future__ import annotations
@@ -49,11 +50,15 @@ UNSCORED = frozenset({Outcome.ACCEPTED_NOT_RUN})
 
 @dataclass(frozen=True)
 class Refused:
-    """``prepare`` refused; ``detail`` is its text without a prefix."""
+    """The runner refused; ``detail`` is its text without a prefix.
+
+    ``engine_asked`` is true where it refused only after a calculation.
+    """
 
     condition: str
     inputs: tuple[str, ...]
     detail: str
+    engine_asked: bool = False
 
 
 @dataclass(frozen=True)
@@ -134,14 +139,23 @@ def _as_printed(amount: float) -> Fraction:
 
 def read_engine_result(
     result: SSIResult | Refusal,
-) -> MonthlyAmounts | EngineFailed:
+) -> MonthlyAmounts | Refused | EngineFailed:
     """Read what the runner returned for a case ``prepare`` accepted.
 
     The runner reports a missing interpreter, a crash and a timeout as
     refusals. After acceptance, a refusal is therefore a failed engine,
-    whatever its text says. A result holds dollars a year.
+    whatever its text says, unless the runner marks it as made after a
+    good result. A result holds dollars a year.
     """
     if isinstance(result, Refusal):
+        if result.after_result:
+            prefix = f"{result.condition}: {', '.join(result.inputs)}: "
+            return Refused(
+                result.condition,
+                result.inputs,
+                result.detail.removeprefix(prefix),
+                engine_asked=True,
+            )
         return EngineFailed(result.detail)
     return MonthlyAmounts(
         {
@@ -200,7 +214,7 @@ def classify(example: Example, observed: Observation | None) -> ExampleOutcome:
                 if matches
                 else Outcome.REFUSED_UNEXPECTEDLY
             ),
-            False,
+            observed.engine_asked,
             "runner",
             observed.detail,
         )
@@ -249,13 +263,42 @@ class Tally:
         """Examples an engine was asked about, failures included."""
         return sum(item.engine_asked for item in self.outcomes)
 
+    def sent_line(self) -> str:
+        """What became of every example that was sent to an engine.
+
+        Show a share of agreement only with this line. The four counts add
+        up to the number sent. A number where a refusal was due counts as
+        disagreement.
+        """
+        became = Counter()
+        for item in self.outcomes:
+            if not item.engine_asked:
+                continue
+            if item.outcome is Outcome.AGREES:
+                became["agree"] += 1
+            elif item.outcome is Outcome.ENGINE_FAILED:
+                became["failed"] += 1
+            elif item.refused_by is not None:
+                became["refused"] += 1
+            else:
+                became["disagree"] += 1
+        return (
+            f"{became['agree']} agree, {became['disagree']} disagree, "
+            f"{became['refused']} refused after a calculation, "
+            f"{became['failed']} failed, of {self.sent_to_engine} sent"
+        )
+
     @property
     def agreement_over_all(self) -> Fraction | None:
+        """Never show this without ``sent_line``."""
         return _share(self.counts[Outcome.AGREES], self.denominator)
 
     @property
     def agreement_over_sent(self) -> Fraction | None:
-        """None, not zero or one, when no example reached an engine."""
+        """None, not zero or one, when no example reached an engine.
+
+        Never show it without ``sent_line``.
+        """
         return _share(self.counts[Outcome.AGREES], self.sent_to_engine)
 
     def keys(self, outcome: Outcome) -> tuple[str, ...]:

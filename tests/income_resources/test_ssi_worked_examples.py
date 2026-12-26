@@ -92,7 +92,7 @@ def test_every_household_loads_as_the_two_files_say():
 # says. This one notices any other change.
 FILE_HASHES = {
     "worked_example_facts.json": "b907d249d923a632f2cd41b8dd4eed9926d0e06dee9022ffa41d71313e4cc617",
-    "worked_example_answers.json": "ed0ad9ecbbc647680fc9293cf68defdf7eb9bf401f314497dae1ba070b2ef8db",
+    "worked_example_answers.json": "1c29007321cf1661f8b96875774c7c7016579a5326ec1afe7ebd8d5fc62baf38",
 }
 
 
@@ -1896,9 +1896,11 @@ ANSWERS_ABOUT = [
     ),
     (
         "Groups: A, based on SSA's printed examples, and B, invented, should "
-        "give a number. C is accepted today and should be refused. D, based "
-        "on the examples of SSA or its regulations, and E, invented, are "
-        "refused today. F needs a fact that no input holds. In this set, "
+        "give a number. C is refused today too: the pinned engine is known to "
+        "get such a household wrong, or no input holds a fact that its answer "
+        "needs. C8, C10 and C13 are refused only after a calculation. D, "
+        "based on the examples of SSA or its regulations, and E, invented, "
+        "are refused today. F needs a fact that no input holds. In this set, "
         f"seven pairs of rates show the group: {listed('A')} appear only in "
         f"A, and {listed('D')} only in D."
     ),

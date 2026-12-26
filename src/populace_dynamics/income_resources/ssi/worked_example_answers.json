@@ -3,7 +3,7 @@
     "The law's answers for the invented households in worked_example_facts.json, with the clause and the arithmetic. Anyone answering those households independently must not see this file.",
     "Amounts are exact: a decimal, or a fraction such as 994/3. A step may use the rates and published amounts of its household, the named amounts below, and the steps before it.",
     "SSA's printed figure is kept only where it differs from the exact answer.",
-    "Groups: A, based on SSA's printed examples, and B, invented, should give a number. C is accepted today and should be refused. D, based on the examples of SSA or its regulations, and E, invented, are refused today. F needs a fact that no input holds. In this set, seven pairs of rates show the group: 512/769, 545/817, 579/869 and 674/1011 appear only in A, and 314/472, 336/504 and 422/633 only in D.",
+    "Groups: A, based on SSA's printed examples, and B, invented, should give a number. C is refused today too: the pinned engine is known to get such a household wrong, or no input holds a fact that its answer needs. C8, C10 and C13 are refused only after a calculation. D, based on the examples of SSA or its regulations, and E, invented, are refused today. F needs a fact that no input holds. In this set, seven pairs of rates show the group: 512/769, 545/817, 579/869 and 674/1011 appear only in A, and 314/472, 336/504 and 422/633 only in D.",
     "A row whose facts begin with 'Suppose' tests only the arithmetic that follows from its premise.",
     "Two blind readings were made, one after the other. In each, a reader answered every household from the facts and the law, without seeing this file. Where that reader's answer differed, or the reader found the question not settled, first_blind_reading or second_blind_reading keeps the reader's answer, the difference, and the clause or the changed fact that settled it. Each reader worked from the facts as they stood before that change.",
     "A note says what the runner entry leaves out, adds or settles. Where a point rests on SSA's manual, the note says so.",
@@ -103,7 +103,7 @@
         "dividend_income"
       ],
       "detail": "Interest and dividend exclusion absent",
-      "in_runner": false,
+      "in_runner": true,
       "stops": "Interest or dividends above zero"
     },
     "negative_income": {
@@ -112,7 +112,7 @@
         "rental_income"
       ],
       "detail": "Negative unearned income unsupported",
-      "in_runner": false,
+      "in_runner": true,
       "stops": "Any unearned input below zero"
     },
     "veterans_benefits": {
@@ -121,7 +121,7 @@
         "veterans_benefits"
       ],
       "detail": "Veterans benefit basis unrecorded",
-      "in_runner": false,
+      "in_runner": true,
       "stops": "Veterans benefits above zero"
     },
     "immigration": {
@@ -130,7 +130,7 @@
         "immigration_status"
       ],
       "detail": "Immigration status needs facts the contract lacks",
-      "in_runner": false,
+      "in_runner": true,
       "stops": "Refugees, asylees, people with deportation withheld, Cuban or Haitian entrants, parolees and conditional entrants"
     },
     "withdrawal": {
@@ -139,7 +139,7 @@
         "retirement_distributions"
       ],
       "detail": "Retirement withdrawal source unrecorded",
-      "in_runner": false,
+      "in_runner": true,
       "stops": "Retirement withdrawals above zero"
     },
     "shelter_inputs": {
@@ -148,7 +148,7 @@
         "ssi_receives_outside_shelter_support"
       ],
       "detail": "Spouses' shelter inputs differ",
-      "in_runner": false,
+      "in_runner": true,
       "stops": "A couple calculated together whose shelter inputs differ"
     },
     "minimum": {
@@ -157,7 +157,7 @@
         "ssi"
       ],
       "detail": "Positive benefit below the one-dollar minimum",
-      "in_runner": false,
+      "in_runner": true,
       "stops": "A result above zero and below one dollar a month"
     },
     "food_2024": {
@@ -166,8 +166,8 @@
         "ssi_receives_food_from_others"
       ],
       "detail": "Food rule changes during 2024",
-      "in_runner": false,
-      "stops": "Food from others in 2024"
+      "in_runner": true,
+      "stops": "Food from others, or all meals paid by others, in 2024"
     },
     "joint_income": {
       "condition": "RULES_ENGINE_GAP",
@@ -175,8 +175,8 @@
         "ssi_lives_in_medical_treatment_facility"
       ],
       "detail": "Joint income test absent with one spouse in a facility",
-      "in_runner": false,
-      "stops": "Exactly one spouse in a facility, when a second calculation pays the pair nothing. That calculation turns the facility inputs off and gives both spouses the shelter inputs of the one at home"
+      "in_runner": true,
+      "stops": "Exactly one spouse on the facility rate, when a first calculation pays the pair something and a second pays it nothing. The second turns the facility inputs off and gives both spouses the shelter inputs of the one at home. The stay is taken to be temporary under 20 CFR 416.1149(c)(1)(i): the spouse intends to return and drew no benefits under 20 CFR 416.212 during it"
     }
   },
   "runner_defaults": {
