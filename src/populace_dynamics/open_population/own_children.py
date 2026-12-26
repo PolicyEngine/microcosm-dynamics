@@ -36,6 +36,7 @@ from populace_dynamics.models.family_transitions.components.fertility import (
     FERTILITY_AGE_LO,
 )
 from populace_dynamics.open_population.acs_bridge import (
+    InvalidHousehold,
     LinkStatus,
     _columns,
     _integers,
@@ -347,7 +348,7 @@ def count_own_children(
     links = household_links(persons)
 
     size = len(persons)
-    home, _ = pd.factorize(_key(persons["household"]))
+    home, _ = pd.factorize(_keys(persons)[0])
     role = _vector(persons["relationship"], InvalidOwnChildrenInput)
     in_household = (links["stratum"] == "household").to_numpy()
     parents = (
@@ -510,13 +511,34 @@ def coverage(counts: OwnChildren) -> pd.DataFrame:
     return table
 
 
+def _keys(frame: pd.DataFrame) -> list[np.ndarray]:
+    """Read household and person number by the survey's own check.
+
+    Pandas would find household 1 for the key ``True``. Some versions also
+    take "B" and "B" with a NUL at the end for one household, so no key may
+    hold a NUL.
+    """
+    keys = []
+    for name in ("household", "person_number"):
+        try:
+            key = _key(frame[name])
+        except InvalidHousehold as error:
+            raise InvalidOwnChildrenInput(
+                f"every {name} must be a whole number, or every one text "
+                "that isn't blank"
+            ) from error
+        if key.dtype == object and any("\0" in cell for cell in key):
+            raise InvalidOwnChildrenInput(f"a {name} holds a NUL character")
+        keys.append(key)
+    return keys
+
+
 def _index(frame: pd.DataFrame) -> pd.MultiIndex:
-    return pd.MultiIndex.from_arrays(
-        [
-            _vector(frame[name], InvalidOwnChildrenInput)
-            for name in ("household", "person_number")
-        ]
-    )
+    """Index people by household and number, each person once."""
+    index = pd.MultiIndex.from_arrays(_keys(frame))
+    if index.has_duplicates:
+        raise InvalidOwnChildrenInput("a person appears twice")
+    return index
 
 
 def own_children_seed(
@@ -525,9 +547,10 @@ def own_children_seed(
     """Give the counts to the roster's people, for live fertility.
 
     ``person_ids`` ties ``household`` and ``person_number`` to a
-    ``person_id``, in any order. People without an ID or a count are left
-    out, so live fertility stops for a woman whose count is unknown. Store
-    IDs with missing values as pandas' nullable ``Int64``.
+    ``person_id``, in any order. The two keys follow the survey's rules:
+    whole numbers stored as integers, or text. People without an ID or a
+    count are left out, so live fertility stops for a woman whose count is
+    unknown. Store IDs with missing values as pandas' nullable ``Int64``.
     """
     people = _checked(counts)
     _columns(
@@ -535,10 +558,7 @@ def own_children_seed(
         ("household", "person_number", "person_id"),
         InvalidOwnChildrenInput,
     )
-    wanted = _index(person_ids)
-    if wanted.has_duplicates:
-        raise InvalidOwnChildrenInput("a person appears twice")
-    rows = _index(people).get_indexer(wanted)
+    rows = _index(people).get_indexer(_index(person_ids))
     if (rows < 0).any():
         raise InvalidOwnChildrenInput("somebody isn't among the people")
     ids = _vector(person_ids["person_id"], InvalidOwnChildrenInput)

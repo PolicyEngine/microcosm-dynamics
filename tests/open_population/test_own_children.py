@@ -496,17 +496,123 @@ def test_seed_refuses_people_it_cannot_place():
     counts = count_own_children(persons, ages, OF_THE_COUPLE)
     twice = pd.concat([table, table.iloc[:1].assign(person_id=999)])
     same_id = table.assign(person_id=pd.array([7] * len(table), "Int64"))
-    stranger = table.assign(household="Z")
+    strangers = table.assign(household="Z")
+    # Without a refusal, the one stranger would get the last person's count.
+    stranger = table.assign(household=["Z", *table["household"].iloc[1:]])
     numbers = table.assign(household=range(len(table)))
     unnamed = table.drop(columns="person_id")
     floats = table.assign(person_id=np.arange(len(table), dtype=float))
-    for bad in (twice, same_id, stranger, numbers, unnamed, floats, None):
+    for bad in (
+        *(twice, same_id, strangers, stranger, numbers, unnamed, floats),
+        None,
+    ):
         with pytest.raises(InvalidOwnChildrenInput):
             own_children_seed(counts, bad)
     with pytest.raises(InvalidOwnChildrenInput):
         own_children_seed(counts.people, table)
     empty = own_children_seed(counts, table.iloc[:0])
     assert dict(empty.parity) == {}
+
+
+def two_numbered_homes():
+    """Homes 0 and 1. Person 0 is the mother, of one child or of two."""
+    text = "Y0 R F30 1 Y1 C F3 1 Z0 R F40 1 Z1 C F9 1 Z2 C F8 1"
+    persons, ages = people_of(text)
+    persons["household"] = persons["household"].map({"Y": 0, "Z": 1})
+    table = persons[["household", "person_number"]].astype(object)
+    table["person_id"] = [31, 32, 33, 34, 35]
+    return count_own_children(persons, ages, PARENT_ONLY), table
+
+
+def with_key(table, column, key, other):
+    """The table with ``other`` wherever ``column`` holds ``key``."""
+    cells = [other if cell == key else cell for cell in table[column]]
+    return table.assign(
+        **{column: pd.Series(cells, index=table.index, dtype=object)}
+    )
+
+
+@pytest.mark.parametrize("column", ("household", "person_number"))
+@pytest.mark.parametrize(
+    "same",
+    (
+        *(bool, np.bool_, float, np.float64, Fraction, str),
+        *(lambda key: np.timedelta64(key, "ns"), lambda key: None),
+        *(lambda key: np.nan, lambda key: pd.NA),
+    ),
+)
+def test_a_seed_key_is_one_that_the_survey_could_hold(same, column):
+    """``True`` equals 1 and ``False`` 0, alone and beside whole numbers."""
+    counts, table = two_numbered_homes()
+    for key, rows in (
+        *((0, rows) for rows in ([0, 1, 2, 3, 4], [1, 0], [0])),
+        *((1, rows) for rows in ([0, 1, 2, 3, 4], [0, 3], [3])),
+    ):
+        some = with_key(table.iloc[rows], column, key, same(key))
+        with pytest.raises(InvalidOwnChildrenInput):
+            own_children_seed(counts, some)
+
+
+@pytest.mark.parametrize("column", ("household", "person_number"))
+def test_counted_people_need_the_survey_s_keys_too(column):
+    counts, table = two_numbered_homes()
+    for key in (0, 1):
+        people = with_key(counts.people, column, key, bool(key))
+        with pytest.raises(InvalidOwnChildrenInput, match=column):
+            own_children_seed(replace(counts, people=people), table)
+
+
+def test_whole_keys_read_the_same_in_any_type():
+    counts, table = two_numbered_homes()
+    seed = dict(own_children_seed(counts, table).parity)
+    assert seed == {31: 1, 32: 0, 33: 2, 34: 0, 35: 0}
+    for dtype in ("int8", "uint64", ">i4", "Int64", "category", object):
+        columns = dict.fromkeys(("household", "person_number"), dtype)
+        same = own_children_seed(counts, table.astype(columns))
+        assert dict(same.parity) == seed
+
+
+@pytest.mark.parametrize(
+    ("column", "rows"), (("household", [3, 2]), ("person_number", [0, 2]))
+)
+def test_a_text_key_is_compared_whole(column, rows):
+    """Some versions of pandas take "1" with a NUL at the end for "1"."""
+    counts, table = two_numbered_homes()
+    texts = dict.fromkeys(("household", "person_number"), str)
+    counts = replace(counts, people=counts.people.astype(texts))
+    some = table.iloc[rows].astype(texts)
+    assert own_children_seed(counts, some).parity[33] == 2
+    key = some[column].iloc[0]
+    for tail in ("\0", "\0x"):
+        some[column] = [key, key + tail]
+        for each in (some, some.iloc[::-1], some.iloc[1:]):
+            with pytest.raises(InvalidOwnChildrenInput, match="holds a NUL"):
+                own_children_seed(counts, each)
+
+
+@pytest.mark.parametrize(
+    ("column", "rows"),
+    (("household", [2, 3]), ("household", [1]), ("person_number", [1])),
+)
+def test_a_survey_key_holds_no_nul_character(column, rows):
+    """The link code may refuse first, by how pandas compares the keys."""
+    persons, ages = people_of("Y0 R F30 1 Y1 C F3 1 Z0 R F40 1 Z1 C F9 1")
+    persons = persons.astype({"person_number": str})
+    counts = count_own_children(persons, ages, PARENT_ONLY)
+    assert known(counts) == {"Y0": 1, "Y1": 0, "Z0": 1, "Z1": 0}
+    key = "Y" if column == "household" else "1"
+    persons.loc[rows, column] = key + "\0"
+    with pytest.raises((InvalidOwnChildrenInput, InvalidHousehold)):
+        count_own_children(persons, ages, PARENT_ONLY)
+
+
+@pytest.mark.parametrize("value", (True, np.True_, 31.0, "31", 31.5))
+def test_a_person_id_is_a_whole_number(value):
+    counts, table = two_numbered_homes()
+    for rest in ([32, 33, 34, 35], [None] * 4):
+        ids = pd.Series([value, *rest], dtype=object)
+        with pytest.raises(InvalidOwnChildrenInput):
+            own_children_seed(counts, table.assign(person_id=ids))
 
 
 # --- refusals ----------------------------------------------------------------
