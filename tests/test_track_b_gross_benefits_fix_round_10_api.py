@@ -335,6 +335,7 @@ INHERITED_METHOD_ARGUMENTS = {
             "ARFConfigurationUnsupported",
             "RecomputationConfigurationUnsupported",
             "OneTimePaymentUnsupported",
+            "InsuredConfigurationUnsupported",
         )
     },
     "PartialPaymentAllocation": {

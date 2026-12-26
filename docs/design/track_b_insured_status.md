@@ -35,6 +35,52 @@ evaluate_insured_status(
 ) -> InsuredOutcome
 ```
 
+| Optional keyword on `Person` | Type and default |
+| --- | --- |
+| `fra_months_by_birth_year` | `tuple[tuple[int, int], ...] \| None`, default `None`. The schema also accepts lists and stores tuples. |
+
+### Full retirement age
+
+Omit the field or pass `None` for the ages in 42 USC 416(l). To try
+other ages, pass `fra_months_by_birth_year=params.fra_months_by_birth_year`
+when building each person. Pass that same bundle to gross benefits.
+Neither module checks what the other received. This calculation assumes
+only the ages in 416(l)(1) change. It makes no claim about a particular bill.
+
+Each pair gives the first cohort year and its age in whole months.
+Supply at least one pair, strictly increasing years from 1 through 9999,
+and ages from 756 through 840. The last applicable pair wins.
+`Person` uses the year of the day before birth. Gross benefits expects
+the caller to subtract a year for a January 1 birth. The usual bundle
+starts in 1900 and covers births from January 2, 1900. A January 1, 1900
+birth raises `KeyError` with `No FRA bracket covers 1899.` Include an
+earlier bracket for earlier births. The default covers the full calendar.
+
+The person's full retirement age (FRA) limits disability benefit months,
+period starts, ends and continuity, and the search for the date last
+insured. The search ends no later than the quarter before the person's
+FRA quarter. A later FRA can leave establishment or an ending unresolved
+for longer. It can also make the pre-1951 wage aggregate matter, either
+through a possible period or through a longer search. Conversely, a
+later ordinary 20-of-40 witness before FRA can settle a case that would
+otherwise need the pre-1956 alternate test.
+
+The words “retirement age” in 404.110(b)(2) refer to the specific ages
+and years listed there. Elapsed years still stop before the year of 62,
+subject to the older men's 65 and 1975 rules. The disability prerequisite
+still treats the worker as 62. The earliest old-age benefit stays at 62.
+Ages 21 and 31, credit counts and windows, fixed calendar cutoffs,
+death limits and the treatment of future quarters stay the same.
+
+Two helpers live in modules of their own that aren't on main yet.
+`career_insured_status` passes the person through. `person_for_rule` in
+`quick_insured.py` can't take a schedule. Under other ages, build people
+with earlier periods directly. That helper can truncate a period at today's
+age or reject a later start, and attaching a schedule afterward can't
+restore the period.
+
+### Dates and coverage
+
 Months are exact `datetime.date` values with day 1. Dates of birth, death,
 onset, and disability-period boundaries retain their actual days. Age is
 attained on the day before the birthday (404.102). Integer quarter IDs in
@@ -144,12 +190,14 @@ The captured 404.321(b), headed "When disability ended before December 1,
 A declared end that can only be a recovery ending therefore implies that
 disability ended two calendar months earlier. The helper returns that
 recovery month only for an end before February 1981, before the month
-preceding FRA, and before the month of death. January 31, 1981 is the last
+preceding age 65, and before the month of death. January 31, 1981 is the last
 ending to which this inference can apply: disability ending after November
 1980 instead falls under paragraph (c), and February 1981 is the first
 month an ending under that paragraph can reach. An end in the month before
-FRA or later may be the FRA ending; an end in the death month or later may
-be the death ending. Neither implies a recovery month. The rule infers no
+age 65 or later may reflect that fixed limit. An end in the death month
+or later may reflect death. Using 65 here preserves the default result.
+Cohorts through 1937 have an FRA of 65, and later cohorts reach both
+ages after 1981. Neither ending implies a recovery month. The rule infers no
 recovery month for paragraph (c) endings and makes no claim about how those
 endings are determined.
 
@@ -340,9 +388,9 @@ administrative ending date, on the last day of a month, with
 `current_disability_period_end_provenance` and, for a convention,
 `current_disability_period_end_convention_id`. A default omitted end stays
 unknown.
-These three optional fields append after the original twenty `Person`
-fields. Round 5 appends three continuity fields after all twenty-three
-existing fields, preserving every existing positional argument.
+The keyword-only age schedule follows the original twenty `Person`
+fields. The three ending fields and three continuity fields follow it.
+All 26 positional arguments keep their places.
 With an UNKNOWN ending, the rule evaluates every candidate end quarter from
 the derived period's start, restricted by any continuity observation,
 through the last quarter allowed by the query and FRA/death cap. It
@@ -394,9 +442,10 @@ the month before FRA, so a later declared end is an input error (round 23). The 
 limits. A start in the FRA attainment month is also invalid because its
 mandatory end would precede its start, including a first-day birthday
 whose FRA is attained at the end of the previous month. The FRA date and
-quarter share the 416(l)(1)–(3) cohort schedule;
+quarter use the same schedule, by default 416(l)(1)–(3).
 January 1 birthdays use the preceding attainment year, and the date itself
-is the day before the birthday at the statutory age.
+is the day before the anniversary at the person's FRA. For a short month,
+use the last day of that month before subtracting a day.
 
 The disability test scans the onset quarter through the query quarter.
 Each candidate's 20/40 or special window ends in that candidate quarter,
@@ -468,7 +517,13 @@ nonempty declaration receives `totalization_credits_unsupported`.
 lower-bound `assigned_quarters` mapping, `unknown_years`,
 `convention_years`, `decided_despite_unknowns`, `dli`, `month`, and `version`.
 It also reports `current_disability_period_start`, `unknown_facts`, and
-the identifiers in `convention_facts` separately from earnings provenance.
+the convention identifiers in `convention_facts` separately from earnings
+provenance. When the caller supplies a schedule, the last entry,
+`convention_facts["full_retirement_age"]`, gives the premise in months
+(for example, `"840 months"`), even for an unchanged age. This key holds
+no convention identifier and implies no filled fact. Refusals, individual
+`StatusDecision` values and the standalone requirement omit it. Check
+this entry before pooling results from different schedules.
 Each `StatusDecision` supplies `insured`, `qc_count_lower`, `qc_count_upper`,
 `required`, `window`, `assigned_quarters`, and `rule`, with corresponding
 `upper_required`, `upper_window`, `upper_assigned_quarters`, and `upper_rule`.
@@ -603,7 +658,7 @@ configuration receives `ongoing_disability_period_dli_horizon_unsupported`.
 | Young worker | Before the age 31 attainment quarter: half the quarters after the age 21 quarter, dropping an odd remainder, minimum six. Fewer than 12 elapsed quarters uses 6/12; age 24 attainment quarter still uses 6/12 (404.130(c);RS .140). |
 | Subsequent disability | With declared earlier special insured status, the special test can apply after 31, up to 20/40. The rule records the same fact for a current period it begins: a nonblind holder's period that began before the age-31 quarter where 404.130(b) failed counts as such a prior for the quarters after it ends (404.130(d)(1); Act 223(c)(1)(B)(iii)). Where placement or an UNKNOWN year decides that basis, a date last insured the two bases put differently refuses by name (round 23). Prior periods are all used or all disregarded, whichever admits insured status; endpoints count in windows only if QCs (404.130(f);RS .120/.147). |
 | Blindness | Only the fully insured prerequisite, evaluated at each candidate disabled quarter; it can first qualify after medical onset, as can nonblind status (404.130(e),404.131;RS .150). |
-| DLI | Latest fully-and-disability-insured quarter end, with explicit query censoring or frozen-exit horizon and FRA cap (RS .148). With no established period, the DISABILITY decision itself scans quarters past FRA and only the date takes the cap, so a woman born 1950-02-02 with 40 QCs from 1975 to 1984, three in each of 2010 to 2014 and four in 2016 and 2017 is insured at 2017-01-01 in a January 2018 query, beside a date last insured of 1989-12-31 (round 23). |
+| DLI | Latest fully-and-disability-insured quarter end, with explicit query censoring or frozen-exit horizon and a cap at the quarter before the person's FRA quarter (RS .148). With no established period, the DISABILITY decision itself scans quarters past FRA and only the date takes the cap, so a woman born 1950-02-02 with 40 QCs from 1975 to 1984, three in each of 2010 to 2014 and four in 2016 and 2017 is insured at 2017-01-01 in a January 2018 query, beside a date last insured of 1989-12-31 (round 23). |
 
 For prior disability periods, only years containing their endpoint quarters
 need assignment enumeration. Other annual credits maximize overlap directly.
@@ -625,12 +680,27 @@ entitlement.
 
 ## Refused configurations
 
-Input errors are raised before any of these coverage decisions. The enum is
-`InsuredUnsupportedReason`; the class is `InsuredConfigurationUnsupported`,
-a subclass of the shared `FamilyConfigurationUnsupported`.
+The rule reports an `InsuredUnsupportedReason` through
+`InsuredConfigurationUnsupported`, a subclass of the shared
+`FamilyConfigurationUnsupported`.
 
-The refusal order starts with full schema and history validation, including
-every raw row. A record whose farm QCs can move is then refused if it has an
+`insured_status` checks the schema and history, including every raw row.
+`fully_insured_requirement` checks the person and query. Both then refuse
+a changed age if either the default or chosen age falls before March 1,
+1981 and the person has medical onset, a listed prior period or UNKNOWN
+prior history. A known empty history, observed or filled by a convention,
+with no onset stays eligible.
+January 1981 is the last possible end under 404.321(b). A February FRA
+can put the preceding month there, while a March FRA cannot.
+The rule leaves the conflict between a moved age and the fixed 65 open.
+This refusal comes before all other refusals and before the later
+coverage proof that an established period has no possible insured
+disabled quarter. A missing coverage year still raises an input error.
+So does a period that ends after the month before a lowered age. `Person`
+raises it first, although paragraph (b) allows an end up to the month
+before 65.
+
+A record whose farm QCs can move is then refused if it has an
 UNKNOWN year or too many placements, and otherwise takes the rest of this order
 inside each placement. If every placement gives the same input error, the record
 takes this order once more with no farm QC fixed. The establishment possibility
@@ -697,6 +767,7 @@ input. An input error propagates and creates no row.
 
 | Trigger | Reason code |
 | --- | --- |
+| Changed age, either age before March 1981, and onset, a listed period or UNKNOWN prior history | `full_retirement_age_moved_before_march_1981` |
 | Unknown-year bounds decide a requested status differently, an UNKNOWN year decides whether 404.130(b) began the current period where that moves the date last insured, or a flagged prior's first quarter has more than 4,096 completions, or, where no completion can insure an established current period, some completion leaves a listed prior unsupported or more than 4,096 completions stand open by its start | `unknown_earnings_years_decide_status` |
 | Unknown prior periods may change a requested status | `unknown_prior_disability_periods_decide_status` |
 | Unknown current establishment may change a requested status | `unknown_current_disability_period_decides_status` |
@@ -856,8 +927,8 @@ to a statutory sentence that does not state it.
 | ID and input-error premise | Captured text and alternative-route defense |
 | --- | --- |
 | I1. A period cannot end before its onset or derived insured start; a supplied administrative end requires a declared established current period and closes a calendar month. | A216(i)(2)(C) says a period begins on the disability day or "the first day of the first quarter thereafter"; (D) says it ends "with the close" of the earlier listed month. C321(a), (c) agree. Every specialist route must still have a nonempty chronological period; no ordinary witness alone decides whether a specialist supplied the insured start. The end/established association is also a declaration contract. |
-| I2. Birth, disability onset, death, prior periods, entitlement, and SSN assignment must have consistent lifetime ordering. A query or coverage end cannot precede birth; medical onset or supplied entitlement cannot follow the query month; onset cannot follow death. A DIB entitlement month must precede the FRA month, and an RIB entitlement month cannot precede the month of attaining 62 (round 23). | B404.102 defines "You or your" as "the worker whose insured status is being considered"; A216(i)(2)(A) requires a period "during which an individual was under a disability". Dates refer to that same living worker. This lifetime and observation-calendar contract is independent of the insured route. It permits onset later within the query month and the quarter of death rather than imposing a day-of-query restriction. The entitlement bounds are an interface premise: the benefit calendar comes from Act 223(a)(1) and 202(a)(2), which are not captured, and an event outside it contradicts the declaration rather than posing an insured-status question. |
-| I3. An established period must start before its FRA-ending boundary, including no start in the FRA month. A declared end of the current period or a supplied prior after the preceding month end is an input error, as a continuity date after it already was (round 23). | A216(i)(2)(B): "no such period shall begin as to any individual after such individual attains retirement age"; (D)(i) ends at "the month preceding the month" of FRA. C321(a), (c)(1) say the same. A start after the mandatory month-end is impossible under both clauses, including first-day birthdays. The cap supplies no evidence against an earlier UNKNOWN end. No completion ends a period later, so a later declared end is a contradiction, not a value to cap. |
+| I2. Birth, disability onset, death, prior periods, entitlement, and SSN assignment must have consistent lifetime ordering. A query or coverage end cannot precede birth; medical onset or supplied entitlement cannot follow the query month; onset cannot follow death. A DIB entitlement month must precede the person's FRA month, and an RIB entitlement month cannot precede the month of attaining 62 (round 23). | B404.102 defines "You or your" as "the worker whose insured status is being considered"; A216(i)(2)(A) requires a period "during which an individual was under a disability". Dates refer to that same living worker. This lifetime and observation-calendar contract is independent of the insured route. It permits onset later within the query month and the quarter of death rather than imposing a day-of-query restriction. The entitlement bounds are an interface premise: the benefit calendar comes from Act 223(a)(1) and 202(a)(2), which are not captured, and an event outside it contradicts the declaration rather than posing an insured-status question. |
+| I3. An established period must start before the person's FRA month. A declared end of the current period or a supplied prior after the preceding month end is an input error, as a continuity date after it already was (round 23). | A216(i)(2)(B): "no such period shall begin as to any individual after such individual attains retirement age"; (D)(i) ends at "the month preceding the month" of FRA. C321(a), (c)(1) say the same. A start after the mandatory month-end is impossible under both clauses, including first-day birthdays. The cap supplies no evidence against an earlier UNKNOWN end. No completion ends a period later, so a later declared end is a contradiction, not a value to cap. |
 | I4. Supplied prior periods precede the current onset and query, share no day with each other, and stay within the lifetime. A period may begin in the quarter the one before ended (round 23). | B404.130(f) refers to "a prior period of disability established for you". C321(a) says "Your period of disability begins on the day your disability begins if you are insured for disability on that day", and C321(b)–(c) end a period on a month's last day, so a new period can begin in the quarter the last one ended; RS .140 example 7 is that case. The shared quarter is an endpoint quarter of both periods, which B404.146(d)(1) and B404.130(f) count where it is a QC. Days, not quarters, are the declared history representation; specialist credits cannot change what "prior" means. UNKNOWN history is not treated as supplied empty history. |
 | I5. A supplied `special_insured` prior period begins before the age-31 attainment quarter. | B404.130(d)(1): a prior period "began before age 31" and the worker "were only insured under paragraph (c)"; (c)(1) requires age 31 not yet attained. A216(i)(3)(B)(iii) expressly uses "before the quarter" of age 31. The flag declares this particular adjudicated young-worker route, not every possible special credit regime. |
 | I6. An alien worker's actual pre2004 SSN assignment conflicts with declared SSPA applicability; birth on/after January 1, 2004 conflicts with declared exemption. Both never-assigned and an assigned SSN, or assignment before birth, remain invalid. A worker born before 2004 may pair a post2003 assignment or never-assigned status with an adjudicated exemption. | RS .102 B.1 says an alien assigned an SSN before 2004 "is exempt", including a nonwork SSN. B.3.b says, "If an alien worker could have legitimately been assigned an SSN before 1/1/2004, the worker is exempt from the requirements of section 211 of the SSPA." Its wrong-number SS-5 scenario issued another person's number "instead of assigning the alien worker their own SSN". Thus observed or convention-filled exemption overrides either later-assignment or never-assigned presumptions when legitimate pre2004 assignment was possible. Birth on/after January 1, 2004 rules out that exception independently of the assignment record. B.4.b's worker without an SSN "is nevertheless considered to meet the work SSN requirement" when work-authorized; meeting that requirement alone supplies no exemption. |
@@ -865,11 +936,11 @@ to a statutory sentence that does not state it.
 | I8. A declared current establishment is invalid only after the shared possibility check excludes every route and every feasible prior/earnings filling. One ordinary filling must satisfy its insured start, recovery or administrative end, and continuity constraints together. | C320(b)(2) requires insured disability "in the calendar quarter in which you became disabled, or in a later calendar quarter"; C321(a) chooses the first such quarter. B404.130(a) supplies four ordinary rules and RS .480 supplies the alternate historical rule. The start horizon uses an inferred recovery month when I14 permits one, otherwise the declared end, together with continuity/query/death/FRA caps. Maximum credits establish only monotone insurance by that fixed horizon; no derived start can overlap a prior (I4). A listed prior that some completion leaves unsupported, or a completion that could exceed the boundary cap, refuses by name before this input error (rounds 23 and 24). An ordinary start found only through placement or treatment search establishes possibility and retains a named refusal; it does not select a status witness. An ordinary or alternate witness after the horizon cannot supply possibility. Foreign credits and the flag classes determine which credit-count proofs apply, in the refusal order above, before any alternate or boundary enumeration. The alternate's 20/40 exclusion instead uses U10's earliest date shared by every completion; a later witness cannot prove impossibility under every defensible reading of RS .480 A. |
 | I9. Except for blindness with a fully-route flag, fewer than six maximum feasible QCs by the immutable start horizon proves current establishment impossible after foreign credits, credit-route flags, and unresolved raw-earnings flags have preserved their possible routes. | B404.110(b)(1): "You need at least 6 QCs but not more than 40 QCs"; B404.130(a): "you must be fully insured". The flag table supplies each exception's captured premise. A record composed entirely of direct final QC declarations (`qc_count` or `qc_quarters`) and UNKNOWN years fixes or bounds all admissible final credits from RR compensation and fiscal/short taxable-year allocation. This is the direct-credit input contract, not a claim that ordinary RSDI credits exhaust freeze-only military credits: B404.133 expressly supplies the latter, so `MILITARY_CREDITS` remains a separate credit route even with direct rows. Any raw row leaves the raw-earnings route unresolved. Period exclusions alone cannot add ordinary QCs. RS .480 A separately requires 20 QCs and the explicit `DISABILITY_BEFORE_1956` flag adds no route beyond the automatic alternate, so it cannot rescue a below-six declaration. Fully-route flags replace only the fully insured prerequisite; nonblind recent rules retain the universal horizon floor in I17, even under UNKNOWN prior history. Blindness with a fully-route flag bypasses that floor under 404.130(e). No ordinary floor applies to the unmodeled foreign-credit route (U11). |
 | I10. The supported calendar, mandatory historical sex, and explicit establishment declaration must be supplied: birth years 1870–9900, query years through 9990, sex for births before January 2, 1913, and establishment provenance whenever onset is present. | These are interface-domain requirements. B404.110(b)(2) and .132 apply different historical male/female endpoints; B404.110(c) excludes only a period "we established for you". Missing facts are not inferred. Calendar limits reserve space for date arithmetic and assert no legal incapacity outside the implementation domain; alternative credit routes cannot supply missing declared facts. |
-| I11. A continues-through observation requires established disability, cannot precede medical onset or the first feasible insured start, cannot exceed the pre-FRA or death boundary, and cannot follow a declared administrative end. | C320(b)(2) and C321(a) require the insured start; A216(i)(2)(D) and C321(c) bound the period's end. A declaration that a period was in force on a date requires that date to lie within one possible period. This is a dated observation, not an asserted ending; a date later than the query is allowed. Provenance and convention identifiers follow the existing fact schema. |
+| I11. A continues-through observation requires established disability, cannot precede medical onset or the first feasible insured start, cannot extend beyond the month before the person's FRA or beyond death, and cannot follow a declared administrative end. | C320(b)(2) and C321(a) require the insured start; A216(i)(2)(D) and C321(c) bound the period's end. A declaration that a period was in force on a date requires that date to lie within one possible period. This is a dated observation, not an asserted ending; a date later than the query is allowed. Provenance and convention identifiers follow the existing fact schema. |
 | I12. A raw-credit conversion refusal cannot hide established-period impossibility that every feasible filling of that row preserves. | C320(b)(2), C321(a), and B404.110(b)(1) supply the insured-start and six-QC premises. The #530 input contract puts input errors before coverage refusals. Schema validation remains first; the four conversion refusals are deferred only for this proof, with unresolved rows bounded by feasible ordinary quarters. A surviving filling preserves the original refusal reason and note rather than manufacturing a supported status. |
 | I13. Round 23 retires this premise. Every supplied prior ends before onset and a period may begin in the quarter a prior ended (I4), so no starting quarter from onset through the horizon can overlap a supplied prior period. | C321(a) begins a period on its onset day when insured then, and RS .140 example 7 begins one in the quarter a prior ended. The round 6 records whose only start shared a prior's ending quarter now stand or fall on their credits. |
 
-| I14. A declared recovery-only historical end implies a recovery month two months earlier; recovery before the onset month or a derived start after that month is invalid. | C321(b) ends the period on "the last day of the second month following the month in which your disability ended". C320(b)(2) and B404.131(a) require an insured quarter in which the worker was disabled, so an administrative grace month cannot supply a new disabled quarter. The helper returns no recovery inference for an end on/after February 1, 1981, in/after the month preceding FRA, or in/after the death month. These carve-outs preserve the existing validity horizon and make no claim about paragraph (c) recovery or administrative ending rules. |
+| I14. A declared recovery-only historical end implies a recovery month two months earlier; recovery before the onset month or a derived start after that month is invalid. | C321(b) ends the period on "the last day of the second month following the month in which your disability ended". C320(b)(2) and B404.131(a) require an insured quarter in which the worker was disabled, so an administrative grace month cannot supply a new disabled quarter. The helper returns no recovery inference for an end on/after February 1, 1981, in/after the month preceding age 65, or in/after the death month. These carve-outs preserve the existing validity horizon and make no claim about paragraph (c) recovery or administrative ending rules. |
 | I15. With known prior history, no blindness, no foreign credits, no credit-route flag, and no raw-earnings flag outside a complete direct-QC envelope, fewer maximum feasible lifetime QCs than the lowest remaining recent-rule requirement proves establishment impossible before fully-route refusals or coverage enumeration. | B404.130(a) requires a recent rule "and you must be fully insured". The flag table's fully-route rules cannot change the independent recent-credit requirement. B404.130(b) needs 20 QCs; (c)–(d) permit the special half-elapsed-quarter rule with six-QC floor and 20-QC ceiling; RS .480 A also needs 20. At the earliest candidate start, remove every prior-period quarter from special elapsed time, including credited endpoints. Every actual use/disregard witness has at least those elapsed quarters, and later starts cannot reduce them. Taking the smallest applicable requirement therefore cannot exceed any true route minimum. Ignoring the fully insured prerequisite and window availability only relaxes the bound. Blindness (B404.130(e)) needs only fully insured status, and UNKNOWN prior history could remove further quarters; both disable this stronger numerical proof. Blindness removes I16's recent-credit requirement; UNKNOWN prior history skips its known-history scan, but does not disable I17's six-QC horizon floor. The minimum remains ahead of every boundary enumeration, including the recent scan. |
 | I16. With known prior history and no route adding credits outside the declared envelope, a fully-route flag needs a possible first insured start or the automatic pre1956 alternate. Nonblindness retains the recent rule; blindness has none. | B404.130(a) requires one rule "and you must be fully insured"; (b) requires 20 QCs in 40 quarters; (c) and (d) supply the under31 and subsequent-special recent alternatives. C320(b)(2) permits the onset quarter or a later disabled quarter, and C321(a) selects the first qualifying quarter. The scan includes onset and horizon. Recent-only insurance does not date the flag's fully insured status; the first flagged start may be later. Blindness similarly leaves the flag's start unknown, including with zero QCs. No start can overlap a prior (I4), so the upper-credit scan bounds every filling (round 23). It retains B404.130(f)'s favorable all-period use or disregard and annual assignment, and relaxes only the fully insured prerequisite. A fully-route flag that can carry a listed prior also suppresses that prior's unsupported-basis refusal (round 23). An open RS .480 route remains an independent possibility for a fully-route flag. A complexity refusal is not impossibility and preserves the flag's own named refusal. The scan tests no flag-specific condition. |
 | I17. Every declared-envelope nonblind establishment route has at least six QCs feasible by its immutable start horizon, including fully-route flags and UNKNOWN prior histories. Blindness without a fully-route flag retains the ordinary fully insured floor. | B404.130(b)(2) requires "at least 20 QCs"; (c)(3)(ii) and (d)(2)(ii) require "at least 6 QCs in the 12-quarter period". Paragraph (f) changes the counted window, never this floor. Only (e) removes the recent requirement, retaining fully insured status. RS .480 A also needs twenty QCs by its start. UNKNOWN prior history may remove elapsed quarters or open a subsequent-special route, but cannot remove this minimum. Credits after the horizon cannot satisfy it. Foreign and unmodeled credit routes remain outside the declared envelope and precede the proof. |
@@ -878,7 +949,7 @@ to a statutory sentence that does not state it.
 | ID and UNKNOWN collapse | Captured text and alternative-route defense |
 | --- | --- |
 | U1. UNKNOWN prior history can collapse to empty solely for impossibility validation when no earliest prior period could start insured, on/after birth, before current onset and the FRA end. | C320(b)(2) and C321(a) require an insured beginning without a still-earlier period. A216(i)(2)(A) permits "five full calendar months' duration or" DIB entitlement "for one or more months". The scan therefore admits a one-month period and maximum feasible earnings. Any possible ordinary or specialist starting route stops the proof. It establishes no observed empty-history fact. |
-| U2. UNKNOWN current establishment needs no new-period alternative if there is no medical onset or onset is at/after the statutory latest starting month. | A216(i)(2)(A)-(D) and C321 prohibit a period without disability or a nonempty pre-FRA interval. This removes an impossible new-period alternative only; it does not remove UNKNOWN prior history or an existing period's UNKNOWN administrative end. |
+| U2. UNKNOWN current establishment needs no new-period alternative if there is no medical onset or onset falls in or after the person's FRA month. | A216(i)(2)(A)-(D) and C321 prohibit a period without disability or a nonempty pre-FRA interval. This removes an impossible new-period alternative only; it does not remove UNKNOWN prior history or an existing period's UNKNOWN administrative end. |
 | U3. With unknown prior/current periods, true ordinary FULLY and CURRENTLY status under favorable all-period disregard decides true. A DISABILITY witness must also survive any current-establishment completion that ends the disability before that witness. Every annual placement must attain the status at the quarter it reports with no period in force, because a period's own start can rule a filling out (round 19). | C320(a): "If benefits payable on your earnings record would be denied or reduced because of a period of disability, the period of disability will not be taken into consideration." B404.130(f) also permits counting all prior quarters if favorable. RS .120 requires all periods used or all disregarded; selective exclusions are not assumed. Specialist credit regimes are refused first. |
 | U4. With unknown periods, fewer than six maximum QCs feasible by the immutable horizon proves establishment impossible after routes adding undeclared credits are excluded, except for blindness with a fully-route flag; it supplies no foreign-credit impossibility proof. | B404.110(b)(1) and B404.130(a) supply the ordinary six-QC prerequisite. U3's disregard cannot manufacture credits. UNKNOWN prior history disables both I15 and I16; current nonblindness cannot exclude a past blind prior. The separate emptiness proof tests the earliest prior as blind, and proves emptiness only if no earlier quarter can supply fully insured status or the alternate. It can preserve a fully-route refusal with empty recent windows only after the universal six-QC horizon floor clears (I17). Foreign credits, credit-route flags, and raw-earnings flags outside a complete direct envelope also preserve named refusals. The direct-envelope contract and declared pre1956 alternate still obey I9; that alternate flag adds no route beyond B4. Blindness alone supplies no credits and does not replace the ordinary fully insured prerequisite. |
 | U5. UNKNOWN earnings decide a requested Boolean only if all lower/upper ordinary earnings witnesses agree, under the permitted fixed-period/all-period treatments; an uncertain established start refuses only after at least one feasible filling survives. | B404.143 credits one QC for each increment, maximum four; B404.130 and .146 supply assignment/exclusion rules. Adding ordinary QCs cannot invalidate a fixed treatment. A derived start cannot be silently held fixed when the completion changes it. If a lower or upper representative cannot construct the declared period, but another single filling meets its end and continuity constraints, the public result is `unknown_earnings_years_decide_status`, unless a listed prior that no completion supports refuses first (round 23). If no ordinary filling can qualify by the declared end and all independent routes are impossible, it is an input error and creates no row, provided each listed prior holds on every completion and no completion can exceed the boundary cap; otherwise it refuses by name (round 24). A deferred raw-conversion row uses temporary unknown fillings only for possibility, then retains its conversion refusal. Specialist possibilities and administrative-end candidates are considered separately. |
