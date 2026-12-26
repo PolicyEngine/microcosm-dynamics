@@ -1020,7 +1020,7 @@ PRE1956_BASE = {1938: 4, 1939: 4, 1940: 4, 1941: 2, 1951: 4, 1952: 2}
     ),
 )
 def test_a_pre1956_listed_prior_rests_on_rs00301_480(later, reason, detail):
-    # RS00301.480 B.1: the 20 QCs through 1952Q2 include six continuous from
+    # RS00301.480 A: the 20 QCs through 1952Q2 include six continuous from
     # 1951Q1. 20 of 40 inside the prior, at 1956Q2, excludes the route on
     # both readings of A; 20 of 40 at 1960Q2, after it, excludes it on one;
     # none before October 1960 leaves it.
@@ -1037,7 +1037,7 @@ def test_a_pre1956_listed_prior_rests_on_rs00301_480(later, reason, detail):
 
 def test_a_listed_alternate_prior_lets_a_later_period_begin():
     # The current period begins in 1964 on 404.130(b), after a prior that
-    # B.1 alone began in 1952.
+    # RS00301.480 A's counts alone began in 1952.
     person, _, month = _pre1956_case()
     onset = date(1964, 7, 15)
     annual = {
