@@ -70,6 +70,7 @@ from populace_dynamics.open_population.exits import (
 )
 from populace_dynamics.open_population.gates import GateRunRequest, run_gate
 from populace_dynamics.open_population.streams import DirectRNGStreams
+from tests.open_population.recorded import recorded
 
 YEAR = 2042
 SOURCE = ConventionSource("invented", ConventionStatus.INVENTED)
@@ -449,6 +450,7 @@ def test_adjacent_caps_select_the_correct_emigrant(mode):
         GateRunRequest(YEAR, 5),
         emigration_hazard=law,
         rng_streams=mode,
+        reserved_real_ids=(),
     )
     assert _exits(result, PopulationEventKind.EMIGRATION) == {19}
 
@@ -585,8 +587,11 @@ def test_mixed_exposure_at_the_entrant_cap(
             frame.iloc[:1],
             _modules(_unchanged),
             GateRunRequest(YEAR, draw),
-            scheduled_entries={YEAR: frame.iloc[1:]},
+            schedule_builder=recorded(
+                {YEAR: frame.iloc[1:]}, law(frame, _context())[1]
+            ),
             emigration_hazard=law,
+            reserved_real_ids=[12],
         )
         assert _exits(result, PopulationEventKind.EMIGRATION) == {11, 13}
 
@@ -1011,6 +1016,7 @@ def _gate(frame, law):
         _modules(_unchanged),
         GateRunRequest(YEAR, 2),
         emigration_hazard=law,
+        reserved_real_ids=(),
     )
 
 
@@ -1248,6 +1254,7 @@ def test_zero_exposure_excludes_scheduled_member_from_family(mode):
         scheduled_entries={YEAR: frame.iloc[:1]},
         emigration_hazard=law,
         rng_streams=mode,
+        reserved_real_ids=(),
     )
     assert _exits(result, PopulationEventKind.SCHEDULED_ENTRY) == {19}
     assert _exits(result, PopulationEventKind.EMIGRATION) == {23}
@@ -1284,9 +1291,10 @@ def test_native_born_scheduled_immigrant_faces_entry_year_timing(mode, share):
         frame.iloc[:1],
         _modules(_unchanged),
         GateRunRequest(YEAR, 0),
-        scheduled_entries={YEAR: frame.iloc[1:]},
+        schedule_builder=recorded({YEAR: frame.iloc[1:]}, entrant),
         emigration_hazard=law,
         rng_streams=mode,
+        reserved_real_ids=[12],
     )
     assert _exits(result, PopulationEventKind.SCHEDULED_ENTRY) == {13}
     # Draw zero puts the second uniform between zero and the half-year risk.
@@ -1327,6 +1335,7 @@ def test_empty_gate_checks_controls_and_skips_plain_hazards(mode):
             GateRunRequest(YEAR),
             emigration_hazard=hazard,
             rng_streams=mode,
+            reserved_real_ids=(),
         )
 
     zero = _law(0, 0)
@@ -1363,6 +1372,7 @@ def test_mock_is_a_plain_hazard(mode):
         GateRunRequest(YEAR),
         emigration_hazard=plain,
         rng_streams=mode,
+        reserved_real_ids=(),
     )
     plain.assert_called_once()
     assert not plain.method_calls
@@ -1404,6 +1414,7 @@ def test_lead_series_must_follow_survivor_order(ages):
             _modules(_unchanged),
             GateRunRequest(YEAR, 0),
             emigration_hazard=Hazard(kind),
+            reserved_real_ids=(),
         )
         assert _exits(result, PopulationEventKind.EMIGRATION) == {13, 19}
     _refuses_before_draw(frame, Hazard("sorted"), ExitLeadInvalid, "index")
@@ -1448,6 +1459,7 @@ def test_invalid_leads_refuse_before_drawing(
                 GateRunRequest(YEAR),
                 emigration_hazard=Hazard(),
                 rng_streams=mode,
+                reserved_real_ids=(),
             )
         draw.assert_not_called()
 
@@ -1463,6 +1475,7 @@ def test_noncallable_lead_declaration_refuses(mode):
             GateRunRequest(YEAR),
             emigration_hazard=hazard,
             rng_streams=mode,
+            reserved_real_ids=(),
         )
 
 
@@ -1471,7 +1484,10 @@ def test_noncallable_lead_declaration_refuses(mode):
 def test_individual_draws_match_plain_hazard_through_gate(draw, share):
     """Use OP1's own person draws even with a scheduled arrival."""
     frame = _roster()
-    initial = frame.drop(index=3).reset_index(drop=True)
+    # The projection's allocator numbers an arrival above the roster.
+    frame.loc[3, "person_id"] = 31
+    frame = frame.sort_values("person_id", ignore_index=True)
+    initial = frame.iloc[:5]
     law = _law(share=share)
     probabilities = law(frame, _context())
 
@@ -1484,8 +1500,11 @@ def test_individual_draws_match_plain_hazard_through_gate(draw, share):
             initial,
             _modules(_unchanged),
             GateRunRequest(YEAR, draw),
-            scheduled_entries={YEAR: frame.iloc[[3]]},
+            schedule_builder=recorded(
+                {YEAR: frame.iloc[5:]}, probabilities[5]
+            ),
             emigration_hazard=hazard,
+            reserved_real_ids=[30],
         )
 
     observed, reference = run(law), run(plain)
@@ -1518,6 +1537,7 @@ def test_fixed_risk_set_coupling_whole_units_and_weights(
             _modules(_unchanged),
             request,
             emigration_hazard=law,
+            reserved_real_ids=(),
         )
         emigrants = _exits(result, PopulationEventKind.EMIGRATION)
         selected.append(emigrants)
@@ -1554,7 +1574,7 @@ def test_mortality_precedes_emigration_and_keeps_its_draws(draw):
         frame, end_year=YEAR, draw_index=draw
     )
     request = GateRunRequest(YEAR, draw)
-    disabled = run_gate(frame, modules, request)
+    disabled = run_gate(frame, modules, request, reserved_real_ids=())
     assert_frame_equal(disabled.projection.slices[-1], closed.slices[-1])
     calls = []
     tagged = DirectRNGStreams.tagged_child_generator
@@ -1565,7 +1585,11 @@ def test_mortality_precedes_emigration_and_keeps_its_draws(draw):
 
     with patch.object(DirectRNGStreams, "tagged_child_generator", record):
         enabled = run_gate(
-            frame, modules, request, emigration_hazard=_law(column="family")
+            frame,
+            modules,
+            request,
+            emigration_hazard=_law(column="family"),
+            reserved_real_ids=(),
         )
     assert calls == [
         (1, ProjectionModule.MORTALITY, EMIGRATION_STREAM_TAG, ordinal)
@@ -1597,6 +1621,7 @@ def test_adapter_isolates_lead_input_and_refuses_unknown_lead():
             _modules(_unchanged),
             GateRunRequest(YEAR),
             emigration_hazard=hazard,
+            reserved_real_ids=(),
         )
 
     result = run()

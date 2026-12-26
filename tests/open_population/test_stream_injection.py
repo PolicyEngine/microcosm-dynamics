@@ -66,7 +66,14 @@ from populace_dynamics.baselines.fertility import (
     AsfrFertilityStep,
     draw_asfr_births,
 )
-from populace_dynamics.cola_track_a.adapters import di_aware_claiming
+from populace_dynamics.cola_track_a.adapters import (
+    di_aware_claiming,
+    widowhood_marital_step,
+)
+from populace_dynamics.cola_track_a.outside_spouses import (
+    find_outside_spouses,
+    outside_spouse_step,
+)
 from populace_dynamics.engine import claiming as engine_claiming
 from populace_dynamics.engine import loop as engine_loop
 from populace_dynamics.engine import rng as engine_rng
@@ -103,6 +110,7 @@ from populace_dynamics.open_population.harness import (
 )
 from populace_dynamics.open_population.streams import DirectRNGStreams
 from populace_dynamics.person_identity import PersonIdentity, PersonIdentityMap
+from tests.open_population.recorded import recorded
 
 ROOT = Path(__file__).resolve().parents[2]
 START = 2025
@@ -2738,6 +2746,69 @@ KNOWN_SEALED_TYPE_CHECKS = frozenset(
         )
     }
 )
+#: Not a type check: the one call from outside into this package.  The ASFR
+#: step writes the year's marriages into its frame with
+#: ``marital_merge.settle_marital_state``, which reads ``context.year`` and
+#: never the registry.  The runs below give the step both stream classes.
+KNOWN_CALLS_INTO_THE_PACKAGE = frozenset(
+    {
+        ScanHit(
+            "src/populace_dynamics/baselines/fertility.py",
+            213,
+            "module-reference",
+        )
+    }
+)
+#: The aligned run stands outside this package, because nothing in it may
+#: import ``alignment.py``. It runs the harness and wraps two of its steps, so
+#: it names the package's classes throughout. None of these uses asks for a
+#: registry's class; its one stream reader is in ``STREAM_READERS`` below.
+KNOWN_USES_BY_THE_ALIGNED_RUN = frozenset(
+    ScanHit("src/populace_dynamics/aligned_run.py", line, kind)
+    for kind, lines in {
+        "module-compare": (
+            1033,
+            1035,
+        ),
+        "module-reference": (
+            135,
+            150,
+            156,
+            162,
+            168,
+            174,
+            180,
+            186,
+            192,
+            198,
+            299,
+            405,
+            457,
+            480,
+            490,
+            518,
+            524,
+            544,
+            586,
+            632,
+            642,
+            648,
+            651,
+            710,
+            743,
+            750,
+            784,
+            804,
+            814,
+            930,
+            1056,
+            1079,
+            1080,
+            1087,
+        ),
+    }.items()
+    for line in lines
+)
 
 
 def test_closed_module_exclusions_are_pinned_exactly():
@@ -2793,7 +2864,12 @@ def test_sealed_code_holds_only_the_known_registry_type_check():
     assert "src/populace_dynamics/engine/rng.py" in paths
     assert "src/populace_dynamics/baselines/asfr.py" in paths
     hits = scan_sources(sources)
-    assert sorted(hits) == sorted(KNOWN_SEALED_TYPE_CHECKS), describe(hits)
+    known = (
+        KNOWN_SEALED_TYPE_CHECKS
+        | KNOWN_CALLS_INTO_THE_PACKAGE
+        | KNOWN_USES_BY_THE_ALIGNED_RUN
+    )
+    assert sorted(hits) == sorted(known), describe(hits)
 
 
 _REGISTRY_IMPORT = (
@@ -5204,18 +5280,23 @@ def test_pinned_sealed_check_refuses_a_direct_op1_run_loudly():
 
     modules = replace(_modules(), mortality=observed, fertility=_unchanged)
     request = GateRunRequest(START + 2)
-    result = run_gate(frame, modules, request, rng_streams="registry")
+    result = run_gate(
+        frame, modules, request, rng_streams="registry", reserved_real_ids=()
+    )
     assert result.rng_stream_class == REGISTRY_CLASS
     assert len(result.accounting.periods) == 2
     assert draws == [START + 1, START + 2]
     draws.clear()
     with pytest.raises(IdOrStreamCollision) as refused:
-        run_gate(frame, modules, request)
+        run_gate(frame, modules, request, reserved_real_ids=())
     _assert_observer_refusal(refused)
     assert draws == [START + 1]
     with pytest.raises(IdOrStreamCollision) as refused:
         run_production(
-            frame, modules, ProductionRequest("tr2026_intermediate")
+            frame,
+            modules,
+            ProductionRequest("tr2026_intermediate"),
+            reserved_real_ids=(),
         )
     _assert_observer_refusal(refused)
     assert draws == [START + 1, START + 1]
@@ -5292,6 +5373,7 @@ _FRESH_PROCESS_RUN = textwrap.dedent("""
         aging=advance_age,
         marital_core=no_marital_transitions,
         fertility=AsfrFertilityStep(
+            rates_by="age_reached",
             asfr=lambda year: {age: 0.2 for age in range(18, 45)}
         ),
         disability=unchanged,
@@ -5314,6 +5396,8 @@ _FRESH_PROCESS_RUN = textwrap.dedent("""
         modules,
         ProductionRequest("tr2026_intermediate"),
         emigration_hazard=hazard,
+        reserved_real_ids=(),
+        invented_sources=True,
     )
     classes = [production.rng_stream_class]
     for streams in ("registry", "direct"):
@@ -5322,6 +5406,7 @@ _FRESH_PROCESS_RUN = textwrap.dedent("""
             modules,
             GateRunRequest(2027),
             emigration_hazard=hazard,
+            reserved_real_ids=(),
             rng_streams=streams,
         )
         classes.append(gate.rng_stream_class)
@@ -5391,7 +5476,8 @@ def _modules(death=0.1, birth=0.2, probe=None):
         aging=advance_age,
         marital_core=no_marital_transitions,
         fertility=AsfrFertilityStep(
-            asfr=lambda year: {age: birth for age in range(18, 45)}
+            rates_by="age_reached",
+            asfr=lambda year: {age: birth for age in range(18, 45)},
         ),
         disability=_unchanged,
         earnings=probe or _unchanged,
@@ -5478,6 +5564,7 @@ def test_each_period_gives_every_slot_one_context_and_the_loop_generators(
         modules,
         GateRunRequest(end, draw_index=draw),
         rng_streams=mode,
+        reserved_real_ids=(),
     )
     loop_streams = ProjectionRNGRegistry(draw, end - START)
     assert len(calls) == 8 * (end - START)
@@ -5554,7 +5641,11 @@ def test_unknown_stream_modes_are_refused_before_any_adapter(value):
     modules = replace(_modules(), initialize=refuses, mortality=refuses)
     with pytest.raises(ValueError, match="rng_streams must be one of"):
         run_gate(
-            _roster(2), modules, GateRunRequest(START + 1), rng_streams=value
+            _roster(2),
+            modules,
+            GateRunRequest(START + 1),
+            rng_streams=value,
+            reserved_real_ids=(),
         )
     with pytest.raises(ValueError, match="rng_streams must be one of"):
         run_production(
@@ -5562,6 +5653,7 @@ def test_unknown_stream_modes_are_refused_before_any_adapter(value):
             modules,
             ProductionRequest("tr2026_intermediate"),
             rng_streams=value,
+            reserved_real_ids=(),
         )
 
 
@@ -5581,6 +5673,7 @@ def test_emigration_draws_stay_direct_in_both_modes(mode, monkeypatch):
         GateRunRequest(START + 2, draw_index=1),
         emigration_hazard=lambda frame, context: np.full(len(frame), 0.3),
         rng_streams=mode,
+        reserved_real_ids=(),
     )
     assert built == [(1, 2), (1, 2)]
 
@@ -5605,6 +5698,7 @@ def test_a_direct_run_patches_no_sealed_module_attribute():
         _modules(),
         GateRunRequest(START + 2),
         emigration_hazard=lambda frame, context: np.full(len(frame), 0.05),
+        reserved_real_ids=(),
     )
     assert result.rng_stream_class == DIRECT_CLASS
     assert snapshot() == before
@@ -5674,7 +5768,8 @@ def _run(size, draw, horizon, mode, *, death=0.05, birth=0.1, emigrate=0.05):
     midpoint = START + 1 + (horizon - START - 1) // 2
     entrant_years = sorted({START + 1, midpoint, horizon})
     keywords = dict(
-        scheduled_entries=_entrants(entrant_years),
+        schedule_builder=recorded(_entrants(entrant_years), emigrate),
+        reserved_real_ids=[10_000],
         emigration_hazard=lambda frame, context: np.full(len(frame), emigrate),
         rng_streams=mode,
     )
@@ -5686,6 +5781,8 @@ def _run(size, draw, horizon, mode, *, death=0.05, birth=0.1, emigrate=0.05):
                 "tr2026_intermediate", draw_index=draw, start_year=START
             ),
             **keywords,
+            families="none",
+            invented_sources=True,
         )
     else:
         result = run_gate(
@@ -5775,9 +5872,14 @@ _CERTIFIED = (
 # name, with the run that checks it or the reason none does. A new reader, a
 # moved one or a removed one fails the census and comes back for a decision.
 STREAM_READERS = {
+    ("aligned_run.py", "_AlignedHazard.__call__"): (
+        "reads only draw_index and n_periods, as exits.py does; "
+        "tests/test_aligned_run.py runs the pair with both classes"
+    ),
     ("assembled_history_observer.py", "FertilityCapture._call"): _RUN,
     ("baselines/fertility.py", "draw_asfr_births"): _RUN,
     ("cola_track_a/adapters.py", "di_aware_claiming"): _RUN,
+    ("cola_track_a/outside_spouses.py", "outside_spouse_step.step"): _RUN,
     ("engine/__init__.py", "<module>"): "names the helper in __all__",
     (
         "engine/assembly.py",
@@ -5987,6 +6089,42 @@ def _claiming_reader(apply):
     return read
 
 
+def _read_outside_spouses(context, frame, rng):
+    """Everybody is married to somebody outside the roster. The step's log
+    has to hold every year since the opening, so it runs every period of the
+    registry from the first."""
+    births = START - frame["age"]
+    missing = pd.array([pd.NA] * len(frame), dtype="Int64")
+    state = frame.assign(
+        birth_year=births,
+        marital_status="married",
+        spouse_person_id=(frame["person_id"] + 1).astype("Int64"),
+        linked_spouse_birth_year=births,
+        widowhood_year=missing,
+        late_spouse_person_id=missing.copy(),
+        widowed_in_projection=False,
+    )
+    log = {}
+    step = outside_spouse_step(
+        partial(
+            widowhood_marital_step, roster_ids=frozenset(frame["person_id"])
+        ),
+        find_outside_spouses(state, opening_year=START, known_dead=()),
+        death_probabilities=lambda asked, year: np.full(len(asked), 0.5),
+        log=log,
+    )
+    states = []
+    for period in range(1, context.rng_registry.n_periods + 1):
+        year = START + period
+        state = step(
+            state.assign(year=year),
+            replace(context, period_index=period, year=year),
+            rng,
+        ).sim_years
+        states.append(state)
+    return [*states, *log.values()]
+
+
 def _read_person_uniforms(context, frame, rng):
     person_ids = np.sort(frame["person_id"].to_numpy())
     needed = np.arange(len(person_ids)) % 3 != 1
@@ -6035,6 +6173,9 @@ READER_RUNS = {
     ("baselines/fertility.py", "draw_asfr_births"): _read_asfr_births,
     ("cola_track_a/adapters.py", "di_aware_claiming"): _claiming_reader(
         di_aware_claiming
+    ),
+    ("cola_track_a/outside_spouses.py", "outside_spouse_step.step"): (
+        _read_outside_spouses
     ),
     ("engine/claiming.py", "apply_claiming"): _claiming_reader(
         engine_claiming.apply_claiming
