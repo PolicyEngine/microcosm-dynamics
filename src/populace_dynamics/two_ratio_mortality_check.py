@@ -33,8 +33,7 @@ The output is a report.  It has no threshold and chooses no method.
 from __future__ import annotations
 
 import math
-import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass
 from itertools import pairwise
 
@@ -64,13 +63,22 @@ _SEXES = ("female", "male")
 _GROUPS = ("under_65", "65_and_over")
 _OLD_AGE_GROUP_START = 65
 _AGES = np.arange(120)
-_HISTORICAL = "tr2026_death_probs_historical"
-#: A source with one of these words in its name says that it's a projection:
-#: "tr2026_death_probs_alt2" or "tr2026_v_a1_projected".
-_PROJECTION_WORDS = frozenset(
-    ("alt", "alt1", "alt2", "alt3", "alternative", "intermediate")
-    + ("projected", "projection", "projections", "forecast", "forecasts")
-)
+#: The year of the method's own probabilities, whatever its ratios start from.
+_METHOD_TABLE_YEAR = 2004
+#: The exact names of the sources that are realized, for each kind of number,
+#: as ``tr2026.value_provenance`` gives them. A new source needs a line here.
+_REALIZED_SOURCES = {
+    "probability": ("tr2026_death_probs_historical",),
+    "rate": ("tr2026_v_a1_historical", "tr2026_v_a1_preliminary"),
+}
+#: The names that the same function gives to projections.
+_PROJECTED_SOURCES = {
+    "probability": ("tr2026_death_probs_alt2",),
+    "rate": ("tr2026_v_a1_projected",),
+}
+#: What ``float`` would convert, though it isn't a number.
+_NO_NUMBER = (str, bytes, bool, np.bool_)
+_NO_NUMBER += (np.datetime64, np.timedelta64, np.complexfloating)
 _TOLERANCE = 1e-9
 _PARTS = ("base_table", "group_rate", "age_pattern", "cap")
 
@@ -117,8 +125,9 @@ class RealizedMortality:
     ``ratio[year]`` holds the pair (under 65, 65 and over), each rate
     divided by the same report's rate for ``base_year``.  ``sources`` names
     where the numbers come from, by "2010 male" or "2010 under_65".
-    :func:`compare` refuses a source that says it's a projection; invented
-    tables need none.
+    :func:`compare` refuses a source that isn't on this module's list of
+    realized ones. Invented tables name no source at all; as soon as one
+    number has a source, all need one.
     """
 
     base_year: int
@@ -142,6 +151,33 @@ def _source_text(origin: tr2026.ValueProvenance) -> str:
     )
 
 
+def _check_source(source: object, kind: str, year: int, name: str) -> None:
+    """Refuse a source that isn't listed as realized.
+
+    Its name is the text before the first semicolon. Only the exact name
+    counts, never a word in it. ``name`` is a sex or an age group.
+    """
+    place = {
+        "under_65": {"age": 0},
+        "65_and_over": {"age": _OLD_AGE_GROUP_START},
+    }.get(name, {"sex": name})
+    listed = source.partition(";")[0] if isinstance(source, str) else None
+    if listed in _PROJECTED_SOURCES[kind]:
+        raise TwoRatioCheckRefused(
+            "year_not_realized",
+            f"the source for {name} is a projection: {listed}",
+            year=year,
+            **place,
+        )
+    if listed not in _REALIZED_SOURCES[kind]:
+        raise TwoRatioCheckRefused(
+            "source_not_listed",
+            f"the source for {name} isn't listed as realized: {source!r}",
+            year=year,
+            **place,
+        )
+
+
 def _historical_probability(year: int, sex: str) -> tuple[np.ndarray, str]:
     try:
         origin = tr2026.value_provenance("death_probability", year, sex=sex)
@@ -152,13 +188,7 @@ def _historical_probability(year: int, sex: str) -> tuple[np.ndarray, str]:
             year=year,
             sex=sex,
         ) from error
-    if origin.source != _HISTORICAL:
-        raise TwoRatioCheckRefused(
-            "year_not_realized",
-            f"the source is {origin.source}, not {_HISTORICAL}",
-            year=year,
-            sex=sex,
-        )
+    _check_source(origin.source, "probability", year, sex)
     return tr2026.death_probability(year, sex), _source_text(origin)
 
 
@@ -171,12 +201,12 @@ def _group_rates(year: int) -> tuple[tuple[float, float], dict[str, str]]:
             "Table V.A1 has no death rates",
             year=year,
         ) from error
-    return rates, {
-        f"{year} {group}": _source_text(
-            tr2026.value_provenance("asadr", year, group=group)
-        )
-        for group in _GROUPS
-    }
+    sources = {}
+    for group in _GROUPS:
+        origin = tr2026.value_provenance("asadr", year, group=group)
+        _check_source(origin.source, "rate", year, group)
+        sources[f"{year} {group}"] = _source_text(origin)
+    return rates, sources
 
 
 def realized_from_trustees_2026(
@@ -184,6 +214,7 @@ def realized_from_trustees_2026(
 ) -> RealizedMortality:
     """The 2026 Trustees Report's historical probabilities and ratios."""
 
+    base_year, *years = _whole_years((base_year, *years))
     base_q: dict[str, np.ndarray] = {}
     q: dict[tuple[int, str], np.ndarray] = {}
     sources: dict[str, str] = {}
@@ -212,8 +243,12 @@ def realized_from_trustees_2026(
 
 
 def _number(value: object) -> float:
-    """The value as a float, or NaN if it's missing or isn't a number."""
-    if value is np.ma.masked:
+    """The value as a float, or NaN if it's missing or isn't a number.
+
+    A text, a true/false value, or a time or complex number of numpy isn't
+    one, though Python would convert it.
+    """
+    if value is np.ma.masked or isinstance(value, _NO_NUMBER):
         return math.nan
     try:
         return float(value)
@@ -221,17 +256,54 @@ def _number(value: object) -> float:
         return math.nan
 
 
+def _whole(value: object) -> int | None:
+    """The value as a whole number, or None if it isn't one."""
+    number = _number(value)
+    return int(number) if number.is_integer() else None
+
+
+def _whole_years(years: Iterable[object]) -> list[int]:
+    found = []
+    for year in years:
+        whole = _whole(year)
+        if whole is None:
+            raise TwoRatioCheckRefused(
+                "year_unknown", f"{year!r} isn't a whole year"
+            )
+        found.append(whole)
+    return found
+
+
+def _pair(values: object) -> tuple | None:
+    """Both values of a pair, or None if it isn't one.
+
+    A text isn't a pair of characters, and a set has no first value.
+    """
+    if isinstance(values, (str, bytes, Mapping, Set)):
+        return None
+    try:
+        found = tuple(values)
+    except TypeError:
+        return None
+    return found if len(found) == 2 else None
+
+
 def _numbers(values: Sequence[float] | np.ndarray) -> np.ndarray:
     """A float for each value, and NaN for each missing one.
 
-    ``np.asarray`` alone would drop a mask and show the number under it.
+    ``np.asarray`` alone would drop a mask and show the number under it, and
+    turn a whole list with one text in it into texts.
     """
     if isinstance(values, np.ma.MaskedArray):
         shown = _numbers(np.ma.getdata(values))
         return np.where(np.ma.getmaskarray(values), math.nan, shown)
-    array = np.asarray(values)
+    is_array = isinstance(values, np.ndarray)
+    array = np.asarray(values, dtype=None if is_array else object)
     if array.dtype.kind in "fiu":
         return array.astype(np.float64)
+    if array.dtype.kind in "mM":
+        # As a list, times in nanoseconds would be plain numbers.
+        return np.full(array.shape, math.nan)
     found = [_number(value) for value in array.ravel().tolist()]
     return np.array(found, dtype=np.float64).reshape(array.shape)
 
@@ -274,7 +346,15 @@ def _realized_table(
     return _usable(tables[key], "the realized", year, sex)
 
 
-def _usable_ratios(pair: Iterable[object], year: int) -> tuple[float, float]:
+def _usable_ratios(ratios: object, year: int) -> tuple[float, float]:
+    pair = _pair(ratios)
+    if pair is None:
+        raise TwoRatioCheckRefused(
+            "value_unusable",
+            "the realized ratios need one number under 65 and one from 65 "
+            f"on, not {ratios!r}",
+            year=year,
+        )
     under_65, from_65 = map(_number, pair)
     for value, first_age in (
         (under_65, 0),
@@ -291,22 +371,12 @@ def _usable_ratios(pair: Iterable[object], year: int) -> tuple[float, float]:
 
 
 def _check_sources(sources: Mapping[str, str], year: int) -> None:
-    """Refuse a year whose numbers call themselves a projection."""
-    places = {
-        **{sex: {"sex": sex} for sex in _SEXES},
-        "under_65": {"age": 0},
-        "65_and_over": {"age": _OLD_AGE_GROUP_START},
-    }
-    for name, place in places.items():
-        source = str(sources.get(f"{year} {name}", ""))
-        words = set(re.split(r"[^a-z0-9]+", source.lower()))
-        if words & _PROJECTION_WORDS:
-            raise TwoRatioCheckRefused(
-                "year_not_realized",
-                f"the source for {name} is a projection: {source}",
-                year=year,
-                **place,
-            )
+    """Refuse a year with a number that isn't from a realized source."""
+    if not sources:
+        return
+    for kind, names in (("probability", _SEXES), ("rate", _GROUPS)):
+        for name in names:
+            _check_source(sources.get(f"{year} {name}"), kind, year, name)
 
 
 def compare(
@@ -314,16 +384,29 @@ def compare(
     realized: RealizedMortality,
     years: Iterable[int],
 ) -> TwoRatioCheck:
-    """Both sides and the split for every year, sex and age 0 to 119."""
+    """Both sides and the split for every year, sex and age 0 to 119.
 
-    if method.base_year != realized.base_year:
+    The method's probabilities are those of 2004. So ratios to a later year
+    are refused: ``base_table`` would call the change since 2004 a revision.
+    """
+
+    if _whole(method.base_year) != _METHOD_TABLE_YEAR:
         raise TwoRatioCheckRefused(
             "base_year_differs",
-            f"the method starts from {method.base_year}, "
+            "the method's probabilities are those of "
+            f"{_METHOD_TABLE_YEAR}, its ratios start from {method.base_year}",
+            year=method.base_year,
+        )
+    if _whole(realized.base_year) != _METHOD_TABLE_YEAR:
+        raise TwoRatioCheckRefused(
+            "base_year_differs",
+            f"the method starts from {_METHOD_TABLE_YEAR}, "
             f"the realized side from {realized.base_year}",
             year=realized.base_year,
         )
-    years = sorted(set(years))
+    base_year = _METHOD_TABLE_YEAR
+    # 2024.0 finds the ratios of 2024, but not the source of "2024 male".
+    years = sorted(set(_whole_years(years)))
     if not years:
         raise TwoRatioCheckRefused("year_missing", "no year to compare")
     for year in years:
@@ -335,9 +418,6 @@ def compare(
                 raise TwoRatioCheckRefused(
                     "year_missing", f"the {side} has no ratio", year=year
                 )
-    # 2024.0 finds the ratios of 2024, but not the source of "2024 male".
-    base_year = int(realized.base_year)
-    years = [int(year) for year in years]
     for year in (base_year, *years):
         _check_sources(realized.sources, year)
     realized_ratios = {
@@ -407,13 +487,44 @@ def compare(
     return TwoRatioCheck(cells=pd.concat(blocks, ignore_index=True))
 
 
+def _with_whole_keys(cells: pd.DataFrame) -> pd.DataFrame:
+    """The rows with plain numbers and texts as year, sex and age.
+
+    pandas sorts a category by its own order, and leaves a row without a
+    key out of every group. So each key is read before any grouping. An age
+    that isn't a whole number becomes NaN, and :func:`_in_order_of_age`
+    refuses it with its place.
+    """
+    years = [_whole(year) for year in cells["year"].tolist()]
+    sexes = [
+        sex if isinstance(sex, str) and sex in _SEXES else None
+        for sex in cells["sex"].tolist()
+    ]
+    for keys, column in ((years, "year"), (sexes, "sex")):
+        if None in keys:
+            row = keys.index(None)
+            raise TwoRatioCheckRefused(
+                f"{column}_unknown",
+                f"row {row} of the table has the {column} "
+                f"{cells[column].iloc[row]!r}",
+                year=years[row],
+                sex=sexes[row],
+            )
+    ages = [_whole(age) for age in cells["age"].tolist()]
+    return cells.assign(
+        year=np.array(years, dtype=np.int64),
+        sex=sexes,
+        age=[math.nan if age is None else age for age in ages],
+    )
+
+
 def _in_order_of_age(rows: pd.DataFrame, year: int, sex: str) -> pd.DataFrame:
     """The rows by their own ages: each of 0 to 119 exactly once."""
     ages = rows["age"]
     for reason, found, says in (
         ("ages_incomplete", _AGES[~pd.Index(_AGES).isin(ages)], "no row for"),
-        ("age_repeated", ages[ages.duplicated()].tolist(), "two rows for"),
         ("age_unknown", ages[~ages.isin(_AGES)].tolist(), "a row for"),
+        ("age_repeated", ages[ages.duplicated()].tolist(), "two rows for"),
     ):
         if len(found):
             raise TwoRatioCheckRefused(
@@ -435,7 +546,10 @@ def _tables(
     come from their column, and position ``a`` of an array is age ``a``.
     """
     tables = {}
-    for (year, sex), rows in check.cells.groupby(["year", "sex"]):
+    cells = _with_whole_keys(check.cells)
+    if cells.empty:
+        raise TwoRatioCheckRefused("year_missing", "the table has no rows")
+    for (year, sex), rows in cells.groupby(["year", "sex"]):
         rows = _in_order_of_age(rows, int(year), sex)
         tables[int(year), sex] = (
             _usable(rows["p"], "the method's", int(year), sex),
@@ -453,18 +567,45 @@ def _tables(
     return tables
 
 
-def _each_once(values: Iterable, reason: str, place: str) -> list:
-    """The values in order.  One that's asked for twice is refused."""
-    if place == "year":
-        values = map(tuple, values)
-    values = sorted(values)
-    for value, following in pairwise(values):
-        if value == following:
-            first = value[0] if place == "year" else value
+def _periods(periods: Iterable[object]) -> list[tuple[int, int]]:
+    """The periods in order, each as its first and its last year."""
+    found = []
+    for period in periods:
+        pair = _pair(period)
+        if pair is None or None in map(_whole, pair):
             raise TwoRatioCheckRefused(
-                reason, f"{value} is asked for twice", **{place: first}
+                "year_unknown",
+                f"a period needs a first and a last year, not {period!r}",
             )
-    return values
+        found.append(tuple(map(_whole, pair)))
+    found.sort()
+    for period, following in pairwise(found):
+        if period == following:
+            raise TwoRatioCheckRefused(
+                "period_repeated",
+                f"{period} is asked for twice",
+                year=period[0],
+            )
+    return found
+
+
+def _start_ages(ages: Iterable[object]) -> list[int]:
+    """The first ages in order."""
+    found = []
+    for age in ages:
+        whole = _whole(age)
+        if whole is None:
+            raise TwoRatioCheckRefused(
+                "age_unknown", f"{age!r} isn't a whole age"
+            )
+        found.append(whole)
+    found.sort()
+    for age, following in pairwise(found):
+        if age == following:
+            raise TwoRatioCheckRefused(
+                "age_repeated", f"{age} is asked for twice", age=age
+            )
+    return found
 
 
 def _period_years(
@@ -500,7 +641,7 @@ def band_table(
 
     tables = _tables(check)
     rows = []
-    for first, last in _each_once(periods, "period_repeated", "year"):
+    for first, last in _periods(periods):
         years = _period_years(tables, first, last)
         for sex in _SEXES:
             by_method = np.zeros(len(_AGES))
@@ -568,9 +709,9 @@ def cohort_table(
     """
 
     tables = _tables(check)
-    start_ages = _each_once(start_ages, "age_repeated", "age")
+    start_ages = _start_ages(start_ages)
     rows = []
-    for first, last in _each_once(periods, "period_repeated", "year"):
+    for first, last in _periods(periods):
         years = _period_years(tables, first, last)
         for sex in _SEXES:
             for start_age in start_ages:

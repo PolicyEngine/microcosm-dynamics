@@ -208,6 +208,14 @@ def test_cells_have_one_row_per_year_sex_and_age_in_order():
     assert np.abs(cells["gap"] - cells[PARTS].sum(axis=1)).max() < 1e-12
 
 
+def test_the_order_of_the_years_asked_for_changes_nothing():
+    method, realized = flat_pair((2010, 2011, 2012))
+    want = compare(method, realized, [2010, 2011, 2012]).cells
+    for years in ([2012, 2010, 2011], iter([2011, 2012, 2010, 2011])):
+        got = compare(method, realized, years).cells
+        pd.testing.assert_frame_equal(got, want)
+
+
 def test_realized_tables_name_their_sources():
     realized, _ = committed()
     assert realized.base_year == 2004
@@ -425,6 +433,143 @@ def test_a_table_needs_each_age_once_for_both_sexes(which):
         refused(gap, "value_unusable", 64)
 
 
+@pytest.mark.parametrize("ordered", [True, False])
+@pytest.mark.parametrize("column", ["age", "year", "sex"])
+def test_the_order_of_categories_changes_nothing(column, ordered):
+    """pandas sorts a category by its own order, and not by the number."""
+    cells = two_years().cells
+    want = three_tables(TwoRatioCheck(cells=cells))
+    values = cells[column].unique().tolist()
+    middle = len(values) // 2
+    unused = {"age": 120, "year": 2014, "sex": "other"}[column]
+    for order in (
+        *(values, values[::-1]),
+        [*values[middle:], unused, *values[:middle]],
+    ):
+        made = pd.Categorical(cells[column], categories=order, ordered=ordered)
+        got = three_tables(TwoRatioCheck(cells.assign(**{column: made})))
+        for table_, expected in zip(got, want, strict=True):
+            pd.testing.assert_frame_equal(table_, expected)
+
+
+def test_a_whole_number_of_any_type_is_an_age_and_a_year():
+    cells = two_years().cells
+    want = three_tables(TwoRatioCheck(cells=cells))
+    for column in ("age", "year"):
+        for dtype in ("float64", "Int64", "Float64", "int16", object):
+            changed = cells.assign(**{column: cells[column].astype(dtype)})
+            got = three_tables(TwoRatioCheck(cells=changed))
+            for table_, expected in zip(got, want, strict=True):
+                pd.testing.assert_frame_equal(table_, expected)
+
+
+# numpy converts a date to a number, a length of 2012 ns to 2012, and a
+# complex number to its real part.
+DATE, LENGTH = np.datetime64("2012-01-01", "ns"), np.timedelta64(2012, "ns")
+NO_KEY = [None, math.nan, pd.NA, pd.NaT, True, 2012.5, "2012", math.inf]
+NO_KEY += [DATE, LENGTH, np.complex128(2012 + 1j)]
+
+
+def makers():
+    return (
+        lambda check: band_table(check, ((2012, 2012),)),
+        life_expectancy_table,
+        lambda check: cohort_table(check, (64,), ((2012, 2012),)),
+    )
+
+
+@pytest.mark.parametrize("bad", NO_KEY, ids=repr)
+def test_a_row_without_a_year_is_refused_and_not_dropped(bad):
+    """2012.5 took the place of 2012, and a missing 2013 left no trace."""
+    cells = two_years().cells
+    whole_year = cells["year"] == 2013
+    one_row = whole_year & (cells["sex"] == "male") & (cells["age"] == 7)
+    for where, sex in ((whole_year, "female"), (one_row, "male")):
+        years = cells["year"].astype(object)
+        years[where] = pd.Series([bad] * len(cells), dtype=object)
+        changed = cells.assign(year=years)
+        for make in makers():
+            refusal(
+                lambda make=make, changed=changed: make(
+                    TwoRatioCheck(cells=changed)
+                ),
+                "year_unknown",
+                sex=sex,
+            )
+
+
+@pytest.mark.parametrize("bad", [None, math.nan, pd.NA, True, "other", 1])
+def test_a_row_without_a_known_sex_is_refused_and_not_dropped(bad):
+    cells = two_years().cells
+    sexes = cells["sex"].astype(object)
+    men = (cells["year"] == 2013) & (cells["sex"] == "male")
+    sexes[men] = pd.Series([bad] * len(cells), dtype=object)
+    for changed in (
+        cells.assign(sex=sexes),
+        # Rows beside a complete table are no better.
+        pd.concat([cells, cells[men].assign(sex=sexes[men])]),
+    ):
+        for make in makers():
+            refusal(
+                lambda make=make, changed=changed: make(
+                    TwoRatioCheck(cells=changed)
+                ),
+                "sex_unknown",
+                year=2013,
+            )
+
+
+@pytest.mark.parametrize("bad", [None, pd.NA, True, 1.5, "1", math.inf])
+def test_an_age_that_is_not_a_whole_number_is_refused(bad):
+    cells = two_years().cells
+    at_one = (cells["year"] == 2013) & (cells["age"] == 1)
+    ages = cells["age"].astype(object)
+    ages[at_one] = pd.Series([bad] * len(cells), dtype=object)
+    for changed, reason, age in (
+        (cells.assign(age=ages), "ages_incomplete", 1),
+        (
+            pd.concat([cells, cells[at_one].assign(age=ages[at_one])]),
+            "age_unknown",
+            None,
+        ),
+    ):
+        for make in makers():
+            refusal(
+                lambda make=make, changed=changed: make(
+                    TwoRatioCheck(cells=changed)
+                ),
+                reason,
+                year=2013,
+                sex="female",
+                age=age,
+            )
+
+
+@pytest.mark.parametrize("bad", [None, math.nan, pd.NA, 1.5])
+def test_extra_rows_without_an_age_are_not_one_age_twice(bad):
+    cells = two_years().cells
+    men = (cells["year"] == 2013) & (cells["sex"] == "male")
+    for ages in ([3], [3, 4]):
+        extra = cells[men & cells["age"].isin(ages)]
+        missing = pd.Series([bad] * len(ages), extra.index, dtype=object)
+        changed = pd.concat([cells, extra.assign(age=missing)])
+        for make in makers():
+            refusal(
+                lambda make=make, changed=changed: make(
+                    TwoRatioCheck(cells=changed)
+                ),
+                "age_unknown",
+                year=2013,
+                sex="male",
+            )
+
+
+def test_a_table_without_rows_is_refused():
+    nothing = TwoRatioCheck(cells=two_years().cells.iloc[:0])
+    for make in makers():
+        refusal(lambda make=make: make(nothing), "year_missing")
+
+
 def test_an_age_or_a_period_asked_for_twice_is_refused():
     check = two_years()
     period = (2012, 2013)
@@ -480,50 +625,213 @@ def test_a_period_can_be_a_tuple_a_list_or_a_row_of_an_array():
         )
 
 
+@pytest.mark.parametrize(
+    "period",
+    [
+        *(None, 2012, "2012", (2012,), (2012, 2013, 2013), ()),
+        *((2012, None), (2012, 2012.5), ("2012", "2013"), (True, 2013)),
+        {2012, 2013},
+    ],
+    ids=repr,
+)
+def test_a_period_needs_a_first_and_a_last_year(period):
+    check = two_years()
+    for make in (band_table, cohort_table):
+        refusal(
+            lambda make=make: make(check, periods=(period,)), "year_unknown"
+        )
+
+
+@pytest.mark.parametrize("age", [None, pd.NA, math.nan, 64.5, "64", True])
+def test_a_first_age_has_to_be_a_whole_number(age):
+    check = two_years()
+    refusal(
+        lambda: cohort_table(check, (70, age), ((2012, 2013),)), "age_unknown"
+    )
+    want = cohort_table(check, (64,), ((2012, 2013),))
+    got = cohort_table(check, (64.0,), ((2012.0, 2013.0),))
+    pd.testing.assert_frame_equal(got, want)
+
+
+@pytest.mark.parametrize("year", NO_KEY, ids=repr)
+def test_years_to_compare_have_to_be_whole_numbers(year):
+    method, realized = flat_pair((2012, 2013))
+    for years in ([year], [2013, year]):
+        refusal(
+            lambda years=years: compare(method, realized, years),
+            "year_unknown",
+        )
+        refusal(
+            lambda years=years: realized_from_trustees_2026(years),
+            "year_unknown",
+        )
+    refusal(
+        lambda: realized_from_trustees_2026([2010], base_year=year),
+        "year_unknown",
+    )
+
+
+def test_the_loader_takes_a_year_of_any_number_type():
+    want = realized_from_trustees_2026([2010])
+    got = realized_from_trustees_2026([2010.0], base_year=np.float64(2004))
+    assert (got.sources, got.ratio) == (want.sources, want.ratio)
+    assert {type(year) for year in (got.base_year, *got.ratio)} == {int}
+
+
+# --- where the realized numbers come from ----------------------------------
+
+Q_NAME, RATE_NAME = "tr2026_death_probs_historical", "tr2026_v_a1_historical"
 PROJECTED = "tr2026_death_probs_alt2; DeathProbsE_F_Alt2_TR2026.csv; sha256 0"
 
 
+def with_sources(realized, years, changes):
+    """Listed sources for every number, apart from ``changes``."""
+    sources = {
+        f"{year} {name}": f"{source}; a file; sha256 0"
+        for year in (2004, *years)
+        for name, source in (
+            *((sex, Q_NAME) for sex in SEXES),
+            *((group, RATE_NAME) for group in ("under_65", "65_and_over")),
+        )
+    }
+    return replace(realized, sources={**sources, **changes})
+
+
+PLACES = {
+    "male": {"sex": "male"},
+    "female": {"sex": "female"},
+    "under_65": {"age": 0},
+    "65_and_over": {"age": 65},
+}
+
+
+@pytest.mark.parametrize("year", [2004, 2024])
 @pytest.mark.parametrize(
-    ("key", "source", "place"),
+    ("name", "source", "reason"),
     [
-        ("2024 female", PROJECTED, {"year": 2024, "sex": "female"}),
-        ("2024 male", PROJECTED, {"year": 2024, "sex": "male"}),
-        ("2004 male", PROJECTED, {"year": 2004, "sex": "male"}),
-        ("2024 male", "Projected chances", {"year": 2024, "sex": "male"}),
-        ("2024 male", "TR 2026, Alt. 2", {"year": 2024, "sex": "male"}),
-        (
-            "2024 under_65",
-            "tr2026_v_a1_projected; a table",
-            {"year": 2024, "age": 0},
-        ),
-        (
-            "2024 65_and_over",
-            "tr2026_v_a1_projected; a table",
-            {"year": 2024, "age": 65},
-        ),
-    ],
-    ids=[
-        *("women", "men", "men of 2004", "other words", "another spelling"),
-        *("rate under 65", "rate from 65"),
+        ("female", PROJECTED, "year_not_realized"),
+        ("male", PROJECTED, "year_not_realized"),
+        ("under_65", "tr2026_v_a1_projected; a", "year_not_realized"),
+        ("65_and_over", "tr2026_v_a1_projected", "year_not_realized"),
+        # Words don't say it: only a listed name does.
+        ("male", "forecasted death probabilities", "source_not_listed"),
+        ("male", "non-projected historical rates", "source_not_listed"),
+        ("male", "Projected chances", "source_not_listed"),
+        ("male", "TR 2026, Alt. 2", "source_not_listed"),
+        ("male", "invented", "source_not_listed"),
+        # The name has to be exact, and that of the right table.
+        ("male", Q_NAME.upper(), "source_not_listed"),
+        ("male", f"{Q_NAME}_alt2; a", "source_not_listed"),
+        ("male", f"not {Q_NAME}; a", "source_not_listed"),
+        ("male", f"a; {Q_NAME}", "source_not_listed"),
+        ("male", RATE_NAME, "source_not_listed"),
+        ("under_65", Q_NAME, "source_not_listed"),
+        ("under_65", "tr2026_v_a1_provisional; a", "source_not_listed"),
+        ("male", "", "source_not_listed"),
+        ("male", None, "source_not_listed"),
+        ("65_and_over", 2010, "source_not_listed"),
     ],
 )
-def test_a_source_that_says_projection_is_refused_by_compare(
-    key, source, place
+def test_a_source_that_is_not_listed_as_realized_is_refused(
+    name, source, reason, year
 ):
     method, realized = flat_pair((2010, 2024))
-    named = replace(realized, sources={key: source})
+    changed = with_sources(realized, (2010, 2024), {f"{year} {name}": source})
     refusal(
-        lambda: compare(method, named, [2010, 2024]),
-        "year_not_realized",
+        lambda: compare(method, changed, [2010, 2024]),
+        reason,
+        year=year,
+        **PLACES[name],
+    )
+    # A year that isn't compared doesn't matter.
+    if year == 2024:
+        compare(method, changed, [2010])
+
+
+def test_listed_sources_and_tables_without_any_source_pass():
+    method, realized = flat_pair((2010,))
+    compare(method, realized, [2010])
+    for changes in (
+        {},
+        {"2010 male": Q_NAME, "2010 under_65": RATE_NAME},
+        {"2010 65_and_over": "tr2026_v_a1_preliminary; a table"},
+    ):
+        compare(method, with_sources(realized, (2010,), changes), [2010])
+
+
+@pytest.mark.parametrize("name", PLACES)
+@pytest.mark.parametrize("year", [2004, 2024])
+def test_a_number_without_a_source_beside_named_ones_is_refused(name, year):
+    """A year that somebody adds to the loader's object needs its lines."""
+    method, realized = flat_pair((2024,))
+    named = with_sources(realized, (2024,), {})
+    key = f"{year} {name}"
+    left = {k: v for k, v in named.sources.items() if k != key}
+    for sources in (left, {**left, key.replace(" ", "  "): "forecast"}):
+        refusal(
+            lambda sources=sources: compare(
+                method, replace(realized, sources=sources), [2024]
+            ),
+            "source_not_listed",
+            year=year,
+            **PLACES[name],
+        )
+
+
+def test_every_source_of_the_loader_is_realized_or_projected():
+    """The names of today. A new one needs a line in the module's list."""
+    method, realized = flat_pair((2010,))
+    found = defaultdict(set)
+    for year in range(1940, 2101):
+        for name in PLACES:
+            series, key = (
+                ("death_probability", "sex")
+                if name in SEXES
+                else ("asadr", "group")
+            )
+            origin = tr2026.value_provenance(series, year, **{key: name})
+            found[name, origin.source].add(year)
+    result = defaultdict(set)
+    for (name, source), years in found.items():
+        changed = with_sources(realized, (2010,), {f"2010 {name}": source})
+        try:
+            compare(method, changed, [2010])
+        except TwoRatioCheckRefused as error:
+            result[error.reason, name] |= years
+        else:
+            result["realized", name] |= years
+    for sex in SEXES:
+        assert result["realized", sex] == set(range(1940, 2024))
+        assert result["year_not_realized", sex] == set(range(2024, 2101))
+    for group in ("under_65", "65_and_over"):
+        assert result["realized", group] == set(range(1940, 2025))
+        # Part of 2025's deaths: no chances of that year are realized.
+        assert result["source_not_listed", group] == {2025}
+        assert result["year_not_realized", group] == set(range(2026, 2101))
+
+
+@pytest.mark.parametrize(
+    ("series", "place"),
+    [
+        ("death_probability", {"year": 2004, "sex": "female"}),
+        ("asadr", {"year": 2004, "age": 0}),
+    ],
+)
+def test_the_loader_refuses_a_name_that_is_new(monkeypatch, series, place):
+    known = tr2026.value_provenance
+
+    def renamed(which, year, **options):
+        origin = known(which, year, **options)
+        if which == series:
+            return replace(origin, source="tr2027_historical")
+        return origin
+
+    monkeypatch.setattr(tr2026, "value_provenance", renamed)
+    refusal(
+        lambda: realized_from_trustees_2026([2010]),
+        "source_not_listed",
         **place,
     )
-    # Without a source, or with one that isn't a projection, it passes.
-    compare(method, realized, [2010, 2024])
-    for other in ("invented", "tr2026_v_a1_preliminary; a table"):
-        compare(method, replace(realized, sources={key: other}), [2010, 2024])
-    # A year that isn't compared doesn't matter.
-    if place["year"] == 2024:
-        compare(method, named, [2010])
 
 
 @pytest.mark.parametrize("form", [float, np.float64, np.int16])
@@ -532,7 +840,8 @@ def test_a_year_of_another_number_type_finds_its_source(form):
     method, realized = flat_pair((2024,))
     for key in ("2024 male", "2004 male"):
         named = replace(
-            realized, base_year=form(2004), sources={key: PROJECTED}
+            with_sources(realized, (2024,), {key: PROJECTED}),
+            base_year=form(2004),
         )
         refusal(
             lambda named=named: compare(method, named, [form(2024)]),
@@ -548,14 +857,16 @@ def test_a_year_of_another_number_type_finds_its_source(form):
 def test_the_reports_own_projected_years_are_refused_by_compare():
     """What the loader refuses doesn't get in as an object either."""
     method, realized = flat_pair((2024,))
-    q, sources = {}, {}
+    q, changes = {}, {}
     for sex in SEXES:
         q[2024, sex] = tr2026.death_probability(2024, sex)
         origin = tr2026.value_provenance("death_probability", 2024, sex=sex)
-        sources[f"2024 {sex}"] = f"{origin.source}; {origin.source_file}"
+        changes[f"2024 {sex}"] = f"{origin.source}; {origin.source_file}"
     refusal(
         lambda: compare(
-            method, replace(realized, q=q, sources=sources), [2024]
+            method,
+            with_sources(replace(realized, q=q), (2024,), changes),
+            [2024],
         ),
         "year_not_realized",
         year=2024,
@@ -624,6 +935,56 @@ def test_different_base_years_are_refused():
     )
 
 
+def test_ratios_from_another_base_year_are_refused():
+    """The method's chances stay those of 2004, whatever its ratios say.
+
+    At 65 women's chance is 0.011511 in the method. The 2026 report has
+    0.011605 for 2004 and 0.010927 for 2007, so the later year would show
+    a revision of 5 percent that nobody made.
+    """
+    method = load_tr2008_mortality([2010], base_year=2007)
+    realized = realized_from_trustees_2026([2010], base_year=2007)
+    assert method.qx_by_sex["female"][65] == 0.011511
+    assert realized.base_q["female"][65] == 0.010927
+    refusal(
+        lambda: compare(method, realized, [2010]),
+        "base_year_differs",
+        year=2007,
+    )
+    both = "of 2004, its ratios start from 2007"
+    with pytest.raises(TwoRatioCheckRefused, match=both):
+        compare(method, realized, [2010])
+
+
+@pytest.mark.parametrize("base", [2003, 2005, 2004.5, None])
+def test_the_base_year_is_that_of_the_methods_chances(base):
+    method, realized = flat_pair()
+    refusal(
+        lambda: compare(
+            replace(method, base_year=base),
+            replace(realized, base_year=base),
+            [2010],
+        ),
+        "base_year_differs",
+        year=base,
+    )
+
+
+@pytest.mark.parametrize(
+    "base", [pd.NA, "2004", np.timedelta64(2004, "ns")], ids=repr
+)
+@pytest.mark.parametrize("which", ["method", "realized", "both"])
+def test_a_base_year_that_is_not_a_number_is_refused(base, which):
+    method, realized = flat_pair()
+    if which != "realized":
+        method = replace(method, base_year=base)
+    if which != "method":
+        realized = replace(realized, base_year=base)
+    with pytest.raises(TwoRatioCheckRefused) as caught:
+        compare(method, realized, [2010])
+    assert caught.value.reason == "base_year_differs"
+
+
 @pytest.mark.parametrize("size", [119, 121])
 def test_a_realized_table_needs_120_ages(size):
     method, realized = flat_pair()
@@ -671,11 +1032,16 @@ def without_age_34(form):
     if form == "masked":
         return np.ma.masked_array(values, mask=values == 0.125)
     values = values.astype(object)
-    values[34] = {"NA": pd.NA, "None": None, "text": "missing"}[form]
+    values[34] = {
+        **{"NA": pd.NA, "None": None, "text": "missing"},
+        **{"digits": "0.125", "true": True},
+    }[form]
     return values
 
 
-@pytest.mark.parametrize("form", ["masked", "NA", "None", "text"])
+@pytest.mark.parametrize(
+    "form", ["masked", "NA", "None", "text", "digits", "true"]
+)
 def test_masked_and_missing_probabilities_are_refused(form):
     method, realized = flat_pair()
     broken = without_age_34(form)
@@ -690,6 +1056,21 @@ def test_masked_and_missing_probabilities_are_refused(form):
                 *("value_unusable", year, "male", 34),
             )
             assert "0.125" not in str(error)
+
+
+def test_lengths_of_time_are_not_probabilities():
+    """numpy lists 1 ns as the number 1, which could be a probability."""
+    method, realized = flat_pair()
+    for unit in ("ns", "D"):
+        lengths = np.ones(120, dtype=f"timedelta64[{unit}]")
+        q = {**realized.q, (2010, "male"): lengths}
+        refusal(
+            lambda q=q: compare(method, replace(realized, q=q), [2010]),
+            "value_unusable",
+            year=2010,
+            sex="male",
+            age=0,
+        )
 
 
 def test_a_mask_of_the_method_is_kept_too():
@@ -752,8 +1133,11 @@ def test_a_zero_probability_of_the_method_is_refused():
 
 @pytest.mark.parametrize(
     "bad",
-    [0.0, -1.0, math.nan, math.inf, None, pd.NA, np.ma.masked, "missing"],
-    ids=str,
+    [
+        *(0.0, -1.0, math.nan, math.inf, None, pd.NA, np.ma.masked),
+        *("missing", "1.0", True),
+    ],
+    ids=repr,
 )
 @pytest.mark.parametrize("place, age", [(0, 0), (1, 65)])
 def test_unusable_realized_ratios_are_refused(bad, place, age):
@@ -768,6 +1152,34 @@ def test_unusable_realized_ratios_are_refused(bad, place, age):
         year=2010,
         age=age,
     )
+
+
+@pytest.mark.parametrize(
+    "pair",
+    [
+        *((1.0,), None, (1.0, 0.9, 0.8), "text", "12", b"12", ()),
+        *(1.0, np.array(1.0), np.array([1.0]), {1.0, 0.9}, {1.0: 1, 0.9: 1}),
+    ],
+    ids=repr,
+)
+def test_realized_ratios_have_to_be_a_pair(pair):
+    method, realized = flat_pair((2010, 2011))
+    ratio = {2010: (1.0, 1.0), 2011: pair}
+    refusal(
+        lambda: compare(method, replace(realized, ratio=ratio), [2010, 2011]),
+        "value_unusable",
+        year=2011,
+    )
+
+
+@pytest.mark.parametrize("kind", [list, np.array, pd.Series])
+def test_a_pair_can_be_a_list_or_an_array(kind):
+    method, realized = flat_pair()
+    want = compare(method, replace(realized, ratio={2010: (1.0, 0.9)}), [2010])
+    got = compare(
+        method, replace(realized, ratio={2010: kind([1.0, 0.9])}), [2010]
+    )
+    pd.testing.assert_frame_equal(got.cells, want.cells)
 
 
 def test_a_masked_realized_ratio_is_refused():
