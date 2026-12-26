@@ -51,7 +51,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import product
 from pathlib import Path
@@ -68,7 +68,9 @@ from populace_dynamics.engine.di_entitlement_rates import (
 from populace_dynamics.projected_deaths_check import (
     _WHOLE,
     DeathCheckRefused,
+    _name,
     _number,
+    _whole_number,
 )
 
 __all__ = [
@@ -118,6 +120,34 @@ LAST_AGE_BEFORE_RETIREMENT = {2006: 65, 2007: 65, 2008: 65, 2022: 66, 2023: 66}
 _PRINTED = re.compile(r"(\d+|\d{1,3}(,\d{3})+)(\.\d+)?")
 #: Printed shares have one decimal, so eight of them miss 100 by little.
 _SHARES_ADD_UP_TO = (99.5, 100.5)
+#: The headings of the 2023 report's tables, as they stand.  In Table 19 the
+#: third one spans "Total, all ages" and the eight age groups below it.
+_TABLE_19_HEADING = (
+    "Year",
+    "Number (thousands)",
+    "Percentage distribution",
+    "Average age",
+)
+_TABLE_19_CELLS = len(_TABLE_19_HEADING) + len(AGE_GROUPS)
+#: In Table 50 the third heading spans the first four names of the line
+#: below, and the fifth spans the other three.
+_TABLE_50_HEADING = (
+    "Reason for termination",
+    "All beneficiaries",
+    "Workers and nondisabled dependents",
+    "Widow(er)s",
+    "Adult children of—",
+)
+_TABLE_50_BELOW = (
+    "Workers",
+    "Spouses",
+    "Children under age 18",
+    "Students aged 18–19",
+    "Retired workers",
+    "Deceased workers",
+    "Disabled workers",
+)
+_TABLE_50_CELLS = len(_TABLE_50_HEADING) - 2 + len(_TABLE_50_BELOW)
 _SEX_NAMES = {"male": "men", "female": "women"}
 _CELL_KEY = (
     "year",
@@ -245,6 +275,15 @@ def _one_line(lines: list[list[str]], first: str, cell: Any) -> list[str]:
     return found[0]
 
 
+def _need_cells(row: list[str], number: int, cell: Any) -> None:
+    """Refuse a row that is shorter or longer than its table's heading.
+
+    With a cell gone, the one behind it would stand in its place.
+    """
+    if len(row) != number:
+        raise _changed(cell, f"{len(row)} cells, not {number}")
+
+
 def _lines(tables: Any, name: str) -> list[list[str]]:
     try:
         lines = tables[name]["tsv"].split("\n")
@@ -256,6 +295,8 @@ def _lines(tables: Any, name: str) -> list[list[str]]:
 def _rolls_2023(tables: Any) -> tuple[dict, dict]:
     people = {}
     lines = _lines(tables, "Table 19")
+    if tuple(_one_line(lines, "Year", "Table 19")) != _TABLE_19_HEADING:
+        raise _changed("Table 19", "another heading")
     header = _one_line(lines, "Total, all ages", "Table 19")
     # "35–39 a" carries a footnote.
     if tuple(name.removesuffix(" a") for name in header[1:]) != AGE_GROUPS:
@@ -273,21 +314,17 @@ def _rolls_2023(tables: Any) -> tuple[dict, dict]:
         for december in (2022, 2023):
             cell = (december, sex)
             row = _one_line(section, str(december), cell)
-            if len(row) != 12:
-                raise _changed(cell, f"{len(row)} cells, not 12")
+            _need_cells(row, _TABLE_19_CELLS, cell)
             people[cell] = _by_group(row[1], row[3:11], cell)
 
     lines = _lines(tables, "Table 50")
     header = _one_line(lines, "Reason for termination", "Table 50")
     row = _one_line(lines, "Death of beneficiary", "Table 50")
-    # The third heading, "Workers and nondisabled dependents", spans several
-    # columns, and the line below names each of them, workers first.
-    spans = len(header) > 2 and header[2].startswith("Workers and ")
     below = lines[lines.index(header) + 1 :][:1]
-    if not spans or not below or below[0][0] != "Workers":
-        raise _changed("Table 50", "the third column isn't workers")
-    if len(row) < 3:
-        raise _changed("Table 50", "no third cell")
+    if tuple(header) != _TABLE_50_HEADING or below != [[*_TABLE_50_BELOW]]:
+        raise _changed("Table 50", "another heading")
+    _need_cells(row, _TABLE_50_CELLS, "Table 50")
+    # The third cell stands under "Workers", the first name below.
     return people, {2023: _printed_number(row[2], 2023)}
 
 
@@ -299,7 +336,8 @@ def read_rolls(
     The Decembers of 2006, 2007 and 2008 come from Table 19 in the report
     for 2008, and the deaths of 2007 and 2008 from Table 50 in each year's
     own report.  Both Decembers and the deaths of 2023 come from the report
-    for 2023.  A cell that isn't where it was is refused.
+    for 2023.  There, another heading over a table is refused, and so is a
+    row taken from it with more or fewer cells than the heading has columns.
     """
     tables_2008, source_2008 = _read(
         path_2008, "Table 19 for 2008; Table 50 for 2007 and 2008"
@@ -337,13 +375,15 @@ def _refuse_other_rates(rates: DIEntitlementRates) -> None:
 
 def _refuse_mixed_footings(
     population_footing: Any, footing_2000: Any, *, own_table: bool
-) -> None:
-    """Refuse a footing that isn't named, and two that aren't the same."""
+) -> str:
+    """The one footing of both; two that differ or aren't named are refused."""
+    population_footing = _name(population_footing, FOOTINGS)
+    footing_2000 = _name(footing_2000, FOOTINGS)
     for name, footing in (
         ("population_footing", population_footing),
         ("footing_2000", footing_2000),
     ):
-        if not isinstance(footing, str) or footing not in FOOTINGS:
+        if footing is None:
             raise DeathCheckRefused(
                 "footing_not_named", name, f"must be in {FOOTINGS}"
             )
@@ -361,9 +401,15 @@ def _refuse_mixed_footings(
             "the table of 2000 inside the rates is by exact_age: pass in a "
             "converted one as population_2000",
         )
+    return footing_2000
 
 
-def _by_position(values: Any, reason: str, cell: Any) -> np.ndarray:
+def _by_position(
+    values: Any,
+    reason: str,
+    cell: Any,
+    number: Callable[[Any], float] = _number,
+) -> np.ndarray:
     """A row of numbers as new floats, missing where there is none.
 
     What stands behind a mask is missing.  Text, a yes or a length of time
@@ -380,7 +426,7 @@ def _by_position(values: Any, reason: str, cell: Any) -> np.ndarray:
         raise DeathCheckRefused(reason, cell, "labels other than 0, 1, 2 ...")
     if getattr(values, "ndim", 1) != 1:
         raise DeathCheckRefused(reason, cell, "one row of numbers is needed")
-    return np.array([_number(value) for value in values], dtype=np.float64)
+    return np.array([number(value) for value in values], dtype=np.float64)
 
 
 def _chances(population: Any, cell: tuple[Any, ...]) -> np.ndarray:
@@ -465,19 +511,19 @@ def death_rates(
     applies the ``moved`` rate by default.
     """
     _refuse_other_rates(rates)
-    if sex not in SEXES:
-        raise DeathCheckRefused(
-            "value_unusable", sex, f"sex must be in {SEXES}"
-        )
+    sex = _name(sex, SEXES)
+    if sex is None:
+        raise DeathCheckRefused("value_unusable", "sex", f"must be in {SEXES}")
     if isinstance(ages, pd.Series):
         ages = ages.array
-    given = _by_position(ages, "value_unusable", "ages")
+    given = _by_position(ages, "value_unusable", "ages", _whole_number)
     if not given.size:
         raise DeathCheckRefused("nothing_given", "ages", "no age")
-    fine = (given >= 0) & (given <= 2**53) & (given == np.floor(given))
+    fine = given >= 0
     if not fine.all():
+        place = int(np.flatnonzero(~fine)[0])
         raise DeathCheckRefused(
-            "value_unusable", (sex, float(given[~fine][0])), "not an age"
+            "value_unusable", ("ages", place), "not an age"
         )
     if population is not None:
         _refuse_mixed_footings(
@@ -628,7 +674,7 @@ def compare_disabled_worker_deaths(
         raise DeathCheckRefused(
             "source_not_named", "population_name", "whose chances are they?"
         )
-    _refuse_mixed_footings(
+    footing = _refuse_mixed_footings(
         population_footing,
         footing_2000,
         own_table=population_2000 is not None,
@@ -682,6 +728,6 @@ def compare_disabled_worker_deaths(
     return DisabledWorkerDeathsCheck(
         cells=cells,
         totals=pd.DataFrame(totals, columns=[*key, *_SUMS, *_BESIDE]),
-        population_name=population_name,
-        footing=population_footing,
+        population_name=str.__str__(population_name),
+        footing=footing,
     )

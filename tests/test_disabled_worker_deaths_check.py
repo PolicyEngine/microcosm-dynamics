@@ -11,6 +11,8 @@ import dataclasses
 import hashlib
 import importlib.util
 import json
+from decimal import Decimal
+from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
@@ -349,6 +351,34 @@ def test_a_converted_table_changes_moved_and_the_same_table_does_not():
     ).all()
 
 
+#: What isn't text, and can't be looked up in a list of names.
+NOT_TEXT = [
+    *(pd.NA, float("nan"), None, 3, np.array(["exact_age"])),
+    *(np.array("exact_age"), np.array(["male", "female"]), b"male"),
+]
+
+
+@pytest.mark.parametrize("sex", NOT_TEXT)
+def test_a_sex_that_isnt_text_is_refused(sex):
+    caught = refusal(check.death_rates, RATES, sex, [60])
+    assert (caught.reason, caught.cell) == ("value_unusable", "sex")
+
+
+def test_numpy_text_counts_and_comes_out_as_pythons():
+    numpy = {name: np.str_(footing) for name, footing in EXACT.items()}
+    result = compare(**numpy, population_name=np.str_("trustees_2026"))
+    assert type(result.footing) is type(result.population_name) is str
+    assert (result.footing, result.population_name) == (
+        "exact_age",
+        "trustees_2026",
+    )
+    pd.testing.assert_frame_equal(result.cells, compare().cells)
+    rates = check.death_rates(RATES, np.str_("male"), [60, 61])
+    assert (
+        rates.tolist() == check.death_rates(RATES, "male", [60, 61]).tolist()
+    )
+
+
 MIXES = [
     {"population_footing": "exact_age", "footing_2000": "last_birthday"},
     {"population_footing": "last_birthday", "footing_2000": "exact_age"},
@@ -391,8 +421,17 @@ def test_each_footing_has_to_be_named(name):
     del options[name]
     with pytest.raises(TypeError, match=name):
         check.compare_disabled_worker_deaths(ROLLS, RATES, **options)
-    for value in (None, "exact", ["exact_age"]):
+    for value in (None, "exact", ["exact_age"], *NOT_TEXT):
         caught = refusal(compare, **{name: value})
+        assert (caught.reason, caught.cell) == ("footing_not_named", name)
+        caught = refusal(
+            check.death_rates,
+            RATES,
+            "male",
+            [60],
+            [0.01] * 120,
+            **(EXACT | {name: value}),
+        )
         assert (caught.reason, caught.cell) == ("footing_not_named", name)
     left = {key: value for key, value in EXACT.items() if key != name}
     caught = refusal(
@@ -533,6 +572,9 @@ def test_a_year_without_published_deaths_is_refused():
         ("male", [True], "value_unusable"),
         ("male", [None], "value_unusable"),
         ("male", [1e19], "value_unusable"),
+        ("male", [Decimal("64.9999999999999999")], "value_unusable"),
+        ("male", [Fraction(10**20 - 1, 10**20) + 64], "value_unusable"),
+        ("male", np.array([60, np.nan]), "value_unusable"),
         ("male", 60, "value_unusable"),
         ("male", [[60, 61]], "value_unusable"),
         ("male", np.array(60), "value_unusable"),
@@ -542,6 +584,15 @@ def test_a_year_without_published_deaths_is_refused():
 )
 def test_death_rates_refuse_an_unknown_sex_or_age(sex, ages, reason):
     assert refusal(check.death_rates, RATES, sex, ages).reason == reason
+
+
+def test_a_whole_age_passes_in_every_kind_and_a_bad_one_has_its_place():
+    plain = check.death_rates(RATES, "male", [65]).tolist()
+    for age in (Decimal(65), Fraction(65), 65.0, np.uint8(65), np.float32(65)):
+        assert check.death_rates(RATES, "male", [age]).tolist() == plain
+    ages = [60, Decimal("64.9999999999999999"), -1]
+    caught = refusal(check.death_rates, RATES, "male", ages)
+    assert caught.cell == ("ages", 1)
 
 
 def test_a_population_without_the_cell_is_refused():
@@ -759,6 +810,33 @@ def with_a_count(value):
     return change
 
 
+def with_cells(table: str, start: str, change):
+    """The row that begins so, its cells changed; the last one, if several."""
+
+    def edit(tables):
+        lines = tables[table]["tsv"].split("\n")
+        at = [i for i, line in enumerate(lines) if line.startswith(start)][-1]
+        cells = lines[at].split("\t")
+        change(cells)
+        lines[at] = "\t".join(cells)
+        tables[table]["tsv"] = "\n".join(lines)
+
+    return edit
+
+
+def without_cell(table: str, start: str, place: int):
+    return with_cells(table, start, lambda cells: cells.pop(place))
+
+
+def with_cell(table: str, start: str, place: int, text: str):
+    return with_cells(
+        table, start, lambda cells: cells.__setitem__(place, text)
+    )
+
+
+DEATHS = "Death of beneficiary\t"
+
+
 def without_a_line_below(tables):
     text = tables["Table 50"]["tsv"]
     lines = text.split("\n")
@@ -799,19 +877,49 @@ def without_a_line_below(tables):
         ("2023", replaced("Table 50", "Death of beneficiary", "Death")),
         ("2023", replaced("Table 50", "\tWorkers and", "\tSpouses and")),
         ("2023", replaced("Table 50", "\nWorkers\t", "\nSpouses\t")),
-        (
-            "2023",
-            replaced(
-                "Table 50",
-                "\nDeath of beneficiary\t",
-                "\nDeath of beneficiary\t--\t--\t",
-            ),
-        ),
+        ("2023", with_cell("Table 50", DEATHS, 2, "--")),
+        # Any cell gone, or one more: the workers' could be another's.
+        *(("2023", without_cell("Table 50", DEATHS, i)) for i in range(1, 10)),
+        ("2023", replaced("Table 50", "\n" + DEATHS, f"\n{DEATHS}7,000\t")),
+        *(("2023", without_cell("Table 19", "2023\t", i)) for i in (1, 2, 11)),
+        ("2023", with_cells("Table 19", "2022\t", lambda x: x.append("1"))),
+        # Another heading, over rows of the same width.
+        ("2023", replaced("Table 50", "All beneficiaries", "Workers")),
+        ("2023", replaced("Table 50", "\tWidow(er)s\t", "\tParents\t")),
+        ("2023", replaced("Table 50", "\tSpouses\t", "\tWidows\t")),
+        ("2023", replaced("Table 19", "Number (thousands)", "Number")),
+        ("2023", replaced("Table 19", "\tAverage age", "\tMedian age")),
     ],
 )
 def test_a_table_that_changed_is_refused(tmp_path, which, change):
     caught = refusal(check.read_rolls, **changed(tmp_path, which, change))
     assert caught.reason == "table_changed"
+
+
+def test_every_row_that_is_read_needs_all_its_cells(tmp_path):
+    """Two Decembers of men and two of women, and the row of deaths."""
+    lines = json.loads(PATHS["2023"].read_text(encoding="utf-8"))
+    lines = lines["Table 19"]["tsv"].split("\n")
+    men, women = lines.index("\tMen"), lines.index("\tWomen")
+    assert men < women
+    for heading in (men, women):
+        for december in ("2022", "2023"):
+            starts = (line.startswith(december + "\t") for line in lines)
+            at = [i for i, found in enumerate(starts) if found]
+            row = min(i for i in at if i > heading)
+            cells = lines[row].split("\t")
+            assert len(cells) == 12
+            for other in (cells[:-1], [*cells, "1"], cells[:1] + cells[2:]):
+
+                def change(tables, row=row, other=other):
+                    new = [*lines[:row], "\t".join(other), *lines[row + 1 :]]
+                    tables["Table 19"]["tsv"] = "\n".join(new)
+
+                paths = changed(tmp_path, "2023", change)
+                caught = refusal(check.read_rolls, **paths)
+                assert caught.reason == "table_changed"
+                sex = "male" if heading == men else "female"
+                assert caught.cell == (int(december), sex)
 
 
 @pytest.mark.parametrize("which", ["2008", "2023"])
@@ -825,12 +933,13 @@ def test_a_file_without_the_tables_is_refused(tmp_path, which, text):
 
 def test_table_50_gives_the_deaths_of_workers_only(tmp_path):
     """The third cell: the second has all beneficiaries, the fourth spouses."""
-    change = replaced(
-        "Table 50",
-        "\nDeath of beneficiary\t",
-        "\nDeath of beneficiary\t7,000\t5,000\t1,000\t",
-    )
-    rolls = check.read_rolls(**changed(tmp_path, "2023", change))
+    assert ROLLS.deaths[2023] == 230_502
+
+    def change(cells):
+        cells[1:4] = ["7,000", "5,000", "1,000"]
+
+    edit = with_cells("Table 50", DEATHS, change)
+    rolls = check.read_rolls(**changed(tmp_path, "2023", edit))
     assert rolls.deaths[2023] == 5_000
 
 

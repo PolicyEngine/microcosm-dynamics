@@ -122,6 +122,8 @@ _LOG_COLUMNS = (
     "weight",
     "expected_deaths_applied",
 )
+#: From 2**53 on, a float no longer tells one whole number from the next.
+_TOO_LARGE = 2**53
 _SLICE_COLUMNS = ("person_id", "cal_year", "sex", "age", "weight", "death")
 _BAND_COLUMNS = (
     "reference",
@@ -177,6 +179,10 @@ class ProjectedDeathsCheck:
     chances_from: tuple[str, ...]
 
 
+def _refuse_unnamed(name: str, allowed: Sequence[str]) -> NoReturn:
+    raise DeathCheckRefused("source_not_named", name, f"must be in {allowed}")
+
+
 def _need_columns(table: Any, columns: Sequence[str]) -> None:
     for column in columns:
         if column not in getattr(table, "columns", ()):
@@ -192,7 +198,8 @@ def _refuse_row(
 ) -> None:
     """Refuse with the number of bad rows and one's year, sex and age.
 
-    Of several cells it names the same one, whatever the rows' order.
+    Of the table's bad rows it names the one with the lowest age, then sex,
+    then year, whatever the rows' order.
     """
     if bad.any():
         names = [name for name in ("year", "sex", "age") if name in table]
@@ -203,7 +210,8 @@ def _refuse_row(
             }
             for row in zip(*(table[name][bad] for name in names), strict=True)
         ]
-        cell = min(cells, key=lambda cell: str(list(cell.values())))
+        order = [name for name in ("age", "sex", "year") if name in table]
+        cell = min(cells, key=lambda cell: [_rank(cell[n]) for n in order])
         raise DeathCheckRefused(reason, cell, f"{detail} ({len(cells)} rows)")
 
 
@@ -217,6 +225,37 @@ def _number(value: Any) -> float:
         return np.nan
 
 
+def _whole_number(value: Any) -> float:
+    """A whole number as a float, looked at before the float rounds it.
+
+    A fraction and a number of 2**53 or more are missing, like text.
+    """
+    if not abs(_number(value)) < _TOO_LARGE:
+        return np.nan
+    whole = int(value)
+    return float(whole) if whole == value else np.nan
+
+
+def _rank(value: Any) -> tuple[bool, float, str]:
+    """An order for the values of a cell: numbers first, then the rest."""
+    number = _number(value)
+    missing = bool(np.isnan(number))
+    return missing, 0.0 if missing else number, str(value)
+
+
+def _name(value: Any, allowed: Sequence[str]) -> str | None:
+    """One of the ``allowed`` names as plain text; for all else ``None``.
+
+    A NumPy string is text and comes out as Python's own.  A missing value
+    or an array can't even be looked up in a list of names.
+    """
+    if isinstance(value, str):
+        text = str.__str__(value)
+        if text in allowed:
+            return text
+    return None
+
+
 def _numbers(table: pd.DataFrame, column: str) -> np.ndarray:
     """A column as floats; what isn't a number becomes missing."""
     values = table[column]
@@ -225,11 +264,24 @@ def _numbers(table: pd.DataFrame, column: str) -> np.ndarray:
     return np.array([_number(value) for value in values], dtype=np.float64)
 
 
+def _whole_or_missing(table: pd.DataFrame, column: str) -> np.ndarray:
+    """A column's whole numbers as floats; everything else is missing."""
+    values = table[column]
+    if isinstance(values.dtype, np.dtype) and values.dtype.kind in "iuf":
+        given = values.to_numpy()
+        out = given.astype(np.float64)
+        # A wide float is looked at before it's rounded to this one.
+        fine = (np.abs(out) < _TOO_LARGE) & (given == np.floor(given))
+        return np.where(fine, out, np.nan)
+    return np.array(
+        [_whole_number(value) for value in values], dtype=np.float64
+    )
+
+
 def _whole_numbers(table: pd.DataFrame, column: str) -> np.ndarray:
-    values = _numbers(table, column)
-    # Above 2**53 a float no longer tells one whole number from the next.
-    bad = ~(np.abs(values) <= 2**53) | (values != np.floor(values))
-    _refuse_row(bad, "value_unusable", table, f"{column} isn't whole")
+    values = _whole_or_missing(table, column)
+    detail = f"{column} isn't whole"
+    _refuse_row(np.isnan(values), "value_unusable", table, detail)
     return values
 
 
@@ -241,9 +293,10 @@ def _checked_years_and_sexes(table: pd.DataFrame) -> pd.DataFrame:
         table,
         f"the years are {FIRST_YEAR} to {LAST_YEAR}",
     )
-    sex = table["sex"].to_numpy(dtype=object)
-    known = np.array([isinstance(v, str) and v in SEXES for v in sex])
-    _refuse_row(~known, "value_unusable", table, f"sex must be in {SEXES}")
+    names = [_name(value, SEXES) for value in table["sex"]]
+    sex = np.array(names, dtype=object)
+    unknown = np.array([name is None for name in names], dtype=bool)
+    _refuse_row(unknown, "value_unusable", table, f"sex must be in {SEXES}")
     return pd.DataFrame({"year": year.astype(np.int64), "sex": sex})
 
 
@@ -279,7 +332,7 @@ def _checked_people(table: pd.DataFrame) -> pd.DataFrame:
     )
     key = ["year", "sex", "age"]
     repeated = out.duplicated(key).to_numpy()
-    _refuse_row(repeated, "row_repeated", table, "a second row for the cell")
+    _refuse_row(repeated, "row_repeated", out, "a second row for the cell")
     return out.sort_values(key).reset_index(drop=True)
 
 
@@ -291,7 +344,8 @@ def from_cell_log(cell_log: Mapping[int, pd.DataFrame]) -> pd.DataFrame:
     fills, a frame for each year.  It does so only where the rates'
     ``non_di_mortality`` is "net_of_di_origin", the default.  Its cells must
     be single ages, as with ``SINGLE_YEAR_AGE_BANDS``: a cell of several ages
-    has no one chance.  These deaths are "expected" ones.
+    has no one chance.  These deaths are "expected" ones.  Each year's log is
+    checked by itself before they're put together.
     """
     if not isinstance(cell_log, Mapping):
         raise DeathCheckRefused("value_unusable", "cell_log", "not a mapping")
@@ -300,21 +354,40 @@ def from_cell_log(cell_log: Mapping[int, pd.DataFrame]) -> pd.DataFrame:
         _need_columns(cells, _LOG_COLUMNS)
         part = pd.DataFrame(
             {
-                "year": year,
+                "year": [year] * len(cells),
                 "sex": cells["sex"],
                 "age": cells["band_lower"],
                 "people": cells["weight"],
                 "deaths": cells["expected_deaths_applied"],
             }
         )
-        lower = _numbers(cells, "band_lower")
-        wide = ~np.isnan(lower) & (lower != _numbers(cells, "band_upper"))
+        lower = _whole_or_missing(cells, "band_lower")
+        upper = _whole_or_missing(cells, "band_upper")
+        wide = ~np.isnan(lower) & (lower != upper)
         _refuse_row(wide, "band_too_wide", part, "a cell of several ages")
         if len(part):
-            parts.append(part)
+            parts.append(_checked_people(part))
     if not parts:
         raise DeathCheckRefused("nothing_given", "cell_log", "no cell")
     return _checked_people(pd.concat(parts, ignore_index=True))
+
+
+def _checked_slice(frame: pd.DataFrame) -> pd.DataFrame:
+    """One slice's rows, checked before others could change their types."""
+    table = frame[list(_SLICE_COLUMNS)].rename(columns={"cal_year": "year"})
+    out = _checked_cells(table)
+    out["weight"] = _checked_amounts(table, "weight")
+    death = table["death"].to_numpy(dtype=object)
+    known = np.array([isinstance(v, (bool, np.bool_)) for v in death])
+    _refuse_row(~known, "value_unusable", table, "death isn't true or false")
+    out["death"] = death.astype(bool)
+    person = list(table["person_id"])
+    # The engine's own rule for a person's number.
+    unnamed = np.array([type(value) not in _WHOLE for value in person])
+    detail = "person_id isn't a whole number"
+    _refuse_row(unnamed, "value_unusable", table, detail)
+    out["person_id"] = pd.Series([int(v) for v in person], dtype=object)
+    return out
 
 
 def from_mortality_slices(slices: Iterable[pd.DataFrame]) -> pd.DataFrame:
@@ -322,8 +395,10 @@ def from_mortality_slices(slices: Iterable[pd.DataFrame]) -> pd.DataFrame:
 
     The slices are those that :mod:`populace_dynamics.engine.assembly` puts
     into a draw's outputs as ``mortality_slices``.  A person counts once in a
-    year, so two draws can't be put together, and ``person_id`` holds whole
-    numbers.  These deaths are "drawn".
+    year and has no row in a later year than that of the death, so don't give
+    the slices of two draws.  ``person_id`` holds whole numbers.  These deaths
+    are "drawn".  Each slice is checked by itself before they're put together,
+    and the first one with a fault is refused.
     """
     if isinstance(slices, pd.DataFrame) or not isinstance(slices, Iterable):
         raise DeathCheckRefused("value_unusable", "slices", "not a sequence")
@@ -331,30 +406,24 @@ def from_mortality_slices(slices: Iterable[pd.DataFrame]) -> pd.DataFrame:
     for frame in slices:
         _need_columns(frame, _SLICE_COLUMNS)
         if len(frame):
-            part = frame[list(_SLICE_COLUMNS)]
-            parts.append(part.rename(columns={"cal_year": "year"}))
+            parts.append(_checked_slice(frame))
     if not parts:
         raise DeathCheckRefused("nothing_given", "slices", "no person")
-    table = pd.concat(parts, ignore_index=True)
-    cells = _checked_cells(table)
-    weight = _checked_amounts(table, "weight")
-    death = table["death"].to_numpy(dtype=object)
-    known = np.array([isinstance(v, (bool, np.bool_)) for v in death])
-    _refuse_row(~known, "value_unusable", table, "death isn't true or false")
-    person = table["person_id"]
-    # The engine's own rule for a person's number.
-    unnamed = np.array([type(value) not in _WHOLE for value in person])
-    detail = "person_id isn't a whole number"
-    _refuse_row(unnamed, "value_unusable", table, detail)
-    person = [int(value) for value in person]
-    repeated = cells.assign(person_id=person).duplicated(["year", "person_id"])
-    detail = "a person's second row in the year"
-    _refuse_row(repeated.to_numpy(), "row_repeated", table, detail)
+    cells = pd.concat(parts, ignore_index=True)
+    # All rows of such a person, so that the one named is always the same.
+    repeated = cells.duplicated(["year", "person_id"], keep=False).to_numpy()
+    detail = "a person has more than one row in the year"
+    _refuse_row(repeated, "row_repeated", cells, detail)
+    died = cells[cells["death"]].groupby("person_id")["year"].min()
+    after = cells["year"] > cells["person_id"].map(died)
+    detail = "a person has a row in a later year than that of the death"
+    _refuse_row(after.to_numpy(), "row_after_death", cells, detail)
 
     groups = cells.groupby(["year", "sex", "age"], sort=True)
     out = groups.size().index.to_frame(index=False)
     number = groups.ngroup().to_numpy()
-    dead = death.astype(bool)
+    weight = cells["weight"].to_numpy()
+    dead = cells["death"].to_numpy()
     # Floats add up differently in another order, so give them one order.
     order = np.lexsort((dead, weight, number))
     number, weight, dead = number[order], weight[order], dead[order]
@@ -403,12 +472,12 @@ def published_chances(reference: str, year: int, sex: str) -> np.ndarray:
     99 on for ``nchs``, and at every age for ``nchs`` in another year than
     2010 and 2023.  The Trustees' chance at 119 is their ``q(119)`` itself.
     """
-    if reference not in REFERENCES:
-        raise DeathCheckRefused(
-            "source_not_named", reference, f"must be in {REFERENCES}"
-        )
-    given = pd.DataFrame({"year": [year], "sex": [sex]})
-    year = int(_checked_years_and_sexes(given)["year"].iloc[0])
+    reference = _name(reference, REFERENCES)
+    if reference is None:
+        _refuse_unnamed("reference", REFERENCES)
+    given = pd.DataFrame({"year": [year], "sex": [sex]}, dtype=object)
+    checked = _checked_years_and_sexes(given)
+    year, sex = int(checked["year"].iloc[0]), checked["sex"].iloc[0]
     out = np.full(AGES, np.nan)
     if reference == "trustees_2026":
         q = tr2026.death_probability(year, sex)
@@ -425,10 +494,6 @@ def _standing(year: int, sex: str) -> str:
     return "projected" if source.endswith("_alt2") else "realized"
 
 
-def _refuse_unnamed(name: str, allowed: Sequence[str]) -> NoReturn:
-    raise DeathCheckRefused("source_not_named", name, f"must be in {allowed}")
-
-
 def compare_projected_deaths(
     people: pd.DataFrame, *, deaths_are: str, chances_from: tuple[str, ...]
 ) -> ProjectedDeathsCheck:
@@ -440,11 +505,13 @@ def compare_projected_deaths(
     source of the projection's own chances: ``trustees_2026``, ``nchs`` or
     ``other``.  Neither has a default, because nothing in the table shows it.
     """
-    if deaths_are not in DEATHS_ARE:
+    kind = _name(deaths_are, DEATHS_ARE)
+    if kind is None:
         _refuse_unnamed("deaths_are", DEATHS_ARE)
     if not isinstance(chances_from, (tuple, list)) or not chances_from:
         _refuse_unnamed("chances_from", CHANCE_SOURCES)
-    if any(source not in CHANCE_SOURCES for source in chances_from):
+    sources = tuple(_name(source, CHANCE_SOURCES) for source in chances_from)
+    if None in sources:
         _refuse_unnamed("chances_from", CHANCE_SOURCES)
 
     table = _checked_people(people)
@@ -494,8 +561,8 @@ def compare_projected_deaths(
     return ProjectedDeathsCheck(
         bands=frame.astype({"last_age": "Int64"}),
         left_out=pd.DataFrame(left_out, columns=list(_LEFT_OUT_COLUMNS)),
-        deaths_are=deaths_are,
-        chances_from=tuple(chances_from),
+        deaths_are=kind,
+        chances_from=sources,
     )
 
 
