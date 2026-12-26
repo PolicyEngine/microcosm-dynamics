@@ -59,6 +59,7 @@ from populace_dynamics.open_population.errors import (
     ExtrapolationUndeclared,
     IdOrStreamCollision,
 )
+from populace_dynamics.open_population.events import FlowEvent
 from populace_dynamics.open_population.exits import no_marital_transitions
 from populace_dynamics.open_population.gates import GateRunRequest, run_gate
 from populace_dynamics.open_population.live_fertility import (
@@ -67,6 +68,7 @@ from populace_dynamics.open_population.live_fertility import (
     BirthDecadeRuleInvalid,
     FertilityDrawInvalid,
     FertilityInputInvalid,
+    LaterGenerationUndefined,
     LiveRosterFertility,
     ParitySeed,
     ParitySeedMissing,
@@ -483,6 +485,7 @@ def test_temporal_values_never_supply_counts_or_seed_ids(value):
 def test_excluded_parity_must_fit_nullable_storage(value):
     frame = _roster((4, 17))
     frame[FERTILITY_MARKER] = [True, False]
+    frame.loc[0, "birth_year"] = START - 60
     frame[PARITY_COLUMN] = pd.Series([value, np.uint64(7)], dtype=object)
     if value is not pd.NA and type(value) is not int:
         with pytest.raises(ParitySeedMissing, match="4.*parity"):
@@ -673,6 +676,8 @@ def test_risk_set_uses_birth_year_and_inclusive_kernel_age_limits():
         [START + 1 - age for age in ages], dtype="Int64"
     )
     frame.loc[4, "sex"] = "male"
+    # A marked woman of these ages would stop the run, so this one is 14.
+    frame.loc[5, "birth_year"] = START + 1 - (FERTILITY_AGE_LO - 1)
     frame[FERTILITY_MARKER] = pd.Series(
         [False, False, False, False, False, True, pd.NA, False],
         dtype="boolean",
@@ -795,8 +800,92 @@ def test_risk_set_refuses_absent_required_columns(column):
         _step()(frame, _context(_roster((17,))), _marital(), None)
 
 
-def test_out_of_domain_woman_has_no_draw_birth_or_parity_check():
+@pytest.mark.parametrize("age", [15, 28, 49])
+def test_marked_woman_of_fertile_age_without_birth_year_stops_run(age):
+    frame = _roster((17,)).assign(age=age, birth_year=pd.NA)
+    frame[FERTILITY_MARKER] = True
+    with pytest.raises(LaterGenerationUndefined) as caught:
+        _once(frame)
+    assert caught.value.code == "LATER_GENERATION_UNDEFINED"
+
+
+@pytest.mark.parametrize("age", [None, pd.NA, np.nan, 28.5, -1, "28", True])
+def test_marked_woman_needs_birth_year_or_whole_age(age):
+    frame = _roster((17, 4))
+    frame["age"] = pd.Series([age, 28], dtype=object)
+    frame["birth_year"] = pd.array([pd.NA, 2001], dtype="Int64")
+    frame[FERTILITY_MARKER] = [True, False]
+    for given in (frame, frame.drop(columns="age")):
+        with pytest.raises(FertilityInputInvalid, match="woman 17") as caught:
+            _once(given)
+        assert caught.value.code == "FERTILITY_INPUT_INVALID"
+    # The same gaps in a man stop nobody.
+    frame.loc[0, "sex"] = "male"
+    updated, _ = _once(frame, draws=lambda ids, context: [0.9] * len(ids))
+    assert updated[FERTILITY_MARKER].tolist() == [True, False]
+
+
+@pytest.mark.parametrize("birth_year", [2001.5, "2001", np.inf])
+def test_marked_woman_needs_a_whole_birth_year(birth_year):
+    frame = _roster((17,)).assign(age=60)
+    frame["birth_year"] = pd.Series([birth_year], dtype=object)
+    frame[FERTILITY_MARKER] = True
+    with pytest.raises(FertilityInputInvalid, match="known integers"):
+        _once(frame)
+
+
+def test_a_marked_womans_birth_year_goes_before_her_age():
+    frame = _roster((17,)).assign(age=28, birth_year=START + 1 - 50)
+    frame[FERTILITY_MARKER] = True
+    assert _once(frame)[1].empty
+    frame = frame.assign(age=50, birth_year=START + 1 - 28)
+    with pytest.raises(LaterGenerationUndefined, match=str(START + 1 - 28)):
+        _once(frame)
+
+
+def test_a_daughter_of_15_without_a_birth_year_is_refused():
+    """She joins by her age, and the table then needs her birth decade."""
+    frame = _roster((17,)).assign(age=15, birth_year=pd.NA)
+    frame["entry_kind"] = "maternal_birth"
+    frame[FERTILITY_MARKER] = True
+    decade = (START + 1 - 15) // 10 * 10
+    with pytest.raises(FertilityInputInvalid, match="known integers"):
+        _once(frame, table=_table(decades=(decade,)))
+
+
+@pytest.mark.parametrize("arriving", [False, True])
+@pytest.mark.parametrize("known", ["age", "birth_year"])
+def test_the_log_stops_at_a_marked_woman_of_fertile_age_who_left(
+    arriving, known
+):
+    """Frames from before the year's aging: 14 there is 15 in the year."""
+    year = START + 1
+
+    def leave(age):
+        gone = _roster((17,)).assign(
+            age=age if known == "age" else pd.NA,
+            birth_year=START - age if known == "birth_year" else pd.NA,
+        )
+        gone[FERTILITY_MARKER] = True
+        none = gone.iloc[:0]
+        log = {}
+        replace(_step(), entry_year_log=log).log_leavers(
+            [none if arriving else gone, none],
+            [FlowEvent(17, year, PopulationEventKind.EMIGRATION, 1.25)],
+            scheduled_entries={year: gone} if arriving else {},
+        )
+        return log[year]["left_women"]
+
+    assert leave(13) == leave(49) == 0.0
+    for age in (14, 48):
+        with pytest.raises(LaterGenerationUndefined):
+            leave(age)
+
+
+@pytest.mark.parametrize("age", [14, 50])
+def test_out_of_domain_woman_has_no_draw_birth_or_parity_check(age):
     frame = _roster((17,))
+    frame["age"] = age
     frame[FERTILITY_MARKER] = True
     frame[PARITY_COLUMN] = pd.NA
     frame["birth_year"] = pd.NA
@@ -818,6 +907,7 @@ def test_out_of_domain_woman_has_no_draw_birth_or_parity_check():
 )
 def test_out_of_domain_property_excludes_only_the_marked_woman(age, parity):
     frame = _roster((17, 4))
+    frame.loc[0, "age"] = 14
     frame["birth_year"] = pd.array([pd.NA, START + 1 - age], dtype="Int64")
     frame[PARITY_COLUMN] = pd.array([pd.NA, parity], dtype="Int64")
     frame[FERTILITY_MARKER] = [True, False]
@@ -970,9 +1060,9 @@ def test_children_match_events_in_mother_order_after_permutation(
         with pytest.raises(
             AccountingIdentityError, match="18.*parent_person_id"
         ):
-            run_gate(frame, modules, request)
+            run_gate(frame, modules, request, reserved_real_ids=())
     else:
-        run = run_gate(frame, modules, request)
+        run = run_gate(frame, modules, request, reserved_real_ids=())
         children = _canonical(run.projection.slices[-1]).iloc[2:]
         assert children["parent_person_id"].tolist() == [4, 17]
         assert children["birth_order"].tolist() == [1, 6]
@@ -1069,6 +1159,7 @@ def test_materializer_cannot_edit_incumbents_in_place(field, parity):
             frame,
             _modules(_step(materialize=alter)),
             GateRunRequest(START + 2),
+            reserved_real_ids=(),
         )
     assert len(records) == 1
     assert records[0][1]["birth_order"].tolist() == [parity + 1]
@@ -1089,6 +1180,7 @@ def test_adding_a_marker_cannot_exclude_an_incumbent():
             frame,
             _modules(_step(materialize=exclude)),
             GateRunRequest(START + 2),
+            reserved_real_ids=(),
         )
 
 
@@ -1153,6 +1245,7 @@ def test_year_two_preserves_the_first_childs_link():
             frame,
             _modules(_step(materialize=alter)),
             GateRunRequest(START + 2),
+            reserved_real_ids=(),
         )
     assert [b["birth_order"].tolist() for _, b in records] == [[1], [2]]
 
@@ -1932,6 +2025,7 @@ def test_mortality_removal_preserves_every_other_persons_draw(seed, removed):
                 frame,
                 _modules(step, mortality=mortality_step),
                 GateRunRequest(START + 1, draw_index=seed),
+                reserved_real_ids=(),
             )
             assert records[0][1]["parent_person_id"].tolist() == sorted(
                 person for person, value in seen[-1].items() if value < 0.45
@@ -2018,6 +2112,7 @@ def test_sealed_adapter_preserves_exact_ids_and_orders_for_two_years(
             _step(materialize=_materializer(records)), initialize=seed.seed
         ),
         GateRunRequest(START + 2, draw_index=0),
+        reserved_real_ids=(),
     )
     assert len(records) == 2
     for i, (year, births) in enumerate(records, 1):
@@ -2062,6 +2157,7 @@ def test_gate_persists_parity_and_reconciles_every_birth(initial, years, draw):
             initialize=seed.seed,
         ),
         GateRunRequest(START + years, draw_index=draw),
+        reserved_real_ids=(),
     )
     births = pd.concat([record for _, record in records], ignore_index=True)
     counts = Counter(births["parent_person_id"])
@@ -2119,6 +2215,7 @@ def test_gate_determinism_permutations_prefixes_and_stream_classes(
             ),
             GateRunRequest(horizon, draw_index=draw),
             rng_streams=mode,
+            reserved_real_ids=(),
         )
 
     first = run(frame, START + 3)
@@ -2180,7 +2277,10 @@ def test_no_at_risk_woman_matches_a_closed_run_slice_by_slice(draw, storage):
         frame, end_year=START + 3, draw_index=draw
     )
     actual = run_gate(
-        frame, modules, GateRunRequest(START + 3, draw_index=draw)
+        frame,
+        modules,
+        GateRunRequest(START + 3, draw_index=draw),
+        reserved_real_ids=(),
     )
     assert not actual.events
     for expected, observed in zip(
@@ -2311,6 +2411,7 @@ def _gate(frame, mode, years=1, scheduled=None, **step):
         GateRunRequest(START + years, start_year=START),
         scheduled_entries=scheduled,
         rng_streams=mode,
+        reserved_real_ids=(),
     )
 
 
@@ -2350,8 +2451,12 @@ def test_gate_checks_markers_before_selection(mode, value):
     frame = _roster((4,))
     frame[FERTILITY_MARKER] = pd.Series([value], dtype=object)
     if value is None or value is pd.NA or isinstance(value, (bool, np.bool_)):
+        if value is not None and value is not pd.NA and value:
+            with pytest.raises(LaterGenerationUndefined, match="2001"):
+                _gate(frame, mode)
+            return
         run = _gate(frame, mode)
-        assert len(run.events) == (value is pd.NA or not value)
+        assert len(run.events) == 1
     else:
         with pytest.raises(FertilityInputInvalid, match=FERTILITY_MARKER):
             _gate(frame, mode, draws=_unexpected, materialize=_unexpected)
@@ -2714,6 +2819,7 @@ def test_scheduled_arrival_after_birthless_year(column, dtype):
     frame[column] = pd.Series([value], dtype=dtype)
     entrant = _roster((20,)).drop(columns=[column], errors="ignore")
     entrant["year"] = START + 1
+    entrant["sex"] = "male"
     entrant[FERTILITY_MARKER] = True
     table = _table(0.0)
     table[(26, 0, 2000)] = 1.0
@@ -3201,6 +3307,7 @@ def test_empty_seed_prepares_for_a_first_year_arrival(mode, dtype):
             GateRunRequest(START + 1, start_year=START),
             scheduled_entries={START + 1: entrant},
             rng_streams=mode,
+            reserved_real_ids=(),
         )
 
     closed = run(opening, _unchanged)
@@ -3348,3 +3455,16 @@ def test_packet_can_promote_exact_values_and_convert_categorical_sex(value):
     assert_frame_equal(
         out.loc[:0, list(types)], expected[list(types)], check_exact=True
     )
+
+
+def test_a_daughter_enters_the_draw_at_15():
+    born = START + 1 - 15
+    frame = _roster((17,)).assign(
+        birth_year=born, age=15, entry_kind="maternal_birth", entry_year=born
+    )
+    frame[FERTILITY_MARKER] = True
+    updated, births = _once(frame, table=_table(decades=(born // 10 * 10,)))
+    assert births["parent_person_id"].tolist() == [17]
+    assert not updated[FERTILITY_MARKER].item()
+    assert updated[PARITY_COLUMN].item() == 1
+    assert frame[FERTILITY_MARKER].item()

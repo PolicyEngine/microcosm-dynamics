@@ -55,11 +55,17 @@ def run_gate(
         | None
     ) = None,
     emigration_hazard: EmigrationHazard | None = None,
-    reserved_real_ids: Iterable[int] = (),
+    reserved_real_ids: Iterable[int] | None = None,
+    marital_step_handles_arrivals: bool = False,
     metadata: Mapping[str, Any] | None = None,
     rng_streams: Literal["registry", "direct"] = "direct",
 ) -> OpenPopulationResult:
     """Run the fixed gate horizon through the OP1 accounting harness.
+
+    ``reserved_real_ids`` has no default: pass every ID of the source file,
+    or ``()`` if nobody was left out. Leaving it out is refused.
+    ``marital_step_handles_arrivals=True`` vouches for a marital step of
+    your own beside scheduled entries.
 
     ``rng_streams="registry"`` is for differential checks; both classes give
     the same projection (design §§2.1, 5.4). A run that composes
@@ -91,6 +97,7 @@ def run_gate(
         schedule_builder=schedule_builder,
         emigration_hazard=emigration_hazard,
         reserved_real_ids=reserved_real_ids,
+        marital_step_handles_arrivals=marital_step_handles_arrivals,
         metadata=gate_metadata,
         kind="gate",
         scenario=None,
