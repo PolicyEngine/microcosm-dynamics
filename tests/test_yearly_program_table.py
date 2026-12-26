@@ -6,13 +6,17 @@ from December 2029 to November 2030.
 
 from __future__ import annotations
 
+import inspect
 from dataclasses import replace
 from decimal import Decimal
 from fractions import Fraction as F
+from itertools import combinations, permutations
+from types import MappingProxyType
 
 import numpy as np
 import pytest
 
+from populace_dynamics import yearly_program_table as module
 from populace_dynamics.covered_payroll import (
     PROBABILITY_DENOMINATOR,
     EarningsComponent,
@@ -574,18 +578,323 @@ def test_nobody_is_family_on_two_records_in_one_month(payments, families):
                 _build(family_months=[*ordered, *other])
             # It names the month and both records, and no amount.
             assert str(caught.value) == (
-                "a person is paid as a family member or survivor on two "
-                "records in 2029-12: A and B"
+                "a person is paid as a family member or survivor on more "
+                "than one record in 2029-12: A and B"
             )
 
 
-@pytest.mark.parametrize("families", (1, 2))
+@pytest.mark.parametrize("families", (1, 2, 3))
+def test_the_message_names_all_three_records_in_any_order(families):
+    paid = [_pay("K", name, "survivor", 0) for name in "ABC"]
+    for order in permutations(paid):
+        rows = _spread(order, families)
+        for ordered in (rows, rows[::-1]):
+            with pytest.raises(InvalidRowError) as caught:
+                _build(family_months=ordered)
+            assert str(caught.value) == (
+                "a person is paid as a family member or survivor on more "
+                "than one record in 2029-12: A, B and C"
+            )
+
+
 @pytest.mark.parametrize("kind", ("retirement", "disability", "survivor"))
-def test_an_own_benefit_stays_valid_beside_one_as_family(kind, families):
+def test_an_own_benefit_stays_valid_beside_one_as_family(kind):
     own, family = _pay("K", "K", "disability", 400), _pay("K", "A", kind, 300)
     for pair in ((own, family), (family, own)):
-        (row,) = _build(family_months=_spread(pair, families))
+        (row,) = _build(family_months=_spread(pair, 1))
         assert row.paid_oasi + row.paid_di == 700_00
+
+
+APART = (
+    "a person's own benefit and one as a family member or survivor stand in "
+    "two families in 2029-12: "
+)
+
+
+def test_a_former_wifes_two_records_have_to_be_priced_together():
+    """Hal gets $2,000, and his former wife $600 on her own record.
+
+    42 U.S.C. 402(k)(3)(A) leaves her $400 of the $1,000 on his.
+    """
+    own = g.OwnBenefit(OLD_AGE, F(600), birth_year=1960)
+    wen = g.Beneficiary(
+        "Wen",
+        g.Role.DIVORCED_SPOUSE,
+        own_benefit=own,
+        own_benefit_first=True,
+        birth_year=1960,
+    )
+    hal = _hal_and_wen()["hal"]
+    state = g.RecordState(g.FamilyKind.RETIREMENT, F(600), F(900), worker=own)
+    hers = {"wen": g.HouseholdRecord("Wen", state, ())}
+    rest = [FamilyMonth("HW", month, F(4), (), None) for month in MONTHS[1:]]
+    together = _month({"hal": replace_members(hal, (wen,)), **hers})
+    (row,) = _build(family_months=[together, *rest])
+    assert _dollars(row.paid_oasi) == 2 * (2000 + 600 + 400)
+
+    # Asked about his record alone, the payment rules don't hear of her $600.
+    unaware = replace(wen, own_benefit=None, own_benefit_first=None)
+    his = _month({"hal": replace_members(hal, (unaware,))})
+    alone = _month(hers, person_weights={"Wen": F(2)})
+    assert sorted(p.cents // 100 for p in his.payments) == [1000, 2000]
+    assert [p.cents // 100 for p in alone.payments] == [600]
+    alone = replace(alone, family_id="W")
+    rows = [his, alone, *rest, *(replace(r, family_id="W") for r in rest)]
+    for ordered in (rows, rows[::-1]):
+        with pytest.raises(InvalidRowError) as caught:
+            _build(family_months=ordered)
+        assert str(caught.value) == APART + "Hal and Wen"
+
+
+@pytest.mark.parametrize("kind", ("retirement", "disability", "survivor"))
+@pytest.mark.parametrize(
+    ("own", "family", "weight"), [(400, 300, 1), (0, 300, 1), (400, 0, 0)]
+)
+@pytest.mark.parametrize("record", ("A", "Z"))
+def test_own_and_family_benefits_cant_stand_in_two_families(
+    kind, own, family, weight, record
+):
+    pair = [
+        _pay("K", "K", "disability", own, weight),
+        _pay("K", record, kind, family, weight),
+    ]
+    other = [
+        replace(row, family_id="other")
+        for row in _spread([_pay("C", "C", "retirement", 1000)], 1)
+    ]
+    for payments in (pair, pair[::-1]):
+        rows = _spread(payments, 2)
+        for ordered in (rows, rows[::-1]):
+            with pytest.raises(InvalidRowError) as caught:
+                _build(family_months=[*ordered, *other])
+            assert str(caught.value) == (
+                APART + ("A and K" if record == "A" else "K and Z")
+            )
+
+
+def test_an_own_and_a_family_benefit_can_follow_each_other():
+    """She's a wife until March, and draws her own benefit from April."""
+    april = MONTHS.index(g.YearMonth(2030, 4))
+    rows = []
+    for i, month in enumerate(MONTHS):
+        wife = (_pay("K", "A", "retirement", 600),) if i < april else ()
+        own = (_pay("K", "K", "retirement", 900),) if i >= april else ()
+        rows += [
+            FamilyMonth("wife", month, F(1), wife, None),
+            FamilyMonth("own", month, F(1), own, None),
+        ]
+    for ordered in (rows, rows[::-1]):
+        (row,) = _build(family_months=ordered)
+        assert _dollars(row.paid_oasi) == 4 * 600 + 8 * 900
+
+
+@pytest.mark.parametrize("first", ("A", "K"))
+def test_the_same_month_of_two_years_is_two_months(first):
+    """$600 in January 2030 and $900 on B's record in January 2031."""
+    months = [
+        g.YearMonth(2029 + (11 + i) // 12, (11 + i) % 12 + 1)
+        for i in range(24)
+    ]
+    paid = {
+        ("one", g.YearMonth(2030, 1)): _pay("K", first, "retirement", 600),
+        ("two", g.YearMonth(2031, 1)): _pay("K", "B", "survivor", 900),
+    }
+    rows = []
+    for family in ("one", "two"):
+        for month in months:
+            held = paid.get((family, month))
+            payments = () if held is None else (held,)
+            rows.append(FamilyMonth(family, month, F(1), payments, None))
+    years = (2030, 2031)
+    for ordered in (rows, rows[::-1]):
+        table = _build(
+            years=years,
+            family_months=ordered,
+            people=[_person("P", 1, year=year) for year in years],
+            refused_people=[],
+            payroll_parameters=dict.fromkeys(years, PARAMETERS),
+            unit_taxes=[replace(_units()[0], year=year) for year in years],
+        )
+        assert [_dollars(row.paid_oasi) for row in table] == [600, 900]
+
+
+def _hold(name, month, *payments):
+    return FamilyMonth(name, month, F(9), payments, None)
+
+
+FEBRUARY = g.YearMonth(2030, 2)
+SEVERAL_FAULTS = {
+    "two people on two records": (
+        [
+            _hold("F0", NOW, _pay("N", "D", "survivor", 1)),
+            _hold("F1", NOW, _pay("N", "C", "survivor", 1)),
+            _hold("F2", NOW, _pay("M", "F", "survivor", 1)),
+            _hold("F3", NOW, _pay("M", "E", "survivor", 1)),
+        ],
+        "on more than one record in 2029-12: E and F",
+    ),
+    "one person in two months": (
+        [
+            _hold("F0", FEBRUARY, _pay("K", "A", "survivor", 1)),
+            _hold("F1", FEBRUARY, _pay("K", "B", "survivor", 1)),
+            _hold("F2", NOW, _pay("K", "C", "survivor", 1)),
+            _hold("F3", NOW, _pay("K", "D", "survivor", 1)),
+        ],
+        "on more than one record in 2029-12: C and D",
+    ),
+    "the earlier name in the later month": (
+        [
+            _hold("F0", FEBRUARY, _pay("A", "C", "survivor", 1)),
+            _hold("F1", FEBRUARY, _pay("A", "D", "survivor", 1)),
+            _hold("F2", NOW, _pay("Z", "E", "survivor", 1)),
+            _hold("F3", NOW, _pay("Z", "F", "survivor", 1)),
+        ],
+        "on more than one record in 2029-12: E and F",
+    ),
+    "the earlier name apart in the later month": (
+        [
+            _hold("F0", FEBRUARY, _pay("A", "A", "retirement", 1)),
+            _hold("F1", FEBRUARY, _pay("A", "C", "survivor", 1)),
+            _hold("F2", NOW, _pay("Z", "Z", "retirement", 1)),
+            _hold("F3", NOW, _pay("Z", "D", "survivor", 1)),
+        ],
+        "stand in two families in 2029-12: D and Z",
+    ),
+    "two people in two families": (
+        [
+            _hold("F0", NOW, _pay("N", "N", "retirement", 1)),
+            _hold("F1", NOW, _pay("N", "A", "survivor", 1)),
+            _hold("F2", NOW, _pay("M", "M", "retirement", 1)),
+            _hold("F3", NOW, _pay("M", "B", "survivor", 1)),
+        ],
+        "stand in two families in 2029-12: B and M",
+    ),
+    "two records beside an own benefit": (
+        [
+            _hold("F0", NOW, _pay("K", "K", "retirement", 1)),
+            _hold("F1", NOW, _pay("K", "B", "survivor", 1)),
+            _hold("F2", NOW, _pay("K", "A", "survivor", 1)),
+        ],
+        "on more than one record in 2029-12: A and B",
+    ),
+    "two families and two kinds": (
+        [
+            _hold(
+                "F0",
+                NOW,
+                _pay("A", "A", "retirement", 1),
+                _pay("K", "A", "disability", 1),
+            ),
+            _hold("F1", NOW, _pay("A", "A", "retirement", 1)),
+        ],
+        "a worker's record appears in two families",
+    ),
+    "two kinds and two weights": (
+        [
+            _hold(
+                "F0",
+                NOW,
+                _pay("A", "A", "retirement", 1),
+                _pay("K", "A", "disability", 1),
+            ),
+            _hold("F1", NOW, _pay("N", "B", "retirement", 1)),
+            _hold("F2", FEBRUARY, _pay("N", "B", "retirement", 1, 2)),
+        ],
+        "a worker's record has two kinds",
+    ),
+    "two weights and two families": (
+        [
+            _hold("F0", NOW, _pay("K", "K", "retirement", 1)),
+            _hold("F1", NOW, _pay("K", "A", "survivor", 1, 2)),
+        ],
+        "a person has two weights",
+    ),
+    "twice on a record and two families": (
+        [
+            _hold("F0", NOW, *[_pay("A", "A", "retirement", 1)] * 2),
+            _hold("F1", NOW, _pay("A", "A", "retirement", 1)),
+            _hold("F2", NOW, _pay("A", "A", "retirement", 1)),
+        ],
+        "a person on a worker's record appears twice",
+    ),
+    "a row before the table and one after": (
+        [
+            _hold("F0", g.YearMonth(2031, 5)),
+            _hold("F1", g.YearMonth(2028, 5)),
+            _hold("F2", g.YearMonth(2032, 5)),
+        ],
+        "a row belongs to 2028, outside the table",
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    ("rows", "message"), SEVERAL_FAULTS.values(), ids=SEVERAL_FAULTS
+)
+def test_the_same_rows_give_one_message_in_any_order(rows, message):
+    held = {(row.family_id, row.benefit_month) for row in rows}
+    names = {row.family_id for row in rows if row.benefit_month in MONTHS}
+    rest = [
+        _hold(name, month)
+        for name in sorted(names)
+        for month in MONTHS
+        if (name, month) not in held
+    ]
+    for order in permutations(rows):
+        with pytest.raises(ProgramTableError) as caught:
+            _build(family_months=[*order, *rest])
+        assert str(caught.value).endswith(message)
+
+
+def test_drawn_payments_are_refused_by_the_plain_rule():
+    """Compare every two payments of a person in a month, in any order."""
+    rng = np.random.default_rng(705)
+    names, seen = "ABC", {"paid": 0, "several": 0, "apart": 0}
+    for _ in range(150):
+        held = {(f, month): [] for f in "XYZ" for month in MONTHS}
+        rows = []
+        for month in MONTHS[:2]:
+            for worker in names:
+                kind = str(rng.choice(["retirement", "survivor"]))
+                family = str(rng.choice(list("XYZ")))
+                for person in names:
+                    if rng.random() < 0.2:
+                        payment = _pay(person, worker, kind, 100)
+                        held[family, month].append(payment)
+                        rows.append((month, person, worker, kind, family))
+        several, apart = [], []
+        for one, two in combinations(rows, 2):
+            if one[:2] != two[:2]:
+                continue
+            own = [r[1] == r[2] and r[3] != "survivor" for r in (one, two)]
+            if not any(own):
+                several.append((*one[:2], {one[2], two[2]}))
+            elif one[4] != two[4]:
+                apart.append((*one[:2], {one[2], two[2]}))
+        months = [
+            FamilyMonth(name, month, F(9), tuple(payments), None)
+            for (name, month), payments in held.items()
+        ]
+        shuffled = [months[i] for i in rng.permutation(len(months))]
+        found = several or apart
+        if not found:
+            (row,) = _build(family_months=months)
+            assert (row,) == _build(family_months=shuffled)
+            assert _dollars(row.paid_oasi) == 100 * len(rows)
+            seen["paid"] += 1
+            continue
+        first = min(each[:2] for each in found)
+        records = sorted(set().union(*(r[2] for r in found if r[:2] == first)))
+        expected = (
+            f"in {first[0]}: {', '.join(records[:-1])} and {records[-1]}"
+        )
+        for ordered in (months, shuffled):
+            with pytest.raises(InvalidRowError) as caught:
+                _build(family_months=ordered)
+            assert str(caught.value).endswith(expected)
+            assert ("two families" in str(caught.value)) is (not several)
+        seen["several" if several else "apart"] += 1
+    assert min(seen.values()) >= 15
 
 
 def test_a_person_can_change_records_from_month_to_month():
@@ -703,6 +1012,125 @@ def test_an_own_benefit_must_match_its_record():
     """With the workers' IDs swapped, Wen's record pays another amount."""
     with pytest.raises(OwnRecordMissingError):
         _month(_hal_and_wen(), worker_ids={"hal": "Wen", "wen": "Hal"})
+
+
+@pytest.mark.parametrize("disabled", (False, True))
+@pytest.mark.parametrize("dollars", (0, 600))
+def test_a_paid_own_benefit_has_to_be_declared(dollars, disabled):
+    """The payment rules were told that somebody else owns record x."""
+    own = g.OwnBenefit(OLD_AGE, F(dollars), birth_year=1960)
+    hal = _hal_and_wen(disabled=disabled)["hal"]
+    (wen,) = hal.beneficiaries
+    unaware = replace(wen, own_benefit=None, own_benefit_first=None)
+    state = g.RecordState(
+        g.FamilyKind.RETIREMENT, F(dollars), F(dollars), worker=own
+    )
+    records = {
+        "hal": replace_members(hal, (unaware,)),
+        "x": g.HouseholdRecord("somebody else", state, ()),
+    }
+    paid = _month(
+        records,
+        person_weights=dict.fromkeys(("Hal", "Wen", "Xia"), 1),
+        worker_ids={"hal": "Hal", "x": "Xia"},
+    ).payments
+    assert sorted(p.cents // 100 for p in paid) == sorted(
+        [dollars, 1000, 2000]
+    )
+    for keys in (("hal", "x"), ("x", "hal")):
+        workers = {"hal": "Hal", "x": "Wen"}
+        with pytest.raises(InvalidRowError) as caught:
+            _month(records, worker_ids={key: workers[key] for key in keys})
+        assert str(caught.value) == (
+            "a person's own benefit isn't declared beside one as a family "
+            "member or survivor in 2029-12: Hal and Wen"
+        )
+
+
+def test_an_undeclared_own_benefit_counts_beside_a_family_benefit_of_0():
+    """The family maximum leaves Wen nothing on Hal's record."""
+    own = g.OwnBenefit(OLD_AGE, F(600), birth_year=1960)
+    full = _hal_and_wen()["hal"]
+    wen = g.Beneficiary("Wen", g.Role.SPOUSE, birth_year=1960)
+    hal = replace(full, state=replace(full.state, family_maximum=F(2000)))
+    state = g.RecordState(g.FamilyKind.RETIREMENT, F(600), F(900), worker=own)
+    records = {
+        "hal": replace_members(hal, (wen,)),
+        "x": g.HouseholdRecord("somebody else", state, ()),
+    }
+    paid = _month(
+        records,
+        person_weights=dict.fromkeys(("Hal", "Wen", "Xia"), 1),
+        worker_ids={"hal": "Hal", "x": "Xia"},
+    ).payments
+    assert ("Wen", "Hal", 0) in [
+        (p.person_id, p.worker_id, p.cents) for p in paid
+    ]
+    with pytest.raises(InvalidRowError, match="isn't declared .* Hal and Wen"):
+        _month(records, worker_ids={"hal": "Hal", "x": "Wen"})
+
+
+def test_the_first_of_two_undeclared_own_benefits_is_named():
+    own = g.OwnBenefit(OLD_AGE, F(600), birth_year=1960)
+    state = g.RecordState(g.FamilyKind.RETIREMENT, F(600), F(900), worker=own)
+    members = (
+        g.Beneficiary("Wen", g.Role.SPOUSE, birth_year=1960),
+        g.Beneficiary("Kit", g.Role.CHILD),
+    )
+    for ordered in (members, members[::-1]):
+        records = {
+            "hal": replace_members(_hal_and_wen()["hal"], ordered),
+            "x": g.HouseholdRecord("somebody", state, ()),
+            "y": g.HouseholdRecord("somebody else", state, ()),
+        }
+        for x, y in (("Wen", "Kit"), ("Kit", "Wen")):
+            with pytest.raises(InvalidRowError, match=": Hal and Kit$"):
+                _month(records, worker_ids={"hal": "Hal", "x": x, "y": y})
+
+
+@pytest.mark.parametrize("case", ("undeclared", "declared", "not entitled"))
+def test_nobody_is_a_beneficiary_on_their_own_record(case):
+    """The payment rules refuse it, but don't see the names given here."""
+    hal = _hal_and_wen()["hal"]
+    wen = g.Beneficiary("Wen", g.Role.DIVORCED_SPOUSE, birth_year=1960)
+    if case == "declared":
+        wen = replace(
+            wen, own_benefit=hal.state.worker, own_benefit_first=True
+        )
+    if case == "not entitled":
+        state = g.RecordState(
+            g.FamilyKind.RETIREMENT,
+            F(2000),
+            F(3500),
+            conditions=frozenset({g.RecordCondition.WORKER_NOT_ENTITLED}),
+        )
+        hal = replace(hal, state=state)
+    records = {"hal": replace_members(hal, (wen,))}
+    with pytest.raises(g.InvalidFamilyInput, match="on their own record"):
+        replace(records["hal"], worker_id="Wen")
+    with pytest.raises(InvalidRowError, match="on their own record"):
+        _month(records, worker_ids={"hal": "Wen"}, person_weights={"Wen": 2})
+
+
+def test_a_late_worker_is_nobodys_survivor_on_the_own_record():
+    records = _late_parents_child("Ann")
+    weights = {"Kit": F(2)}
+    assert len(_month(records, person_weights=weights).payments) == 1
+    with pytest.raises(InvalidRowError, match="on their own record"):
+        _month(records, worker_ids={"Ann's": "Kit"}, person_weights=weights)
+
+
+def test_a_mapping_doesnt_have_to_be_a_dict():
+    records = _hal_and_wen()
+    held = {
+        "worker_ids": {"hal": "Hal", "wen": "Wen"},
+        "own_withheld": {"hal": F(0), "wen": F(0)},
+        "person_weights": {"Hal": F(2), "Wen": F(2)},
+    }
+    views = {name: MappingProxyType(each) for name, each in held.items()}
+    assert _month(records, **views) == _month(records, **held)
+    parameters = MappingProxyType({2030: PARAMETERS})
+    assert _build(payroll_parameters=parameters) == _build()
 
 
 def test_family_month_needs_everybodys_weight():
@@ -1087,6 +1515,67 @@ def test_years_must_be_whole_and_covered():
 def test_payroll_errors_pass_through():
     with pytest.raises(PayrollInputError, match="missing parameters"):
         _build(payroll_parameters={})
+
+
+class _Unread:
+    """Rows that nobody may look at yet."""
+
+    def __iter__(self):
+        raise AssertionError("a row was read")
+
+
+@pytest.mark.parametrize(
+    "parameters",
+    [
+        {2030: PARAMETERS, " ": PARAMETERS},
+        {" ": PARAMETERS, 2030: PARAMETERS},
+        {2030.0: PARAMETERS},
+        {2030: PARAMETERS, 2031.0: PARAMETERS},
+        {2030: PARAMETERS, "2031": PARAMETERS},
+        {2030: PARAMETERS, True: PARAMETERS},
+        {2030: PARAMETERS, None: PARAMETERS},
+        {F(2030): PARAMETERS},
+        {Decimal(2030): PARAMETERS},
+        {np.int64(2030): PARAMETERS},
+        None,
+        [(2030, PARAMETERS)],
+        {2030: PARAMETERS}.items(),
+    ],
+)
+def test_payroll_parameters_need_whole_years(parameters):
+    with pytest.raises(InvalidRowError, match="payroll_parameters"):
+        _build(payroll_parameters=parameters)
+    unread = dict.fromkeys(
+        ("family_months", "people", "refused_people", "unit_taxes"), _Unread()
+    )
+    with pytest.raises(InvalidRowError, match="payroll_parameters"):
+        _build(payroll_parameters=parameters, **unread)
+
+
+def test_payroll_parameters_of_an_unused_year_are_allowed():
+    every = dict.fromkeys((2029, 2030, 2031), PARAMETERS)
+    assert _build(payroll_parameters=every) == _build()
+
+
+def test_no_mapping_among_the_arguments_goes_unchecked():
+    """The tests above and ``test_every_key_of_every_mapping_is_a_name`` try
+    these four. Another one needs a check and a test of its own."""
+    found = {
+        (name, argument.name)
+        for name in module.__all__
+        if not name.endswith("Error")
+        for argument in inspect.signature(
+            getattr(module, name)
+        ).parameters.values()
+        if "Mapping" in str(argument.annotation)
+        or "dict" in str(argument.annotation)
+    }
+    assert found == {
+        ("family_month", "worker_ids"),
+        ("family_month", "own_withheld"),
+        ("family_month", "person_weights"),
+        ("build_yearly_program_table", "payroll_parameters"),
+    }
 
 
 def test_payroll_rates_below_the_disability_share_are_refused():
