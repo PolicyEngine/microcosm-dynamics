@@ -9,10 +9,17 @@ carries weight that belongs to the population.
 A frame without ``source_person_id`` holds one row for each person, unless
 ``support_clone_index`` or ``support_channel`` says that it holds copies.
 Then nobody can tell whose they are, and the frame is refused.
+
+An id of blanks only names nobody, so it is refused like a missing one. Two
+ids that differ only by blanks around them are refused too: they'd count
+one respondent as two. A blank here is a space, control or format character
+of Unicode, so tabs, line ends, no-break and zero-width spaces are blanks.
 """
 
 from __future__ import annotations
 
+import unicodedata
+from collections import Counter
 from collections.abc import Sequence
 from typing import Any
 
@@ -35,6 +42,8 @@ SOURCE_PERSON = "source_person_id"
 #: Columns that only a file with copies has.
 COPY_MARKS = ("support_clone_index", "support_channel")
 RESPONDENT_COLUMNS = (SOURCE_PERSON, *COPY_MARKS)
+#: Unicode's categories of the characters that count as blanks in an id.
+_BLANKS = ("Cc", "Cf", "Zl", "Zp", "Zs")
 
 
 class RespondentError(ValueError):
@@ -43,6 +52,26 @@ class RespondentError(ValueError):
     def __init__(self, code: str, message: str):
         super().__init__(f"{code}: {message}")
         self.code = code
+
+
+def _bare(value: object) -> tuple[bool, str] | None:
+    """An id of text or bytes without the blanks around it."""
+    if isinstance(value, bytes):
+        try:
+            text = value.decode("utf-8")
+        except UnicodeDecodeError:
+            text = value.decode("latin-1")
+    elif isinstance(value, str):
+        text = value
+    else:
+        return None
+    ink = [
+        place
+        for place, char in enumerate(text)
+        if unicodedata.category(char) not in _BLANKS
+    ]
+    bare = text[ink[0] : ink[-1] + 1] if ink else ""
+    return isinstance(value, bytes), bare
 
 
 def _sources(frame: pd.DataFrame) -> pd.Series | None:
@@ -57,12 +86,24 @@ def _sources(frame: pd.DataFrame) -> pd.Series | None:
             )
         return None
     sources = frame[SOURCE_PERSON]
-    gaps = sources.isna() | sources.isin(["", b""])
+    codes, ids = pd.factorize(sources)
+    bare = [_bare(each) for each in ids]
+    # A missing id has the code -1 and so reads the last place.
+    names_nobody = [each is not None and not each[1] for each in bare]
+    gaps = np.array([*names_nobody, True])[codes]
     if gaps.any():
         raise RespondentError(
             "SOURCE_PERSON_GAPS",
             f"{SOURCE_PERSON} is missing in {int(gaps.sum())} of "
             f"{len(frame)} rows",
+        )
+    found = Counter(each for each in bare if each is not None)
+    alike = sum(times for times in found.values() if times > 1)
+    if alike:
+        raise RespondentError(
+            "SOURCE_PERSON_ALIKE",
+            f"{alike} different ids in {SOURCE_PERSON} are the same but for "
+            "blanks around them, and would count as different respondents",
         )
     return sources
 

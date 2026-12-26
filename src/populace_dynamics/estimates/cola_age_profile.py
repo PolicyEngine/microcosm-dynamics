@@ -53,7 +53,9 @@ with repeated column names is refused):
 ``weight``
     Finite, non-negative person weight, shared by both scenarios.  Each
     draw uses its own rows' weights; persons whose weight differs between
-    draws are counted in the input summary, not refused.
+    draws are counted in the input summary, not refused.  With
+    ``source_person_id`` they are respondents, and the weight compared is
+    the total of a respondent's rows in each draw that holds any.
 ``birth_year``
     Integer birth year; the age rule turns it into the reporting age.  A
     person_id whose birth year differs between draws is refused.
@@ -68,6 +70,12 @@ with repeated column names is refused):
     to the totals (within :data:`COMPONENT_SUM_REL_TOL` /
     :data:`COMPONENT_SUM_ABS_TOL`).  Unknown names are refused.  The
     statistic uses the benefit summed over ``config.components`` only.
+``source_person_id`` (optional)
+    The survey respondent behind the row, where the rows hold copies of
+    respondents.  Counts of people then count respondents, with the number
+    of rows beside each cell's counts (``group_breakdowns.respondents``).
+
+The order of the rows changes nothing in the result.
 
 Statistics (per draw ``k`` and age group ``g``)
 -----------------------------------------------
@@ -126,6 +134,7 @@ import copy
 import dataclasses
 import math
 import re
+from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from numbers import Integral, Real
@@ -1066,6 +1075,28 @@ def _check_component_sum(
         )
 
 
+def _n_respondents_weight_varies(
+    respondent: np.ndarray, draw: np.ndarray, weight: np.ndarray
+) -> int:
+    """Respondents whose total weight isn't the same in all their draws.
+
+    A sum of shares can differ from the whole in its last digits, so totals
+    within 1e-12 of their size are the same.
+    """
+    parts: dict[tuple[int, int], list[float]] = defaultdict(list)
+    for person, index, part in zip(
+        respondent.tolist(), draw.tolist(), weight.tolist(), strict=True
+    ):
+        parts[person, index].append(part)
+    totals: dict[int, list[float]] = defaultdict(list)
+    for (person, _), found in parts.items():
+        totals[person].append(_fsum(np.array(found)))
+    return sum(
+        not math.isclose(min(each), max(each), rel_tol=1e-12)
+        for each in totals.values()
+    )
+
+
 def _group_index(age: int, groups: Sequence[AgeGroup]) -> int:
     for position, group in enumerate(groups):
         if age >= group.lower and (group.upper is None or age <= group.upper):
@@ -1202,8 +1233,10 @@ def _normalize(
         recipient_reform=recipient[:, 1].copy(),
         flagged_zero_base=flagged_zero[0],
         flagged_zero_reform=flagged_zero[1],
-        n_persons_weight_varies=sum(
-            1 for values in person_weights.values() if len(values) > 1
+        n_persons_weight_varies=(
+            sum(1 for values in person_weights.values() if len(values) > 1)
+            if respondent is None
+            else _n_respondents_weight_varies(respondent, draw, weight)
         ),
         extra_columns=extras,
         respondent=respondent,
@@ -1809,9 +1842,9 @@ def _pending_rulings(
 def _input_summary(
     rows: _Rows, config: ColaAgeProfileConfig
 ) -> dict[str, Any]:
+    people = rows.person_id if rows.respondent is None else rows.respondent
     person_sets = [
-        frozenset(rows.person_id[rows.draw == d].tolist())
-        for d in config.draw_indices
+        frozenset(people[rows.draw == d].tolist()) for d in config.draw_indices
     ]
     differs = rows.recipient_base != rows.recipient_reform
     in_scope = rows.group >= 0
