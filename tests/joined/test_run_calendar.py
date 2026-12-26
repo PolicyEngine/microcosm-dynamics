@@ -106,7 +106,13 @@ def test_a_day_of_a_month():
     ],
 )
 def test_not_a_month(asked):
-    refused("NOT_A_MONTH", asked)
+    # Each of these is the whole message: it doesn't show the number.
+    assert refused("NOT_A_MONTH", asked) in (
+        "NOT_A_MONTH: a year is outside 1 to 9998",
+        "NOT_A_MONTH: a month is outside 1 to 12",
+        "NOT_A_MONTH: a month index is outside the years 1 to 9998",
+        "NOT_A_MONTH: a YearMonth is needed, not int",
+    )
 
 
 def test_the_ends_of_the_calendar():
@@ -345,6 +351,98 @@ def test_the_increase_of_each_december():
 )
 def test_increases_that_are_not_filed_under_their_years(wrong):
     refused("NOT_A_MAPPING", december_percents, wrong, 2023, 2024)
+
+
+@pytest.mark.parametrize(
+    "year",
+    [2027.0, np.float64(2027), np.float32(2027), True, "2027", None],
+)
+def test_every_year_of_an_increase_is_a_whole_number(year):
+    # The faulty year is asked for, and then it's beside the one asked for.
+    message = refused(
+        "NOT_A_WHOLE_NUMBER", december_percents, {year: 2.7}, 2027, 2027
+    )
+    assert "the year of an increase" in message
+    beside = {2028: 2.5, year: 2.7}
+    refused("NOT_A_WHOLE_NUMBER", december_percents, beside, 2028, 2028)
+    in_a_series = pd.Series([2.5, 2.7], index=[2026.0, 2027.0])
+    refused("NOT_A_WHOLE_NUMBER", december_percents, in_a_series, 2026, 2027)
+
+
+def test_a_numpy_year_of_an_increase_counts_as_pythons():
+    for kind in (np.int64, np.int16, np.uint32):
+        listed = {kind(2027): 2.7, kind(2031): 99}
+        found = december_percents(listed, 2027, 2027)
+        assert found == {2027: Fraction(27, 10)}
+        assert [type(year) for year in found] == [int]
+    in_a_series = pd.Series([2.5, 2.7], index=[2026, 2027])
+    found = december_percents(in_a_series, 2026, 2027)
+    assert found == {2026: Fraction(5, 2), 2027: Fraction(27, 10)}
+
+
+def test_the_first_and_the_last_year_are_whole_numbers():
+    listed = {2023: 3.2, 2024: 2.5, 2025: 2.8}
+    assert len(december_percents(listed, 2024, 2025)) == 2
+    for first, last in (
+        *((2024.5, 2025), (2023, 2024.5), (2024.5, 2024.5)),
+        *((2024.0, 2025), (2023, np.float64(2024)), ("2024", 2025)),
+    ):
+        refused("NOT_A_WHOLE_NUMBER", december_percents, listed, first, last)
+
+
+BORN = date(1964, 5, 2)
+
+
+def test_a_table_in_the_place_of_a_number_is_not_printed():
+    table = pd.DataFrame({"person_id": [100_006], "pay": [100_006.5]})
+    listed = {2024: 2.5}
+    for wrong in (table, table["person_id"], table.to_numpy(), [100_006]):
+        for function, *arguments in (
+            *((plain_int, wrong), (person_text, wrong)),
+            *((person_number, wrong), (month_index, wrong, 1)),
+            *((month_index, 2024, wrong), (year_month, wrong)),
+            *((index_of, wrong), (as_date, wrong), (as_date, 24_300, wrong)),
+            *((paid_year, wrong), (month_reached, wrong, 744)),
+            *((month_reached, BORN, wrong), (first_full_month, wrong, 744)),
+            *((first_full_month, BORN, wrong), (cohort_year, wrong)),
+            *((exact_number, wrong), (exact_weight, wrong), (percent, wrong)),
+            *((as_share, wrong), (december_percents, wrong, 2024, 2024)),
+            *((december_percents, {2024: wrong}, 2024, 2024),),
+            *((december_percents, listed, wrong, 2024),),
+            *((december_percents, listed, 2024, wrong),),
+        ):
+            with pytest.raises(JoinedRunError) as caught:
+                function(*arguments)
+            assert "100006" not in str(caught.value), function
+
+
+def test_a_day_a_month_or_an_id_is_not_printed():
+    # 30 February 1953: neither the year nor the day.
+    message = refused("NOT_A_DATE", as_date, 12 * 1953 + 1, 30)
+    assert message == "NOT_A_DATE: the month has no such day"
+    assert "77" not in refused("NOT_A_MONTH", month_index, 1953, 77)
+    assert "77" not in refused("AGE_BELOW_ZERO", month_reached, BORN, -77)
+
+
+def test_a_pay_in_the_place_of_an_increase_is_not_printed():
+    # Somebody's pay under its years looks like a list of increases.
+    pay = pd.Series([77_123.0, 0.77], index=[2023, 2024])
+    for first, last, message in (
+        (2023, 2023, "PERCENT_OUT_OF_RANGE: an increase is outside 0 to 20"),
+        (2024, 2024, "PERCENT_NOT_IN_TENTHS: an increase is not a whole"),
+        (2024, 2023, "YEARS_REVERSED: the last year is before the first"),
+    ):
+        code = message.split(":")[0]
+        found = refused(code, december_percents, pay, first, last)
+        assert found.startswith(message)
+        assert "77" not in found
+    for wrong in (77_123, -77, 0.77):
+        with pytest.raises(JoinedRunError) as caught:
+            percent(wrong)
+        assert "77" not in str(caught.value)
+    # The years that have to be filled are named.
+    missing = refused("INCREASE_MISSING", december_percents, pay, 2023, 2026)
+    assert missing.endswith("no increase for December of 2025, 2026")
 
 
 def test_the_callers_increases_stay_as_they_are():

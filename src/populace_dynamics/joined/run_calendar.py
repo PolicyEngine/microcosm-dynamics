@@ -4,7 +4,9 @@ A month is the whole number 12 x year + month - 1, so January 2025 is
 24,300. An id is a whole number in tables and its plain digits as text. A
 weight is an exact fraction. A yearly increase is a percent in tenths, filed
 under the year of its December. Whatever doesn't fit is refused with a
-:class:`JoinedRunError`, whose detail never repeats the value of an id.
+:class:`JoinedRunError`. Its detail names the fault and the limit, but not the
+id, year, month, day, age or percent that broke it: a message ends up in a
+log. Only :func:`december_percents` names the years without an increase.
 """
 
 from __future__ import annotations
@@ -59,13 +61,6 @@ class JoinedRunError(ValueError):
         return f"{self.code}: {self.detail}"
 
 
-def _shown(number: int | Fraction) -> str:
-    """A number for a message; Python can't write or float a huge one."""
-    if abs(number) >= 10**15:
-        return "a huge number"
-    return str(number if isinstance(number, int) else float(number))
-
-
 # Whole numbers
 
 
@@ -118,7 +113,7 @@ def _checked_year(year: object) -> int:
     year = plain_int(year, "year")
     if not 1 <= year <= _LAST_YEAR:
         raise JoinedRunError(
-            "NOT_A_MONTH", f"year {_shown(year)} is outside 1 to {_LAST_YEAR}"
+            "NOT_A_MONTH", f"a year is outside 1 to {_LAST_YEAR}"
         )
     return year
 
@@ -128,8 +123,7 @@ def _checked_index(index: object) -> int:
     if not 12 <= index < 12 * (_LAST_YEAR + 1):
         raise JoinedRunError(
             "NOT_A_MONTH",
-            f"month index {_shown(index)} is outside the years 1 to "
-            f"{_LAST_YEAR}",
+            f"a month index is outside the years 1 to {_LAST_YEAR}",
         )
     return index
 
@@ -138,9 +132,7 @@ def month_index(year: object, number: object) -> int:
     """The month's whole number: 12 x year + number - 1."""
     year, number = _checked_year(year), plain_int(number, "month")
     if not 1 <= number <= 12:
-        raise JoinedRunError(
-            "NOT_A_MONTH", f"month {_shown(number)} is outside 1 to 12"
-        )
+        raise JoinedRunError("NOT_A_MONTH", "a month is outside 1 to 12")
     return 12 * year + number - 1
 
 
@@ -168,7 +160,7 @@ def as_date(index: object, day: object = 1) -> date:
         return date(year, before + 1, day)
     except (ValueError, OverflowError):
         raise JoinedRunError(
-            "NOT_A_DATE", f"{year}-{before + 1:02d} has no day {_shown(day)}"
+            "NOT_A_DATE", "the month has no such day"
         ) from None
 
 
@@ -278,12 +270,12 @@ def percent(value: object) -> Fraction:
     if not 0 <= number <= LARGEST_PERCENT:
         raise JoinedRunError(
             "PERCENT_OUT_OF_RANGE",
-            f"{_shown(number)} is outside 0 to {LARGEST_PERCENT} percent",
+            f"an increase is outside 0 to {LARGEST_PERCENT} percent",
         )
     if (10 * number).denominator != 1:
         raise JoinedRunError(
             "PERCENT_NOT_IN_TENTHS",
-            f"{_shown(number)} is not a whole number of tenths of a percent",
+            "an increase is not a whole number of tenths of a percent",
         )
     return number
 
@@ -299,11 +291,13 @@ def december_percents(
     """The increase of each December from ``first`` to ``last``.
 
     A year without one is refused, because no entry doesn't mean 0 percent.
+    Every key has to be a whole number, those of other years included: 2027.0
+    or ``True`` would be found under 2027 or 1 without a word.
     """
     first, last = _checked_year(first), _checked_year(last)
     if last < first:
         raise JoinedRunError(
-            "YEARS_REVERSED", f"the last year, {last}, is before {first}"
+            "YEARS_REVERSED", "the last year is before the first"
         )
     years = range(first, last + 1)
     if not hasattr(percents, "keys"):
@@ -312,6 +306,10 @@ def december_percents(
             "the increases must be filed under their years, not a "
             f"{type(percents).__name__}",
         )
+    percents = {
+        plain_int(year, "the year of an increase"): percents[year]
+        for year in percents.keys()
+    }
     missing = [str(year) for year in years if year not in percents]
     if missing:
         raise JoinedRunError(

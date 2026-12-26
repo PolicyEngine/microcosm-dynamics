@@ -13,8 +13,8 @@ there, and its words to :data:`WORDS`. What a missing cell means:
 * ``source_person_id``, ``source_year``, ``support_clone_index``: born in the
   run, or arrived.
 * ``spouse_person_id``: no spouse with a row. ``no_link_reason``: no reason
-  needed. ``widowhood_year``: never widowed, or unknown at the start.
-  ``late_spouse_person_id``: unknown.
+  needed. ``widowhood_year``: never widowed, or unknown at the start or on
+  arrival. ``late_spouse_person_id``: unknown, or without a row.
 * ``parent_person_id``, ``second_parent_person_id``: unknown.
 * the ``di_`` years and the age: never, or unknown at the start.
 * ``claim_plan``: nobody has asked yet. ``claim_age_months``,
@@ -22,10 +22,18 @@ there, and its words to :data:`WORDS`. What a missing cell means:
 
 ``claim_plan`` is "file" for a benefit already claimed at the start, "drawn"
 for a planned month, past or ahead, "never" for people of 70 or over who were
-unpaid at the start, and "no_month_left". ``claim_year`` is the year of the
-plan's month, also when it lies ahead. ``earnings`` are dollars of ``year``,
-0 or more, and never missing: a run that knows nobody's pay leaves the group
-"pay" out.
+unpaid at the start, and "no_month_left". Whoever is born on 1 January is 70
+on 31 December already. Nobody has a plan in the year of the birth.
+``claim_year`` is the year of the plan's month, also when it lies ahead.
+``earnings`` are dollars of ``year``, 0 or more, and never missing: a run that
+knows nobody's pay leaves the group "pay" out.
+
+The ``di_`` columns come from
+:mod:`populace_dynamics.engine.di_entitlement`. ``di_award_age`` is
+``di_award_year`` less the birth year. ``di_converted`` and the event
+"conversion" are for the year of the conversion alone, and
+``di_conversion_year`` stays in the later years. Only an "opening" row can
+have this year there without the flag. Nobody is entitled and converted.
 
 The group "pay_memory" isn't in :data:`STAGE_1`. It holds what the earnings
 law reads:
@@ -47,7 +55,16 @@ columns to check.
 
 **The other tables** are in :data:`TABLES`, and their keys in :data:`KEYS`. In
 ``events`` a "partner_death" is that of a partner without a row, and
-``person_id`` is the survivor. Of those that later pieces hand on:
+``person_id`` is the survivor. A partner without a row has no number, so
+``other_person_id`` is missing then, in a wedding or a divorce too.
+
+:func:`check_rows` refuses a ``dollars`` in ``file_amounts`` that is missing,
+below 0 or without end. In ``past_pay.labor`` and ``facts.earnings`` it refuses
+only pay without end, because pay of the past can be unknown. A finite pay
+below 0 passes there: that of ``facts`` is refused by :func:`check_year` once
+it's in the roster, and that of ``past_pay`` is for whoever reads it to refuse.
+
+Of the tables that later pieces hand on:
 
 * ``people``: ``first_status``, ``first_reason`` and ``first_widowhood_year``
   are ``marital_status``, ``no_link_reason`` and ``widowhood_year`` of the
@@ -468,8 +485,9 @@ WORDS: dict[str, dict[str, tuple[str, ...]]] = {
         "earnings_test_origin": _ORIGINS,
     },
 }
-#: The amounts and counts of the tables that came later, and of "pay_memory".
+#: The amounts and counts that aren't below 0 or without end.
 _AMOUNT_COLUMNS: dict[str, tuple[str, ...]] = {
+    "file_amounts": ("dollars",),
     "pay_memory": (
         "gen_earn_w2",
         "gen_earn_w4",
@@ -492,6 +510,17 @@ _AMOUNT_COLUMNS: dict[str, tuple[str, ...]] = {
         "covered_most",
         "earnings_test",
     ),
+}
+#: Pay that can be unknown, but not without end.
+_PAY_COLUMNS = {"past_pay": "labor", "facts": "earnings"}
+#: Whose number a row is about, and the columns that can't have the same one.
+_OTHER_PEOPLE: dict[str, tuple[str, tuple[str, ...]]] = {
+    "events": ("person_id", ("other_person_id",)),
+    "marriages": ("person_id", ("spouse_person_id",)),
+    "facts": ("person_id", tuple(ROSTER["parents"])),
+    "people": ("person_id", tuple(ROSTER["parents"])),
+    "places": ("worker_id", ("person_id",)),
+    "closed_rights": ("worker_id", ("person_id",)),
 }
 _TEXT = ("object", "str", "string")
 #: What stays the same as long as somebody is in the roster.
@@ -522,14 +551,21 @@ def _refuse(faults: Mapping[str, object]) -> None:
         raise JoinedRunError(broken[0].split()[0], "; ".join(broken))
 
 
+def _is_name(label: object) -> bool:
+    """A column's name: one of ours, or a word without a digit."""
+    if not isinstance(label, str):
+        return False
+    groups = (*ROSTER.values(), *TABLES.values())
+    if any(label in columns for columns in groups):
+        return True
+    digits = any(letter.isdigit() for letter in label)
+    return label.isidentifier() and not digits
+
+
 def _listed(labels: Iterable[object]) -> str:
     """The labels that are names; the others, such as ids, are counted."""
     labels = list(labels)
-    names = sorted(
-        label
-        for label in labels
-        if isinstance(label, str) and label.isidentifier()
-    )
+    names = sorted(label for label in labels if _is_name(label))
     others = len(labels) - len(names)
     more = [f"{others} more"] if others else []
     return " and ".join([", ".join(names)] * bool(names) + more)
@@ -608,18 +644,40 @@ def _bad_ids(
 
 
 def _bad_amounts(name: str, table: pd.DataFrame) -> dict[str, np.ndarray]:
-    """For each amount, the rows in which it's below 0 or without end."""
+    """For each amount, the rows in which it's below 0 or without end.
+
+    One that's missing is refused in ``file_amounts`` alone.
+    """
     faults = {}
     for column in _AMOUNT_COLUMNS.get(name, ()):
         cells = table[column]
         good = _known((cells >= 0) & (cells < np.inf))
-        faults[f"BAD_AMOUNT ({column})"] = ~good & cells.notna().to_numpy()
+        if name != "file_amounts":
+            good = good | cells.isna().to_numpy()
+        faults[f"BAD_AMOUNT ({column})"] = ~good
     return faults
 
 
+def _own_numbers(
+    table: pd.DataFrame, own: str, columns: Iterable[str]
+) -> dict[str, np.ndarray]:
+    """For each column of other people, the rows that name the person."""
+    return {
+        f"LINK_TO_SELF ({name})": _known(table[name] == table[own])
+        for name in columns
+    }
+
+
 def _bad_cells(name: str, table: pd.DataFrame) -> dict[str, object]:
-    """What can't be right in the cells of a table that came later."""
+    """What can't be right in the cells of a table, its words and ids apart."""
     faults: dict[str, object] = {}
+    if name in _OTHER_PEOPLE:
+        faults |= _own_numbers(table, *_OTHER_PEOPLE[name])
+    if name in _PAY_COLUMNS:
+        pay = table[_PAY_COLUMNS[name]]
+        # The codes that check_year has for such pay.
+        faults["EARNINGS_MISSING"] = pay == np.inf
+        faults["EARNINGS_NEGATIVE"] = pay == -np.inf
     if name in ("people", "payments"):
         weight = table["weight"]
         faults["BAD_WEIGHT"] = ~(np.isfinite(weight) & (weight > 0))
@@ -647,20 +705,22 @@ def _columns_of(name: str) -> dict[str, str]:
             "UNKNOWN_TABLE", f"a {type(name).__name__} is no table's name"
         )
     if name not in TABLES:
-        raise JoinedRunError("UNKNOWN_TABLE", f"there is no table {name!r}")
+        raise JoinedRunError("UNKNOWN_TABLE", "no table has this name")
     return TABLES[name]
 
 
 def check_rows(name: str, table: pd.DataFrame) -> None:
     """Refuse a table that hasn't the columns, types, words or key of ``name``.
 
-    ``name`` is one of :data:`TABLES`. The order of the columns is free. No
-    table takes a person's number below 0. The tables that came later take no
-    cell that the top of this file calls wrong. The key comes last, because
-    pandas can't compare every cell that isn't text.
+    ``name`` is one of :data:`TABLES`. The order of the columns and the labels
+    of the rows are free. No table takes a person's number below 0, a relative
+    with the person's own number, or a cell that the top of this file calls
+    wrong. The key comes last, because pandas can't compare every cell that
+    isn't text.
     """
     columns = _columns_of(name)
     _check_columns(table, columns)
+    table = table.reset_index(drop=True)
     _refuse(
         {
             **_bad_words(table, columns, WORDS.get(name, {})),
@@ -687,7 +747,9 @@ def empty_rows(name: str) -> pd.DataFrame:
 
 def _of_groups(groups: Iterable[str]) -> dict[str, str]:
     """The columns of these groups of the roster."""
-    if isinstance(groups, str) or not isinstance(groups, Iterable):
+    # A table, a column or an array would be read cell by cell.
+    cells = (str, pd.DataFrame, pd.Series, pd.Index, np.ndarray)
+    if isinstance(groups, cells) or not isinstance(groups, Iterable):
         raise JoinedRunError(
             "UNKNOWN_GROUP",
             f"a tuple of groups is needed, not {type(groups).__name__}",
@@ -699,7 +761,12 @@ def _of_groups(groups: Iterable[str]) -> dict[str, str]:
         if not isinstance(group, str) or group not in ROSTER
     ]
     if unknown:
-        raise JoinedRunError("UNKNOWN_GROUP", f"no group {unknown}")
+        types = ", ".join(sorted({type(group).__name__ for group in unknown}))
+        raise JoinedRunError(
+            "UNKNOWN_GROUP",
+            f"{len(unknown)} of {len(groups)} are no groups ({types}); there "
+            f"are {', '.join(ROSTER)}",
+        )
     if "core" not in groups or (
         "claims" in groups and "disability" not in groups
     ):
@@ -782,6 +849,10 @@ def check_year(
     The rules are asked in three rounds, because a later one can't be asked
     of cells that break an earlier one. The error names every broken rule of
     its round with the number of rows, but no person.
+
+    A spouse, a late spouse or a parent is somebody else, and a late spouse
+    has no row. An award's age is its year less the birth year. The columns
+    of a conversion and the claim plan are as the top of this file has them.
     """
     year = plain_int(year, "year")
     if isinstance(groups, Iterator):
@@ -820,6 +891,10 @@ def check_year(
     faults = {}
     if "marriage" in groups:
         faults |= _wrong_marriages(roster)
+    if "parents" in groups:
+        faults |= _own_numbers(roster, "person_id", ROSTER["parents"])
+    if "disability" in groups:
+        faults |= _wrong_disability(roster)
     if "claims" in groups:
         faults |= _wrong_claims(roster)
     _refuse(faults)
@@ -830,18 +905,20 @@ def _wrong_marriages(roster: pd.DataFrame) -> dict[str, object]:
     married = _known(status.isin(["married"]))
     linked = link.notna().to_numpy()
     reason = roster["no_link_reason"].notna().to_numpy()
-    to_self = _known(link == roster["person_id"])
     to_nobody = linked & ~_known(link.isin(roster["person_id"]))
     links = roster.set_index("person_id")["spouse_person_id"]
     back = links.reindex(link.fillna(-1).astype("int64")).reset_index(
         drop=True
     )
     widowhood = roster["widowhood_year"]
+    late = roster["late_spouse_person_id"]
+    partners = ("spouse_person_id", "late_spouse_person_id")
     return {
         "MARRIED_WITHOUT_LINK_OR_REASON": married & ~linked & ~reason,
         "LINK_OR_REASON_OF_AN_UNMARRIED": ~married & (linked | reason),
         "LINK_AND_REASON": married & linked & reason,
-        "LINK_TO_SELF": to_self,
+        **_own_numbers(roster, "person_id", partners),
+        "LATE_SPOUSE_LIVES": _known(late.isin(roster["person_id"])),
         "LINK_TO_NOBODY": to_nobody,
         "ONE_SIDED_LINK": linked
         & ~to_nobody
@@ -854,6 +931,38 @@ def _wrong_marriages(roster: pd.DataFrame) -> dict[str, object]:
     }
 
 
+def _wrong_disability(roster: pd.DataFrame) -> dict[str, object]:
+    award_age = roster["di_award_year"] - roster["birth_year"]
+    since, event = roster["di_conversion_year"], roster["di_event"]
+    converted = roster["di_converted"].to_numpy(dtype=bool)
+    entitled = roster["di_entitled"].to_numpy(dtype=bool)
+    this_year = _known(since == roster["year"])
+    opening = _known(event.isin(["opening"]))
+    return {
+        "AWARD_AGE_DISAGREES": _known(award_age != roster["di_award_age"]),
+        "CONVERSION_DISAGREES": (converted & ~this_year)
+        | (this_year & ~converted & ~opening)
+        | (converted != _known(event.isin(["conversion"])))
+        | _known(since > roster["year"])
+        | (entitled & since.notna().to_numpy()),
+    }
+
+
+def _wrong_plans(roster: pd.DataFrame) -> np.ndarray:
+    """Who is too young for the plan.
+
+    An age is reached on the day before the birthday, as in
+    :func:`~populace_dynamics.joined.run_calendar.month_reached`.
+    """
+    year, plan = roster["year"], roster["claim_plan"]
+    first_day = (roster["birth_month"] == 1) & (roster["birth_day"] == 1)
+    seventy = roster["birth_year"] + 70 - first_day.astype("int64")
+    asked = plan.notna() | roster["claim_at_fra"].notna()
+    return (_known(plan.isin(["never"])) & (seventy > year).to_numpy()) | (
+        asked & (roster["birth_year"] == year)
+    ).to_numpy(dtype=bool)
+
+
 def _wrong_claims(roster: pd.DataFrame) -> dict[str, object]:
     claimed, claim_year = _claims(roster)
     plan, age = roster["claim_plan"], roster["claim_age_months"]
@@ -864,6 +973,7 @@ def _wrong_claims(roster: pd.DataFrame) -> dict[str, object]:
     )
     return {
         "DRAWN_PLAN_WITHOUT_MONTH": no_month,
+        "PLAN_DISAGREES": _wrong_plans(roster),
         "CLAIMED_DISAGREES": ~no_month
         & (
             wrong_age
@@ -896,6 +1006,16 @@ def check_step(
     number of people who got such a first link without a wedding, so that a
     run can print it.
 
+    Everybody in the events is in one of the rosters or came this year. A
+    birth or an arrival has a row of its kind, unless the person left again.
+    A divorce that names somebody names last year's spouse or one married this
+    year; of two people who both came this year nobody can say that. If it
+    names nobody, it holds for last year's spouse as well.
+
+    Whoever is widowed this year has this year as ``widowhood_year``, and as
+    ``late_spouse_person_id`` the partner who died, or none if the partner had
+    no row. A widow(er) who didn't marry this year keeps both.
+
     ``before`` and ``after`` are the rosters of two years in a row, which
     :func:`check_year` has passed, and ``events`` are those of the later
     year. The columns of the groups core, marriage and parents have to be
@@ -905,6 +1025,9 @@ def check_step(
     for roster in (before, after):
         _check_columns(roster, columns, only=False)
     check_rows("events", events)
+    before, after, events = (
+        table.reset_index(drop=True) for table in (before, after, events)
+    )
     _refuse(
         {
             "REPEATED_PERSON": [
@@ -941,7 +1064,12 @@ def check_step(
     new = new.loc[new.index.isin(old.index)]
     old = old.loc[new.index]
     fixed = [_differ(old[name], new[name]) for name in _FIXED]
-    changes, first_links = _wrong_changes(old, new, events)
+    changes, first_links = _wrong_changes(before, after, events)
+    anyone = pd.concat([ever, now])
+    others = events["other_person_id"]
+    unknown = ~events["person_id"].isin(anyone) & ~kind.isin(
+        ["death", "departure"]
+    )
     _refuse(
         {
             "PERSON_LOST": ~ever.isin(now) & ~ever.isin(left),
@@ -949,7 +1077,10 @@ def check_step(
             "LEFT_AND_STILL_THERE": once.isin(now),
             "LEFT_TWICE": left.duplicated(),
             "LEAVER_NOT_THERE": ~once.isin(ever),
+            "UNKNOWN_PERSON": unknown.to_numpy(dtype=bool)
+            | (others.notna().to_numpy() & ~_known(others.isin(anyone))),
             "CAME_TWICE": came.isin(before["person_id"]) | came.duplicated(),
+            "ENTRY_DISAGREES": _wrong_entries(before, after, events),
             "FIXED_FACT_CHANGED": np.logical_or.reduce(fixed),
             **changes,
         }
@@ -957,15 +1088,72 @@ def check_step(
     return first_links
 
 
+def _wrong_entries(
+    before: pd.DataFrame, after: pd.DataFrame, events: pd.DataFrame
+) -> np.ndarray:
+    """Whoever is new and whose row doesn't fit the birth or the arrival."""
+    who, kind, entry = after["person_id"], events["kind"], after["entry_kind"]
+    born = who.isin(events.loc[kind.isin(["birth"]), "person_id"])
+    arrived = who.isin(events.loc[kind.isin(["arrival"]), "person_id"])
+    is_birth = _known(entry.isin([ENTRY_KIND_BIRTH])) & (
+        after["birth_year"] == after["year"]
+    )
+    is_arrival = _known(entry.isin([ENTRY_KIND_IMMIGRANT]))
+    wrong = (born & ~is_birth) | (arrived & ~is_arrival)
+    return (wrong & ~who.isin(before["person_id"])).to_numpy(dtype=bool)
+
+
+def _couples(rows: pd.DataFrame) -> set[tuple[int, int]]:
+    """The pairs of two columns of ids; -1 stands for a missing one."""
+    numbers = rows.fillna(-1).astype("int64")
+    return set(numbers.itertuples(index=False, name=None))
+
+
+def _wrong_divorces(
+    before: pd.DataFrame, events: pd.DataFrame, weddings: pd.DataFrame
+) -> np.ndarray:
+    """The divorces that name somebody to whom a person wasn't married.
+
+    It's asked of both people, if they were there last year. As for a link, a
+    wedding that names nobody can be the one with the person of the divorce.
+    """
+    married = _couples(weddings) | _couples(
+        before[["person_id", "spouse_person_id"]].dropna()
+    )
+    there = set(before["person_id"].tolist())
+    rows = events.loc[
+        _known(events["kind"].isin(["divorce"])),
+        ["person_id", "other_person_id"],
+    ].dropna()
+    return np.array(
+        [
+            any(
+                one in there and not {(one, other), (one, -1)} & married
+                for one, other in ((first, second), (second, first))
+            )
+            for first, second in rows.astype("int64").itertuples(
+                index=False, name=None
+            )
+        ],
+        dtype=bool,
+    )
+
+
 def _wrong_changes(
-    old: pd.DataFrame, new: pd.DataFrame, events: pd.DataFrame
+    before: pd.DataFrame, after: pd.DataFrame, events: pd.DataFrame
 ) -> tuple[dict[str, object], int]:
     """Marriages that changed without an event, and the reverse for a death.
 
-    Beside them stands the number of first links without a wedding.
-    ``old`` and ``new`` have the same people in the same order, by their id.
+    Beside them stands the number of first links without a wedding. The rows
+    are those of ``after``. Somebody who came this year has no state of last
+    year, so only the widowhood is asked for, and only after a partner's death
+    among the events or that of the late spouse.
     """
+    new = after.set_index("person_id")
     people, year = new.index, new["year"]
+    old = before.set_index("person_id")[list(ROSTER["marriage"])]
+    old = old.reindex(people)
+    stayed = people.isin(before["person_id"])
     dead = events.loc[events["kind"].isin(["death"]), "person_id"]
     weddings, divorces = _pairs(events, "wedding"), _pairs(events, "divorce")
     was, now = old["marital_status"], new["marital_status"]
@@ -975,21 +1163,20 @@ def _wrong_changes(
 
     # Whose partner died: the linked one, one married this year, or one
     # without a row. Whoever was divorced this year needn't be widowed.
-    couples = pd.concat(
-        [
-            pd.DataFrame(
-                {
-                    "person_id": people.astype("Int64"),
-                    "partner": last_link.array,
-                }
-            ),
-            weddings,
-        ]
+    last_couples = pd.DataFrame(
+        {"person_id": people.astype("Int64"), "partner": last_link.array}
     )
-    lost = couples[_known(couples["partner"].isin(dead))]
+    lost_wed = weddings[_known(weddings["partner"].isin(dead))]
+    lost_last = last_couples[_known(last_couples["partner"].isin(dead))]
     alone = events.loc[events["kind"].isin(["partner_death"]), "person_id"]
-    bereaved = people.isin(lost["person_id"]) | people.isin(alone)
-    ended = people.isin(divorces["person_id"])
+    is_alone = people.isin(alone)
+    remarried = people.isin(lost_wed["person_id"])
+    bereaved = is_alone | remarried | people.isin(lost_last["person_id"])
+    # A divorce that names nobody is the spouse's too.
+    unnamed = divorces.loc[divorces["partner"].isna(), "person_id"]
+    ended = people.isin(divorces["person_id"]) | _known(
+        last_link.isin(unnamed)
+    )
     living = weddings[~_known(weddings["partner"].isin(dead))]
     again = is_married & people.isin(living["person_id"])
 
@@ -1015,19 +1202,54 @@ def _wrong_changes(
         & last_link.isna().to_numpy()
         & link.notna().to_numpy()
     )
-    newly_widowed = is_widowed & (
-        ~_known(was.isin(["widowed"])) | _known(new["widowhood_year"] == year)
+    since, late = new["widowhood_year"], new["late_spouse_person_id"]
+    # Whoever was widowed before and married this year is widowed again.
+    just_widowed = is_widowed & np.where(
+        stayed,
+        ~_known(was.isin(["widowed"])) | people.isin(weddings["person_id"]),
+        bereaved | _known(late.isin(dead)),
     )
     newly_divorced = _known(now.isin(["divorced"])) & ~_known(
         was.isin(["divorced"])
     )
+
+    # Whoever is no widow(er) can lose the two, but gets no new ones, unless
+    # the late spouse died this year.
+    kept_year = ~_differ(old["widowhood_year"], since) | (
+        ~is_widowed & since.isna().to_numpy()
+    )
+    couples = list(zip(people, late.fillna(-1).astype("int64"), strict=True))
+    of_wedding, of_last = _couples(lost_wed), _couples(lost_last)
+    late_wed = np.array([pair in of_wedding for pair in couples], dtype=bool)
+    late_last = np.array([pair in of_last for pair in couples], dtype=bool)
+    kept_late = ~_differ(old["late_spouse_person_id"], late) | (
+        ~is_widowed & (late.isna().to_numpy() | late_wed | late_last)
+    )
+    # The last partner is the one of a wedding of this year, if there was one.
+    right_late = (
+        late_wed
+        | (is_alone & late.isna().to_numpy())
+        | (late_last & ~remarried & ~is_alone)
+    )
     faults = {
-        "MARITAL_BACKWARDS": _known(now.isin(["never_married"]))
+        "DIVORCED_FROM_ANOTHER": _wrong_divorces(before, events, weddings),
+        "MARITAL_BACKWARDS": stayed
+        & _known(now.isin(["never_married"]))
         & ~_known(was.isin(["never_married"])),
-        "WIDOWED_WITHOUT_A_DEATH": newly_widowed & ~bereaved,
-        "DEATH_WITHOUT_A_WIDOW": bereaved & ~is_widowed & ~ended & ~again,
-        "DIVORCED_WITHOUT_AN_EVENT": newly_divorced & ~ended,
-        "MARRIED_WITHOUT_AN_EVENT": newly_married & ~has_wed,
+        "WIDOWED_WITHOUT_A_DEATH": stayed & just_widowed & ~bereaved,
+        "DEATH_WITHOUT_A_WIDOW": stayed
+        & bereaved
+        & ~is_widowed
+        & ~ended
+        & ~again,
+        "DIVORCED_WITHOUT_AN_EVENT": stayed & newly_divorced & ~ended,
+        "MARRIED_WITHOUT_AN_EVENT": stayed & newly_married & ~has_wed,
+        "WIDOWHOOD_DISAGREES": np.where(
+            just_widowed, ~_known(since == year), stayed & ~kept_year
+        ),
+        "LATE_SPOUSE_DISAGREES": np.where(
+            just_widowed, bereaved & ~right_late, stayed & ~kept_late
+        ),
     }
     return faults, int(np.sum(first_link & ~has_wed))
 
@@ -1052,11 +1274,30 @@ _FROM_THE_TABLE = {
 }
 
 
+def _award(
+    table: pd.DataFrame, known: pd.DataFrame
+) -> tuple[pd.Series, pd.Series]:
+    """The year of each award, and the age that belongs to that year."""
+    born = table["birth_year"]
+    wrong = [
+        _known(source["di_award_year"] - born != source["di_award_age"])
+        for source in (table, known)
+    ]
+    _refuse({"AWARD_AGE_DISAGREES": wrong[0] | wrong[1]})
+    year = table["di_award_year"].fillna(known["di_award_year"])
+    age = table["di_award_age"].fillna(known["di_award_age"])
+    year = year.fillna(born + age)
+    return year, year - born
+
+
 def roster_from_2024(table: pd.DataFrame, facts: pd.DataFrame) -> pd.DataFrame:
     """A yearly table of the projection from 2024 as a roster of STAGE_1.
 
     ``facts`` is the table of that name, with what the projection doesn't
-    know. An award's year or age that the table lacks comes from there too.
+    know. An award's year comes from there too if the table lacks it, and its
+    age is always that year less the birth year. If neither has a year, it's
+    the birth year plus the age. A year and an age in one of the two tables
+    that don't fit each other are refused.
     Facts of people who aren't in the table are left out. The rows come in
     the order of ``person_id``. No amount of a benefit gets in.
     """
@@ -1070,6 +1311,7 @@ def roster_from_2024(table: pd.DataFrame, facts: pd.DataFrame) -> pd.DataFrame:
             wanted[name] = "int64"
     _check_columns(table, wanted, only=False)
     check_rows("facts", facts)
+    table = table.reset_index(drop=True)
     _refuse({"REPEATED_PERSON": table["person_id"].duplicated()})
     _refuse({"FACTS_MISSING": ~table["person_id"].isin(facts["person_id"])})
 
@@ -1078,8 +1320,7 @@ def roster_from_2024(table: pd.DataFrame, facts: pd.DataFrame) -> pd.DataFrame:
     known = known.reset_index(drop=True)
     cells = {name: known[name] for name in known if name in types}
     cells |= {ours: table[name] for ours, name in _FROM_THE_TABLE.items()}
-    for name in ("di_award_year", "di_award_age"):
-        cells[name] = table[name].fillna(known[name])
+    cells["di_award_year"], cells["di_award_age"] = _award(table, known)
     roster = pd.DataFrame(cells).assign(entry_kind="incumbent")
     _refuse({"NOT_A_BIRTH_DATE": _no_birth_date(roster)})
     roster["claimed"], roster["claim_year"] = _claims(roster)
