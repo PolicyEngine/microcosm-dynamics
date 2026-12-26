@@ -1,0 +1,178 @@
+--- a/src/populace_dynamics/joined/lives_book.py
++++ b/src/populace_dynamics/joined/lives_book.py
+@@ -38,23 +38,23 @@
+ names whom it touched by a rule of :data:`REFUSALS`:
+ 
+ * ``marriage_without_a_wedding``: two get a link, and no wedding gives their
+-  marriage a month, even if one of them came and left in that year;
++  marriage a month;
+ * ``divorce_from_a_spouse_without_a_row``: a divorce's month comes from two
+   ids, and there's one;
+ * ``weddings_in_an_unknown_order``: two marriages of one person began and
+-  ended this year, and a month is missing or both have the same one. No
+-  wedding of these people this year gets a month;
++  ended this year, and a month is missing. No wedding of these people this
++  year gets a month;
+ * ``wedding_without_a_month_left`` and ``award_without_a_month_left``: after
+   a wedding in December, or a recovery in October or later, none is open in
+   that year for the next one. Nor has a later wedding of these people a month
+-  in that year, or any later award or recovery of this person;
++  in that year;
+ * ``recovery_before_the_start``: its month is unknown, and the wait of a later
+   award depends on it. No period of this person is in the book;
+ * ``arrival_before_the_birth``: the month drawn for a baby's arrival is before
+   its birth. A death or departure drawn before the birth has no month either,
+   and then the baby isn't in ``people``;
+-* ``return_after_a_departure``: somebody comes back who left in an earlier
+-  year, and ``people`` has room for one departure, the first;
++* ``return_after_a_departure``: ``people`` has room for one departure, the
++  first;
+ * ``plan_that_changed``: ``people`` has room for one plan, the last.
+ 
+ An event without a month isn't in ``events``. Whoever reads the book has to
+@@ -119,7 +119,7 @@
+ #: waiting, 423(a)(1), so the disability begins in the month of the award.
+ NO_WAIT_WITHIN_FIVE_YEARS = "no_wait_within_five_years"
+ _WAITING = 5
+-#: The third month after the one of the recovery is the first without benefits.
++#: The benefits end with the third month after the one of the recovery.
+ _TERMINATION = 3
+ _NO_WAIT = 60
+ 
+@@ -603,14 +603,12 @@
+ 
+         A wedding and a divorce name the other spouse, and a birth the
+         mother. Without ``month`` it's drawn. Add somebody's death or
+-        departure last. An event that the book leaves out has no month: one
+-        of a marriage or a disability that it refuses by :data:`REFUSALS`,
+-        and so a divorce from a spouse without a row, which names nobody.
+-        Whoever left in an earlier year needn't be named, because the book
+-        knows whose spouse that was. Only :meth:`close_year` hears when a
+-        baby was born, and drops its drawn months from before that.
++        departure last. There's no month for an event that the book refuses
++        by a rule of :data:`REFUSALS`, and none for a divorce from a spouse
++        without a row, which names nobody. Whoever left in an earlier year
++        needn't be named, because the book knows whose spouse that was.
+         """
+-        self._need_open(plain_int(year, "year"))
++        self._need_open(year)
+         _check_word(kind, "kind")
+         if source is not None:
+             _check_word(source, "source")
+@@ -626,8 +624,8 @@
+     def add_rows(self, events: pd.DataFrame) -> pd.DataFrame:
+         """Take in a year's table ``events``, in any order.
+ 
+-        It comes back with its months, and with the source of each. The
+-        events without a month are those of :meth:`add`.
++        It comes back with its months, and with the source of each. An event
++        that the book refuses by a rule of :data:`REFUSALS` has no month.
+         """
+         self._need_open()
+         _need(pd.DataFrame, events=events)
+@@ -660,7 +658,7 @@
+     def _need_open(self, year: int | None = None) -> None:
+         if self._first is None:
+             raise JoinedRunError("YEAR_ORDER", "the book has no start yet")
+-        if year is not None and year != self._last + 1:
++        if year is not None and plain_int(year, "year") != self._last + 1:
+             raise JoinedRunError(
+                 "YEAR_ORDER", "an event of another year than the next one"
+             )
+@@ -737,19 +735,6 @@
+             exits[-1:] == ["departure"]
+             and person not in lives.here
+             and not lives.left(person)
+-            and not self._died_abroad(lives, person)
+-        )
+-
+-    def _died_abroad(self, lives: _Lives, person: int) -> bool:
+-        """Whether a partner's death has told that this one is dead."""
+-        deaths = {
+-            (one, month)
+-            for _, month, kind, one, _, _ in (*self._events, *lives.events)
+-            if kind == "partner_death"
+-        }
+-        last = lives.marriages.get(person, ())[-1:]
+-        return any(
+-            m.ended == "death" and (m.spouse, m.end) in deaths for m in last
+         )
+ 
+     def _check_people(
+@@ -922,7 +907,7 @@
+         newcomers = self._newcomers(newcomers, roster, year)
+         _check_couples(roster, lives, year)
+         for table in (roster, newcomers):
+-            _check_new_marriages(table, lives, year, self._people)
++            _check_new_marriages(table, lives, year)
+             _check_disability(table, lives, year, self._first)
+             _check_births(table, lives, year)
+             _check_returns(table, lives, self._people)
+@@ -1027,7 +1012,7 @@
+ 
+     def flow_events(self, year: int) -> tuple[FlowEvent, ...]:
+         """A closed year's births, arrivals, deaths and departures."""
+-        year = self._closed(plain_int(year, "year"))
++        year = self._closed(year)
+         rows = [row for row in self._events if row[0] == year]
+         order = list(_FLOWS)
+         found = sorted(
+@@ -1588,39 +1573,26 @@
+ 
+ 
+ def _check_new_marriages(
+-    table: pd.DataFrame, lives: _Lives, year: int, people: Iterable[int]
++    table: pd.DataFrame, lives: _Lives, year: int
+ ) -> None:
+     """The first marital status of a newcomer fits this year's marriages.
+ 
+     :func:`check_step` asks that only of people who were here before. The
+-    cells of somebody who left are from before or after the spouse's death. A
+-    link in them without a wedding is a marriage without a month. What a
+-    roster says of somebody who returned isn't compared.
++    cells of somebody who left are from before or after the spouse's death.
+     """
+     names = ("marital_status", "spouse_person_id", "widowhood_year")
+-    wrong, unwed = 0, []
++    wrong = 0
+     for person, (status, link, widowed) in _by_person(table, *names).items():
+-        if not lives.came(person) or (_BACK, person) in lives.refused:
+-            continue
+         last = lives.marriages.get(person, ())[-1:]
+-        dated = not last or last[0].start is not None
+-        if dated and any(person in couple for couple in lives.undated_by):
++        returned = (_BACK, person) in lives.refused
++        if not lives.came(person) or returned or not last:
++            continue
++        if last[0].start is not None and any(
++            person in couple for couple in lives.undated_by
++        ):
+             # The last marriage had no month and has ended already.
+             continue
+-        if not last and link is not None:
+-            known = link in lives.here or lives.left(link) or link in people
+-            wrong += not known
+-            unwed.append((person, link))
+-            continue
+-        # Without a marriage in the book it's the end of an unknown one.
+-        ends = [m.ended for m in last] or [
+-            {"partner_death": "death"}.get(kind, kind)
+-            for _, _, kind, one, _, _ in lives.events
+-            if one == person and kind in ("partner_death", "divorce")
+-        ]
+-        if len(ends) != 1:
+-            continue
+-        ended, spouse = ends[0], last[0].spouse if last else None
++        spouse, ended = last[0].spouse, last[0].ended
+         fits = {
+             "": status == "married",
+             "divorce": status == "divorced",
+@@ -1635,8 +1607,6 @@
+             f"{wrong} newcomer(s) whose marital status or spouse doesn't fit "
+             "this year's marriages",
+         )
+-    for couple in unwed:
+-        lives.refuse(_NO_WEDDING, couple, year)
+ 
+ 
+ def _check_disability(
